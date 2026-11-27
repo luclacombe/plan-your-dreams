@@ -1,0 +1,351 @@
+{
+ "schema": "dreams.plan/0.1",
+ "storey": {
+  "ceiling_height": 2.6,
+  "floor_level": 0,
+  "slab": 0.3
+ },
+ "walls": [
+  {
+   "id": "e0",
+   "a": [
+    0,
+    0
+   ],
+   "b": [
+    10,
+    0
+   ],
+   "thickness": 0.3,
+   "kind": "facade"
+  },
+  {
+   "id": "e1",
+   "a": [
+    10,
+    0
+   ],
+   "b": [
+    10,
+    5.4
+   ],
+   "thickness": 0.3,
+   "kind": "party"
+  },
+  {
+   "id": "e2",
+   "a": [
+    10,
+    5.4
+   ],
+   "b": [
+    0,
+    5.4
+   ],
+   "thickness": 0.3,
+   "kind": "exterior"
+  },
+  {
+   "id": "e3",
+   "a": [
+    0,
+    5.4
+   ],
+   "b": [
+    0,
+    0
+   ],
+   "thickness": 0.3,
+   "kind": "party"
+  },
+  {
+   "id": "w_c",
+   "a": [
+    0,
+    4.0
+   ],
+   "b": [
+    10,
+    4.0
+   ],
+   "thickness": 0.1,
+   "kind": "interior"
+  },
+  {
+   "id": "w_e",
+   "a": [
+    2.0,
+    4.0
+   ],
+   "b": [
+    2.0,
+    5.4
+   ],
+   "thickness": 0.1,
+   "kind": "interior"
+  },
+  {
+   "id": "w_1",
+   "a": [
+    4.5,
+    0
+   ],
+   "b": [
+    4.5,
+    4.0
+   ],
+   "thickness": 0.1,
+   "kind": "interior"
+  },
+  {
+   "id": "w_2",
+   "a": [
+    7.2,
+    0
+   ],
+   "b": [
+    7.2,
+    4.0
+   ],
+   "thickness": 0.1,
+   "kind": "interior"
+  }
+ ],
+ "openings": [
+  {
+   "id": "d_front",
+   "wall": "e2",
+   "kind": "front_door",
+   "at": 6.0,
+   "width": 0.93,
+   "height": 2.3,
+   "sill": 0,
+   "door": {
+    "hinge": "a",
+    "swing": "corridor"
+   }
+  },
+  {
+   "id": "d_living",
+   "wall": "w_c",
+   "kind": "door",
+   "at": 3.2,
+   "width": 0.83,
+   "height": 2.3,
+   "sill": 0,
+   "door": {
+    "hinge": "a",
+    "swing": "living"
+   }
+  },
+  {
+   "id": "d_bed",
+   "wall": "w_c",
+   "kind": "door",
+   "at": 5.8,
+   "width": 0.83,
+   "height": 2.3,
+   "sill": 0,
+   "door": {
+    "hinge": "b",
+    "swing": "bedroom"
+   }
+  },
+  {
+   "id": "d_bed2",
+   "wall": "w_c",
+   "kind": "door",
+   "at": 8.6,
+   "width": 0.83,
+   "height": 2.3,
+   "sill": 0,
+   "door": {
+    "hinge": "a",
+    "swing": "bedroom2"
+   }
+  },
+  {
+   "id": "d_wc",
+   "wall": "w_e",
+   "kind": "door",
+   "at": 0.7,
+   "width": 0.7,
+   "height": 2.3,
+   "sill": 0,
+   "door": {
+    "hinge": "a",
+    "swing": "wc"
+   }
+  },
+  {
+   "id": "win_living",
+   "wall": "e0",
+   "kind": "window",
+   "at": 2.2,
+   "width": 2.0,
+   "height": 1.5,
+   "sill": 0.9
+  },
+  {
+   "id": "win_bed",
+   "wall": "e0",
+   "kind": "window",
+   "at": 5.85,
+   "width": 1.2,
+   "height": 1.5,
+   "sill": 0.9
+  },
+  {
+   "id": "win_bed2",
+   "wall": "e0",
+   "kind": "window",
+   "at": 8.6,
+   "width": 1.2,
+   "height": 1.5,
+   "sill": 0.9
+  }
+ ],
+ "rooms": [
+  {
+   "id": "wc",
+   "name": "Toilet",
+   "kind": "toilet",
+   "polygon": [
+    [
+     0.15,
+     4.05
+    ],
+    [
+     1.95,
+     4.05
+    ],
+    [
+     1.95,
+     5.25
+    ],
+    [
+     0.15,
+     5.25
+    ]
+   ],
+   "printed_area": 2.2
+  },
+  {
+   "id": "corridor",
+   "name": "Corridor",
+   "kind": "corridor",
+   "polygon": [
+    [
+     9.85,
+     5.25
+    ],
+    [
+     2.05,
+     5.25
+    ],
+    [
+     2.05,
+     4.05
+    ],
+    [
+     9.85,
+     4.05
+    ]
+   ],
+   "printed_area": 9.4
+  },
+  {
+   "id": "living",
+   "name": "Living room",
+   "kind": "living",
+   "polygon": [
+    [
+     0.15,
+     0.15
+    ],
+    [
+     4.45,
+     0.15
+    ],
+    [
+     4.45,
+     3.95
+    ],
+    [
+     0.15,
+     3.95
+    ]
+   ],
+   "printed_area": 16.3
+  },
+  {
+   "id": "bedroom",
+   "name": "Bedroom",
+   "kind": "bedroom",
+   "polygon": [
+    [
+     4.55,
+     0.15
+    ],
+    [
+     7.15,
+     0.15
+    ],
+    [
+     7.15,
+     3.95
+    ],
+    [
+     4.55,
+     3.95
+    ]
+   ],
+   "printed_area": 9.9
+  },
+  {
+   "id": "bedroom2",
+   "name": "Bedroom 2",
+   "kind": "bedroom",
+   "polygon": [
+    [
+     7.25,
+     0.15
+    ],
+    [
+     9.85,
+     0.15
+    ],
+    [
+     9.85,
+     3.95
+    ],
+    [
+     7.25,
+     3.95
+    ]
+   ],
+   "printed_area": 9.9
+  }
+ ],
+ "fixtures": [
+  {
+   "id": "toilet",
+   "kind": "toilet",
+   "room": "wc",
+   "box": {
+    "at": [
+     0.43,
+     4.7
+    ],
+    "size": [
+     0.38,
+     0.55,
+     0.4
+    ],
+    "facing": 0
+   }
+  }
+ ],
+ "points": [],
+ "unknowns": []
+}

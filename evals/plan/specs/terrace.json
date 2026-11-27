@@ -1,0 +1,301 @@
+{
+ "schema": "dreams.plan/0.1",
+ "storey": {
+  "ceiling_height": 2.6,
+  "floor_level": 0,
+  "slab": 0.3
+ },
+ "walls": [
+  {
+   "id": "e0",
+   "a": [
+    0,
+    0
+   ],
+   "b": [
+    5.4,
+    0
+   ],
+   "thickness": 0.3,
+   "kind": "facade"
+  },
+  {
+   "id": "e1",
+   "a": [
+    5.4,
+    0
+   ],
+   "b": [
+    5.4,
+    10
+   ],
+   "thickness": 0.3,
+   "kind": "party"
+  },
+  {
+   "id": "e2",
+   "a": [
+    5.4,
+    10
+   ],
+   "b": [
+    0,
+    10
+   ],
+   "thickness": 0.3,
+   "kind": "facade"
+  },
+  {
+   "id": "e3",
+   "a": [
+    0,
+    10
+   ],
+   "b": [
+    0,
+    0
+   ],
+   "thickness": 0.3,
+   "kind": "party"
+  },
+  {
+   "id": "w_s",
+   "a": [
+    0,
+    4.0
+   ],
+   "b": [
+    5.4,
+    4.0
+   ],
+   "thickness": 0.1,
+   "kind": "interior"
+  },
+  {
+   "id": "w_n",
+   "a": [
+    0,
+    6.6
+   ],
+   "b": [
+    5.4,
+    6.6
+   ],
+   "thickness": 0.1,
+   "kind": "interior"
+  },
+  {
+   "id": "w_wc",
+   "a": [
+    1.3,
+    4.0
+   ],
+   "b": [
+    1.3,
+    6.6
+   ],
+   "thickness": 0.1,
+   "kind": "interior"
+  }
+ ],
+ "openings": [
+  {
+   "id": "d_front",
+   "wall": "e2",
+   "kind": "front_door",
+   "at": 0.8,
+   "width": 0.93,
+   "height": 2.3,
+   "sill": 0,
+   "door": {
+    "hinge": "b",
+    "swing": "living"
+   }
+  },
+  {
+   "id": "d_kitchen",
+   "wall": "w_s",
+   "kind": "door",
+   "at": 3.0,
+   "width": 0.83,
+   "height": 2.3,
+   "sill": 0,
+   "door": {
+    "hinge": "a",
+    "swing": "kitchen"
+   }
+  },
+  {
+   "id": "d_living",
+   "wall": "w_n",
+   "kind": "door",
+   "at": 3.0,
+   "width": 0.83,
+   "height": 2.3,
+   "sill": 0,
+   "door": {
+    "hinge": "b",
+    "swing": "living"
+   }
+  },
+  {
+   "id": "d_wc",
+   "wall": "w_wc",
+   "kind": "door",
+   "at": 1.3,
+   "width": 0.7,
+   "height": 2.3,
+   "sill": 0,
+   "door": {
+    "hinge": "a",
+    "swing": "wc"
+   }
+  },
+  {
+   "id": "gd_garden",
+   "wall": "e0",
+   "kind": "glass_door",
+   "at": 3.8,
+   "width": 1.8,
+   "height": 2.35,
+   "sill": 0
+  },
+  {
+   "id": "win_kitchen",
+   "wall": "e0",
+   "kind": "window",
+   "at": 1.4,
+   "width": 1.2,
+   "height": 1.5,
+   "sill": 0.9
+  },
+  {
+   "id": "win_living",
+   "wall": "e2",
+   "kind": "window",
+   "at": 3.2,
+   "width": 2.4,
+   "height": 1.5,
+   "sill": 0.9
+  }
+ ],
+ "rooms": [
+  {
+   "id": "kitchen",
+   "name": "Kitchen / dining",
+   "kind": "kitchen",
+   "polygon": [
+    [
+     0.15,
+     3.95
+    ],
+    [
+     0.15,
+     0.15
+    ],
+    [
+     5.25,
+     0.15
+    ],
+    [
+     5.25,
+     3.95
+    ]
+   ],
+   "printed_area": 19.4
+  },
+  {
+   "id": "wc",
+   "name": "WC",
+   "kind": "toilet",
+   "polygon": [
+    [
+     0.15,
+     4.05
+    ],
+    [
+     1.25,
+     4.05
+    ],
+    [
+     1.25,
+     6.55
+    ],
+    [
+     0.15,
+     6.55
+    ]
+   ],
+   "printed_area": 2.8
+  },
+  {
+   "id": "hall",
+   "name": "Hall",
+   "kind": "hall",
+   "polygon": [
+    [
+     5.25,
+     4.05
+    ],
+    [
+     5.25,
+     6.55
+    ],
+    [
+     1.35,
+     6.55
+    ],
+    [
+     1.35,
+     4.05
+    ]
+   ],
+   "printed_area": 9.8
+  },
+  {
+   "id": "living",
+   "name": "Living room",
+   "kind": "living",
+   "polygon": [
+    [
+     0.15,
+     6.65
+    ],
+    [
+     5.25,
+     6.65
+    ],
+    [
+     5.25,
+     9.85
+    ],
+    [
+     0.15,
+     9.85
+    ]
+   ],
+   "printed_area": 16.3
+  }
+ ],
+ "fixtures": [
+  {
+   "id": "stair",
+   "kind": "stair",
+   "room": "hall",
+   "box": {
+    "at": [
+     4.7,
+     5.3
+    ],
+    "size": [
+     1.0,
+     2.4,
+     2.6
+    ],
+    "facing": 90
+   }
+  }
+ ],
+ "points": [],
+ "unknowns": []
+}
