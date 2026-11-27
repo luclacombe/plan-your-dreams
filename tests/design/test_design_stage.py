@@ -140,13 +140,54 @@ def test_the_furniture_card_sees_the_layout_and_the_brief(make_run: Any, fake: F
 
 def test_a_rejected_answer_goes_back_with_the_reasons(make_run: Any, fake: FakeOpenRouter) -> None:
     run = make_run("studio", brief=BRIEF)
-    on_window = piano(at=(3.95, 0.4), size=[1.2, 0.6, 1.5])  # 1.5 m tall against the south window, sill 0.8
+    on_window = piano(at=(2.65, 1.2), facing=0, size=[4.0, 2.0, 1.5])  # too big to stand anywhere, over the windows
     fake.replies += [json.dumps(look()), json.dumps(edits(on_window)), json.dumps(edits(piano()))]
     stages.run_stage(run, "design")
     assert len(fake.requests) == 3
     retry = fake.last_text()
     assert "rejected" in retry and "window win_s2" in retry
     assert any(i["id"] == "piano_1" for i in run.load("furnish")["items"])
+    validate_all(run)
+
+
+def test_an_item_the_model_puts_on_a_window_is_moved_to_a_valid_spot(make_run: Any, fake: FakeOpenRouter) -> None:
+    run = make_run("studio", brief=BRIEF)
+    on_window = piano(at=(3.95, 0.4), size=[1.2, 0.6, 1.5])  # 1.5 m tall against the south window, sill 0.8
+    fake.replies += [json.dumps(look()), json.dumps(edits(on_window, wanted=[{"kind": "other"}]))]
+    stages.run_stage(run, "design")
+    assert len(fake.requests) == 2  # accepted at once: no retry needed
+    furnish = run.load("furnish")
+    p = next(i for i in furnish["items"] if i["id"] == "piano_1")
+    assert p["box"]["at"] != [3.95, 0.4]
+    assert any("edit 1 (add piano_1): moved" in n for n in furnish["x_notes"])
+    validate_all(run)
+
+
+def test_a_chair_follows_the_desk_it_was_placed_at(make_run: Any, fake: FakeOpenRouter) -> None:
+    run = make_run("railway", brief="A desk with a chair in the living room.")
+    desk = piano(room="living", at=(2.4, 0.3), size=[1.2, 0.6, 0.75], kind="desk", id="desk_1", facing=90)
+    chair = piano(room="living", at=(2.4, 0.85), size=[0.45, 0.5, 0.85], kind="desk_chair", id="chair_1", facing=-90)
+    fake.replies += [json.dumps(look()), json.dumps(edits(desk, chair, wanted=[{"kind": "desk"}]))]
+    stages.run_stage(run, "design")
+    items = {i["id"]: i for i in run.load("furnish")["items"]}
+    assert items["desk_1"]["box"]["at"] != [2.4, 0.3]  # the desk had to move
+    dx, dy = (a - b for a, b in zip(items["chair_1"]["box"]["at"], items["desk_1"]["box"]["at"], strict=True))
+    assert dx * dx + dy * dy < 1.0  # and the chair came along
+    validate_all(run)
+
+
+def test_when_the_card_fails_the_edits_that_can_stand_are_kept(make_run: Any, fake: FakeOpenRouter) -> None:
+    run = make_run("studio", brief=BRIEF)
+    impossible = piano(id="piano_2", at=(2.65, 1.2), facing=0, size=[4.0, 2.0, 1.5])
+    plant = {**piano(id="plant_1", kind="plant", at=(4.9, 3.9), size=[0.4, 0.4, 1.0]), "desc": "a leafy plant"}
+    bad = json.dumps(edits(plant, impossible))
+    fake.replies += [json.dumps(look()), bad, bad, bad]
+    stages.run_stage(run, "design")
+    furnish = run.load("furnish")
+    ids = {i["id"] for i in furnish["items"]}
+    assert "plant_1" in ids and "piano_2" not in ids
+    assert any("salvaged" in n and "piano_2" in n and "dropped" in n for n in furnish["x_notes"])
+    assert next(i for i in furnish["items"] if i["id"] == "plant_1")["prov"]["note"] == "from the brief"
     validate_all(run)
 
 
@@ -173,8 +214,8 @@ def test_edits_that_keep_failing_are_reported_not_dropped_silently(
     assert stages.run_stage(run, "design") == "ran"
     furnish = run.load("furnish")
     assert not any(i["id"] == "piano_1" for i in furnish["items"])
-    assert any("furniture edits could not be applied" in n and "unknown room" in n for n in furnish["x_notes"])
-    assert "could not be applied" in capsys.readouterr().err
+    assert any("furniture edits were not accepted" in n and "unknown room" in n for n in furnish["x_notes"])
+    assert "were not accepted" in capsys.readouterr().err
     assert read_json(run.path("tasks", "design-furniture.json"))["status"] == "failed"
     assert run.load("style")["name"] == "oak-and-sage"  # the other card's answer still counts
 
@@ -260,12 +301,12 @@ def test_a_host_answer_that_breaks_a_rule_is_caught_on_the_rerun(make_run: Any) 
     with pytest.raises(tasks.TaskPending):
         stages.run_stage(run, "design")
     answer(run, "design-look", look())
-    answer(run, "design-furniture", edits(piano(at=(3.95, 0.4), size=[1.2, 0.6, 1.5])))  # in front of the window
+    answer(run, "design-furniture", edits(piano(at=(2.65, 1.2), facing=0, size=[4.0, 2.0, 1.5])))  # fits nowhere
     with pytest.raises(tasks.TaskPending) as e:
         stages.run_stage(run, "design")
     assert e.value.cards == ["design-furniture"]
     card = read_json(run.path("tasks", "design-furniture.json"))
-    assert card["status"] == "pending" and any("window win_s2" in x for x in card["errors"])
+    assert card["status"] == "pending" and any("piano_1" in x for x in card["errors"])
     assert run.path("work", "design", "furniture_edits.rejected1.json").exists()
     answer(run, "design-furniture", edits(piano()))
     assert stages.run_stage(run, "design") == "ran"

@@ -219,7 +219,8 @@ def run_cards(run: Run, cards: list[dict], check: Any) -> list[Any | None]:
 
 def call_id(run: Run, card_id: str) -> str | None:
     try:
-        calls = read_json(run.path("tasks", f"{card_id}.json")).get("answered_by", {}).get("calls", [])
+        by = read_json(run.path("tasks", f"{card_id}.json")).get("answered_by") or {}
+        calls = by.get("calls", [])
     except FileNotFoundError:
         return None
     return calls[0] if calls else None
@@ -302,7 +303,8 @@ def run(run: Run, **opts: Any) -> None:
     look_answer: Any = None
     edit_answer: Any = None
     if cards:
-        check = combined_check(check_look(run, space), edits.make_check(space, items, base_style["materials"]))
+        furn_check = edits.make_check(space, items, base_style["materials"])
+        check = combined_check(check_look(run, space), furn_check)
         answers = run_cards(run, cards, check)
         by_id = {c["id"]: a for c, a in zip(cards, answers, strict=True)}
         look_answer, edit_answer = by_id.get("design-look"), by_id.get("design-furniture")
@@ -312,9 +314,11 @@ def run(run: Run, **opts: Any) -> None:
             )
         if "design-furniture" in by_id and edit_answer is None:
             notes.append(
-                "the brief's furniture edits could not be applied: "
-                + "; ".join(failed_reasons(run, "design-furniture"))
+                "the brief's furniture edits were not accepted: " + "; ".join(failed_reasons(run, "design-furniture"))
             )
+            if saved := furn_check.salvage():  # keep what can stand: a partly adjusted home beats the bare layout
+                items, salvage_notes = saved
+                notes += [f"salvaged: {n}" for n in salvage_notes]
 
     if look_answer:
         style = {"schema": spec.tag("style"), **look_answer["style"]}
@@ -322,15 +326,16 @@ def run(run: Run, **opts: Any) -> None:
         style_src = {"preset": name, "brief": bool(brief), "refs": len(refs), "call": call_id(run, "design-look")}
     materials = style.get("materials", {})
     if edit_answer:
-        cid = call_id(run, "design-furniture")
-        items, errs = edits.apply_edits(items, edit_answer["edits"], space, materials)
+        items, errs, edit_notes = edits.apply_edits(items, edit_answer["edits"], space, materials)
         if errs:  # the card's check applied the same edits, so this cannot happen
             raise spec.SpecError("furniture edits", errs)
-        for it in items:
-            if it["layer"] == "brief":
-                it["prov"] = {"src": "derived", "note": "from the brief", **({"call": cid} if cid else {})}
+        notes += edit_notes
         if edit_answer.get("notes"):
             notes.append(f"designer: {edit_answer['notes']}")
+    for it in items:
+        if it["layer"] == "brief":
+            cid = call_id(run, "design-furniture")
+            it["prov"] = {"src": "derived", "note": "from the brief", **({"call": cid} if cid else {})}
     for it in items:  # style layer descriptions follow the final style; brief ones keep the model's words
         if it["layer"] == "style" and not it.get("x_described"):
             it["desc"] = layout.describe(it, materials)
