@@ -1,0 +1,272 @@
+{
+ "schema": "dreams.plan/0.1",
+ "storey": {
+  "ceiling_height": 2.6,
+  "floor_level": 1
+ },
+ "walls": [
+  {
+   "id": "w_s",
+   "a": [
+    0.1,
+    0.1
+   ],
+   "b": [
+    7.2,
+    0.1
+   ],
+   "thickness": 0.1,
+   "kind": "exterior"
+  },
+  {
+   "id": "w_e",
+   "a": [
+    7.2,
+    0.1
+   ],
+   "b": [
+    7.2,
+    5.7
+   ],
+   "thickness": 0.1,
+   "kind": "exterior"
+  },
+  {
+   "id": "w_n",
+   "a": [
+    7.2,
+    5.7
+   ],
+   "b": [
+    0.1,
+    5.7
+   ],
+   "thickness": 0.1,
+   "kind": "exterior"
+  },
+  {
+   "id": "w_w",
+   "a": [
+    0.1,
+    5.7
+   ],
+   "b": [
+    0.1,
+    0.1
+   ],
+   "thickness": 0.1,
+   "kind": "exterior"
+  },
+  {
+   "id": "w_i1",
+   "a": [
+    4.2,
+    3.2
+   ],
+   "b": [
+    7.2,
+    3.2
+   ],
+   "thickness": 0.1,
+   "kind": "interior"
+  },
+  {
+   "id": "w_i2",
+   "a": [
+    4.2,
+    3.2
+   ],
+   "b": [
+    4.2,
+    5.7
+   ],
+   "thickness": 0.1,
+   "kind": "interior"
+  }
+ ],
+ "openings": [
+  {
+   "id": "d_front",
+   "wall": "w_w",
+   "kind": "front_door",
+   "at": 4.7,
+   "width": 0.93,
+   "height": 2.3,
+   "door": {
+    "hinge": "a",
+    "swing": "lk"
+   }
+  },
+  {
+   "id": "d_bed",
+   "wall": "w_i2",
+   "kind": "door",
+   "at": 1.2,
+   "width": 0.83,
+   "height": 2.3,
+   "door": {
+    "hinge": "b",
+    "swing": "bedroom"
+   }
+  },
+  {
+   "id": "win_s",
+   "wall": "w_s",
+   "kind": "window",
+   "at": 1.9,
+   "width": 2.0,
+   "height": 1.4,
+   "sill": 0.6
+  },
+  {
+   "id": "win_s2",
+   "wall": "w_s",
+   "kind": "window",
+   "at": 5.4,
+   "width": 1.8,
+   "height": 1.4,
+   "sill": 0.6
+  },
+  {
+   "id": "win_n",
+   "wall": "w_n",
+   "kind": "window",
+   "at": 5.2,
+   "width": 1.6,
+   "height": 1.4,
+   "sill": 0.9
+  },
+  {
+   "id": "win_w",
+   "wall": "w_w",
+   "kind": "window",
+   "at": 1.0,
+   "width": 1.2,
+   "height": 1.4,
+   "sill": 0.9
+  },
+  {
+   "id": "win_bed_e",
+   "wall": "w_e",
+   "kind": "window",
+   "at": 4.3,
+   "width": 1.4,
+   "height": 1.4,
+   "sill": 0.9
+  },
+  {
+   "id": "win_bed_n",
+   "wall": "w_n",
+   "kind": "window",
+   "at": 1.5,
+   "width": 1.2,
+   "height": 1.4,
+   "sill": 0.9
+  }
+ ],
+ "rooms": [
+  {
+   "id": "lk",
+   "kind": "living_kitchen",
+   "name": "Living and kitchen",
+   "polygon": [
+    [
+     0.15,
+     0.15
+    ],
+    [
+     7.15,
+     0.15
+    ],
+    [
+     7.15,
+     3.15
+    ],
+    [
+     4.15,
+     3.15
+    ],
+    [
+     4.15,
+     5.65
+    ],
+    [
+     0.15,
+     5.65
+    ]
+   ]
+  },
+  {
+   "id": "bedroom",
+   "kind": "bedroom",
+   "name": "Bedroom",
+   "polygon": [
+    [
+     4.25,
+     3.25
+    ],
+    [
+     7.15,
+     3.25
+    ],
+    [
+     7.15,
+     5.65
+    ],
+    [
+     4.25,
+     5.65
+    ]
+   ]
+  }
+ ],
+ "fixtures": [
+  {
+   "id": "kitchen",
+   "kind": "kitchen_run",
+   "room": "lk",
+   "box": {
+    "at": [
+     6.84,
+     1.65
+    ],
+    "size": [
+     3.0,
+     0.62,
+     0.9
+    ],
+    "facing": 180
+   }
+  }
+ ],
+ "points": [
+  {
+   "id": "cl_sit",
+   "kind": "ceiling_light",
+   "at": [
+    2.0,
+    2.6
+   ],
+   "room": "lk"
+  },
+  {
+   "id": "cl_dine",
+   "kind": "ceiling_light",
+   "at": [
+    5.0,
+    1.65
+   ],
+   "room": "lk"
+  },
+  {
+   "id": "tv_lk",
+   "kind": "tv",
+   "at": [
+    0.17,
+    2.8
+   ],
+   "room": "lk",
+   "height": 0.3
+  }
+ ]
+}

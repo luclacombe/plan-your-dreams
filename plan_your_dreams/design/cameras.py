@@ -1,18 +1,559 @@
 """Camera planner: plan.json + furnish.json -> shots.json (at least one shot per room).
 
-Stage interface (core/stages.py): NAME, inputs(run), outputs(run), run(run, **opts).
-Spec: docs/specs/02-design.md.
+Code only, no model: candidates per room (corners, doorways looking in, a grid), each scored in 2D by ray casting
+against walls, posed door leaves and tall furniture, with a door state chosen per shot. User-directed cameras
+(`input/shots.json`) are kept as given and only get warnings.
+
+Stage interface (core/stages.py): NAME, inputs(run), outputs(run), run(run, **opts). Spec: docs/specs/02-design.md.
 """
 
 from __future__ import annotations
 
+import math
+import sys
+from dataclasses import dataclass, field
+from itertools import pairwise
 from typing import Any
 
+import numpy as np
+import shapely
+from shapely.geometry import LineString, Point
+from shapely.ops import unary_union
+
+from plan_your_dreams import spec
+from plan_your_dreams.core import geom
 from plan_your_dreams.core.runfolder import Run
+from plan_your_dreams.design import overlay
+from plan_your_dreams.design.layout import angle_diff, bearing, norm_deg, r3
+from plan_your_dreams.design.space import Space, footprint, is_solid, z_range
+from plan_your_dreams.spec import checks
 
 NAME = "cameras"
 
+LENSES = (16, 18, 20, 24)  # mm on a 36 mm sensor: 97, 91, 84 and 74 degrees across
+RESOLUTION = (1280, 720)
+SENSOR = 36.0
+WALL_MIN = 0.35  # m between the lens and any wall face
+ITEM_MIN = 0.25  # m between the lens and a solid item
+COLUMN_MIN = checks.MIN_LEAF_CLEARANCE  # columns and shafts get the same clearance as open leaves
+OCCLUDES = 1.3  # items and walls taller than this block the view at eye level
+GRID = 0.3
+BINS = 180  # horizontal view profile, 2 degrees each
+KEY_WEIGHT = {
+    "bed": 3.0, "sofa": 3.0, "kitchen_run": 3.0, "kitchen_island": 2.0, "dining_table": 2.0, "tv_unit": 2.0,
+    "desk": 2.0, "bathtub": 2.0, "shower": 2.0, "toilet": 1.5, "basin": 1.5, "fireplace": 1.5,
+    "outdoor_table": 1.5, "wardrobe": 1.0, "built_in": 1.0, "tall_unit": 1.0, "sideboard": 1.0, "bookshelf": 0.8,
+    "bench": 0.7, "armchair": 0.6, "stair": 1.5,
+}  # fmt: skip
+SMALL = {"storage", "utility", "toilet", "other"}
 
+
+def pretty(kind: str) -> str:
+    return kind.replace("_", " ")
+
+
+# ---- the scene -----------------------------------------------------------------------------------------------------
+@dataclass
+class Variant:
+    doors: dict[str, float]
+    forced_closed: list[str]
+    segs: np.ndarray
+    leaves: list[tuple[str, geom.Vec, geom.Vec]]
+
+
+class Scene:
+    """walls, doors, fixtures and furniture of one plan, ready for ray casting."""
+
+    def __init__(self, plan: dict, furnish: dict | None):
+        self.space = Space(plan)
+        self.plan = self.space.plan
+        self.items = [{**f, "layer": "shell"} for f in self.plan["fixtures"]] + list((furnish or {}).get("items", []))
+        self.doors = [o for o in self.plan["openings"] if o["kind"] in geom.DOOR_KINDS and "door" in o]
+        self.solid = [i for i in self.items if is_solid(i)]
+        tall = [i for i in self.solid if z_range(i)[1] > OCCLUDES]
+        self.tall_segs = [seg for i in tall for seg in _poly_segs(footprint(i))]
+        self.walls = [w for w in self.plan["walls"] if w["height"] >= OCCLUDES]
+        self.room_ids = list(self.space.rooms)
+        self.default_doors = {o["id"]: geom.door_angle(o) for o in self.doors}
+
+    def variant(self, doors: dict[str, float], forced: list[str] | None = None) -> Variant:
+        segs: list[tuple[geom.Vec, geom.Vec]] = list(self.tall_segs)
+        by_wall: dict[str, list[dict]] = {}
+        for o in self.plan["openings"]:
+            by_wall.setdefault(o["wall"], []).append(o)
+        leaves = []
+        for w in self.walls:
+            gaps = []
+            for o in by_wall.get(w["id"], []):
+                if o["kind"] == "opening" or (o["kind"] in geom.DOOR_KINDS and doors.get(o["id"], 0) > 0):
+                    gaps.append(geom.opening_span(o))
+            t = 0.0
+            for g0, g1 in sorted(gaps):
+                if g0 > t + 1e-6:
+                    segs.append((geom.along(w, t), geom.along(w, g0)))
+                t = max(t, g1)
+            if t < geom.wall_len(w) - 1e-6:
+                segs.append((geom.along(w, t), geom.along(w, geom.wall_len(w))))
+        for o in self.doors:
+            ang = doors.get(o["id"], 0.0)
+            leaf = geom.door_leaf(self.plan, o, ang) if ang > 0 else None
+            if leaf:
+                segs.append((leaf.hinge, leaf.tip))
+                leaves.append((o["id"], leaf.hinge, leaf.tip))
+        return Variant(dict(doors), forced or [], np.array(segs, dtype=float).reshape(-1, 2, 2), leaves)
+
+
+def _poly_segs(poly: Any) -> list[tuple[geom.Vec, geom.Vec]]:
+    c = list(poly.exterior.coords)
+    return [(tuple(a), tuple(b)) for a, b in pairwise(c)]
+
+
+def los_blocked(cam: geom.Vec, pts: np.ndarray, segs: np.ndarray) -> np.ndarray:
+    """for each target point: does any segment cross the straight line from the camera to it?"""
+    if not len(pts) or not len(segs):
+        return np.zeros(len(pts), bool)
+    c = np.asarray(cam)
+    d = pts - c  # (P, 2)
+    s0, e = segs[:, 0], segs[:, 1] - segs[:, 0]  # (M, 2)
+    rel = s0 - c  # (M, 2)
+    denom = d[:, None, 0] * e[None, :, 1] - d[:, None, 1] * e[None, :, 0]  # (P, M)
+    ok = np.abs(denom) > 1e-12
+    safe = np.where(ok, denom, 1.0)
+    t = (rel[None, :, 0] * e[None, :, 1] - rel[None, :, 1] * e[None, :, 0]) / safe
+    u = (rel[None, :, 0] * d[:, None, 1] - rel[None, :, 1] * d[:, None, 0]) / safe
+    hit = ok & (t > 1e-6) & (t < 1 - 1e-6) & (u >= 0) & (u <= 1)
+    return hit.any(axis=1)
+
+
+def ray_profile(cam: geom.Vec, segs: np.ndarray, bins: int = BINS) -> tuple[np.ndarray, np.ndarray]:
+    """(bearing of each ray in degrees, distance to the first thing it hits)."""
+    ang = np.linspace(-180, 180, bins, endpoint=False) + 180 / bins
+    dirs = np.stack([np.cos(np.radians(ang)), np.sin(np.radians(ang))], axis=1)
+    s0, e = segs[:, 0], segs[:, 1] - segs[:, 0]
+    rel = s0 - np.asarray(cam)
+    denom = dirs[:, None, 0] * e[None, :, 1] - dirs[:, None, 1] * e[None, :, 0]
+    ok = np.abs(denom) > 1e-12
+    safe = np.where(ok, denom, 1.0)
+    t = (rel[None, :, 0] * e[None, :, 1] - rel[None, :, 1] * e[None, :, 0]) / safe
+    u = (rel[None, :, 0] * dirs[:, None, 1] - rel[None, :, 1] * dirs[:, None, 0]) / safe
+    hit = ok & (t > 1e-6) & (u >= 0) & (u <= 1)
+    return ang, np.where(hit, t, np.inf).min(axis=1)
+
+
+# ---- one candidate position, one door state ------------------------------------------------------------------------
+@dataclass
+class Spot:
+    at: geom.Vec
+    kind: str  # corner, doorway, grid
+    toward: float | None = None  # a heading worth trying (a doorway looks straight in)
+
+
+@dataclass
+class View:
+    spot: Spot
+    variant: Variant
+    grid_seen: np.ndarray  # LOS to each floor grid point of the room
+    item_seen: list[np.ndarray]  # LOS to 5 sample points per key item
+    win_seen: np.ndarray  # LOS to each window midpoint
+    bearings: np.ndarray
+    t_hit: np.ndarray
+    other: np.ndarray  # per ray: the first thing it hits lies in another room
+
+
+@dataclass
+class Shot:
+    spot: Spot
+    heading: float
+    lens: float
+    doors: dict[str, float]
+    forced: list[str]
+    score: dict[str, Any]
+    seen: np.ndarray  # room grid points seen
+    total: float = 0.0
+    in_frame: list[str] = field(default_factory=list)
+
+
+class RoomPlanner:
+    def __init__(self, scene: Scene, room_id: str):
+        self.scene, self.id = scene, room_id
+        sp = scene.space
+        self.room = sp.rooms[room_id]
+        self.poly = sp.polys[room_id]
+        self.outdoor = bool(self.room["outdoor"])
+        self.eye = geom.DEFAULT_EYE_OUTDOOR if self.outdoor else geom.DEFAULT_EYE
+        minx, miny, maxx, maxy = self.poly.bounds
+        xs, ys = np.arange(minx + GRID / 2, maxx, GRID), np.arange(miny + GRID / 2, maxy, GRID)
+        gx, gy = np.meshgrid(xs, ys)
+        keep = shapely.contains_xy(self.poly, gx.ravel(), gy.ravel())
+        self.grid = np.stack([gx.ravel()[keep], gy.ravel()[keep]], axis=1)
+        self.keys = [i for i in scene.items if i["room"] == room_id and _weight(i) > 0]
+        self.key_w = np.array([_weight(i) for i in self.keys])
+        self.key_pts = np.array([_sample_points(i) for i in self.keys]).reshape(-1, 5, 2)
+        self.windows = [
+            (
+                (e.point(eo.t0)[0] + e.point(eo.t1)[0]) / 2,
+                (e.point(eo.t0)[1] + e.point(eo.t1)[1]) / 2,
+                eo.sill + eo.height / 2,
+            )
+            for e in sp.edges(room_id)
+            for eo in e.openings
+            if eo.window
+        ]
+        self.win_pts = np.array([(x, y) for x, y, _ in self.windows]).reshape(-1, 2)
+        self.axes = sorted({round(norm_deg(e.heading + k * 90), 1) for e in sp.edges(room_id) for k in range(4)})
+        self.solid_near = unary_union([footprint(i).buffer(ITEM_MIN) for i in scene.solid if i["room"] == room_id])
+        self.columns = [footprint(i) for i in scene.solid if i["kind"] in ("column", "shaft") and i["room"] == room_id]
+        self.area = self.poly.area
+
+    # ---- candidates
+    def spots(self) -> list[Spot]:
+        sp = self.scene.space
+        inner = self.poly.buffer(-(0.25 if self.outdoor else WALL_MIN))
+        if inner.is_empty:
+            inner = self.poly.buffer(-0.15)
+        if inner.is_empty:
+            return []
+        out: list[Spot] = []
+        for o, _, mid in sp.passage_mouths(self.id):
+            # a doorway looking in: 0.9 m inside the room, in line with the opening, looking straight in
+            e0, e1 = geom.opening_ends(self.scene.plan, o)
+            centre = geom.mul(geom.add(e0, e1), 0.5)
+            inward = geom.sub(mid, centre)  # 0.5 m into the room
+            u = (inward[0] / math.hypot(*inward), inward[1] / math.hypot(*inward))
+            at = geom.add(centre, geom.mul(u, 0.9))
+            if inner.contains(Point(at)):
+                out.append(Spot(at, "doorway", math.degrees(math.atan2(u[1], u[0]))))
+        coords = [tuple(p) for p in self.poly.exterior.coords][:-1]
+        for i, v in enumerate(coords):
+            prev, nxt = coords[i - 1], coords[(i + 1) % len(coords)]
+            u1, u2 = geom.sub(prev, v), geom.sub(nxt, v)
+            n1, n2 = math.hypot(*u1), math.hypot(*u2)
+            if not n1 or not n2:
+                continue
+            off = 0.55
+            at = (v[0] + u1[0] / n1 * off + u2[0] / n2 * off, v[1] + u1[1] / n1 * off + u2[1] / n2 * off)
+            if inner.contains(Point(at)):
+                out.append(Spot(at, "corner"))
+        step = float(np.clip(math.sqrt(self.area / 45), 0.4, 0.8))
+        minx, miny, maxx, maxy = inner.bounds
+        x = minx
+        while x <= maxx:
+            y = miny
+            while y <= maxy:
+                if inner.contains(Point(x, y)):
+                    out.append(Spot((x, y), "grid"))
+                y += step
+            x += step
+        keep: list[Spot] = []
+        for s in out:
+            if self.solid_near.contains(Point(s.at)) or any(c.distance(Point(s.at)) < COLUMN_MIN for c in self.columns):
+                continue
+            if any(math.dist(s.at, k.at) < 0.25 for k in keep):
+                continue
+            keep.append(s)
+        return keep
+
+    def headings(self, spot: Spot) -> list[float]:
+        hs = list(self.axes)
+        c = self.poly.centroid
+        hs.append(bearing(spot.at, (c.x, c.y)))
+        top = sorted(range(len(self.keys)), key=lambda i: -self.key_w[i])[:3]
+        hs += [bearing(spot.at, tuple(self.keys[i]["box"]["at"])) for i in top]
+        if spot.toward is not None:
+            hs.append(spot.toward)
+        out: list[float] = []
+        for h in hs:
+            if math.dist(spot.at, (c.x, c.y)) < 0.05:
+                continue
+            if all(angle_diff(h, o) > 4 for o in out):
+                out.append(norm_deg(h))
+        return out
+
+    # ---- doors
+    def variants(self, spot: Spot) -> list[Variant]:
+        sc = self.scene
+        base = dict(sc.default_doors)
+        forced = [
+            o["id"]
+            for o in sc.doors
+            if base[o["id"]] > 0 and _leaf_distance(sc.plan, o, base[o["id"]], spot.at) < checks.MIN_LEAF_CLEARANCE
+        ]
+        v0 = {**base, **dict.fromkeys(forced, 0.0)}
+        mine = {o["id"] for o in sc.doors if self.id in sc.space.joined[o["id"]].values()}
+        v1 = {**v0, **dict.fromkeys(mine, 0.0)}
+        v2 = dict.fromkeys(base, 0.0)
+        out, seen = [], []
+        for doors, f in ((v0, forced), (v1, forced), (v2, forced)):
+            if doors not in seen:
+                seen.append(doors)
+                out.append(sc.variant(doors, f))
+        return out
+
+    # ---- views and scoring
+    def view(self, spot: Spot, variant: Variant) -> View:
+        cam = spot.at
+        segs = variant.segs
+        grid_seen = ~los_blocked(cam, self.grid, segs)
+        item_seen = []
+        for pts in self.key_pts:
+            # aim at points a little toward the camera so an item never hides itself
+            toward = pts + 0.06 * (np.asarray(cam) - pts) / np.maximum(
+                np.linalg.norm(np.asarray(cam) - pts, axis=1, keepdims=True), 1e-6
+            )
+            item_seen.append(~los_blocked(cam, toward, segs))
+        win_seen = ~los_blocked(cam, self.win_pts, segs) if len(self.win_pts) else np.zeros(0, bool)
+        bearings, t_hit = ray_profile(cam, segs)
+        t_use = np.where(np.isfinite(t_hit), t_hit, 30.0)
+        ends = np.asarray(cam) + np.stack(
+            [np.cos(np.radians(bearings)), np.sin(np.radians(bearings))], axis=1
+        ) * np.maximum((t_use - 0.3)[:, None], 0.0)
+        own = shapely.contains_xy(self.poly, ends[:, 0], ends[:, 1])
+        elsewhere = np.zeros(len(own), bool)
+        for rid, poly in self.scene.space.polys.items():
+            if rid != self.id:
+                elsewhere |= shapely.contains_xy(poly, ends[:, 0], ends[:, 1])
+        return View(spot, variant, grid_seen, item_seen, win_seen, bearings, t_hit, elsewhere & ~own)
+
+    def score(self, v: View, heading: float, lens: float) -> Shot:
+        cam = np.asarray(v.spot.at)
+        hfov = 2 * math.degrees(math.atan(SENSOR / 2 / lens))
+        vfov = 2 * math.degrees(math.atan(SENSOR * RESOLUTION[1] / RESOLUTION[0] / 2 / lens))
+        half = hfov / 2
+
+        def in_fov(pts: np.ndarray) -> np.ndarray:
+            d = pts - cam
+            a = (np.degrees(np.arctan2(d[:, 1], d[:, 0])) - heading + 180) % 360 - 180
+            return (np.abs(a) <= half) & (np.hypot(d[:, 0], d[:, 1]) > 0.3)
+
+        seen = v.grid_seen & in_fov(self.grid)
+        coverage = float(seen.mean()) if len(seen) else 0.0
+        keys, in_frame, cut = 0.0, [], 0.0
+        if len(self.keys):
+            tot = float(self.key_w.sum())
+            for i, it in enumerate(self.keys):
+                pts = self.key_pts[i]
+                d = np.hypot(*(pts - cam).T)
+                z0, z1 = z_range(it)
+                dd = np.maximum(d, 0.1)
+                # in the frame vertically when its top is above the bottom edge and its base below the top edge
+                vert = (np.degrees(np.arctan2(z1 - self.eye, dd)) >= -vfov / 2 + 3) & (
+                    np.degrees(np.arctan2(z0 - self.eye, dd)) <= vfov / 2
+                )
+                vis = float((v.item_seen[i] & in_fov(pts) & vert).mean())
+                keys += self.key_w[i] * vis / tot
+                if vis >= 0.6:
+                    in_frame.append(it["kind"])
+                elif vis > 0:
+                    cut += self.key_w[i] / tot
+        window = float((v.win_seen & in_fov(self.win_pts)).mean()) if len(self.win_pts) else 0.0
+        # the view profile: things too close to the lens, slices of other rooms
+        a = (v.bearings - heading + 180) % 360 - 180
+        m = np.abs(a) <= half
+        t = np.where(np.isfinite(v.t_hit), v.t_hit, 30.0)[m]
+        edge = np.abs(a[m]) > half * 0.7
+        close = np.clip((1.2 - t) / 1.2, 0, 1)
+        close_pen = float((close * np.where(edge, 2.0, 1.0)).mean()) if len(t) else 0.0
+        other = v.other[m]
+        sliver, glimpse, runs = 0.0, 0.0, []
+        if other.any():
+            idx = np.flatnonzero(np.diff(np.concatenate([[0], other.astype(int), [0]])))
+            for s, e in zip(idx[::2], idx[1::2], strict=True):
+                frac = (e - s) / len(other)
+                runs.append(round(float(frac), 2))
+                touches = s == 0 or e == len(other)
+                if frac < 0.12:
+                    sliver += (1 + 0.5 * touches) * (1 - frac / 0.12)
+                elif frac <= 0.5 and not glimpse:
+                    glimpse = 1.0
+        dev = min(angle_diff(heading, ax) for ax in self.axes)
+        align = float(np.clip((dev - 15) / 30, 0, 1))
+        lens_cost = 0.06 * (20 - lens) if lens < 20 else 0.01 * (lens - 20)  # a wide lens distorts: prefer 20
+        total = (
+            3.0 * coverage + 2.5 * keys + 0.4 * window + 0.3 * glimpse
+            - 2.0 * align - 1.5 * close_pen - 1.5 * sliver - 0.4 * cut - lens_cost
+        )  # fmt: skip
+        breakdown = {
+            "total": round(total, 3), "coverage": round(coverage, 3), "key_items": round(keys, 3),
+            "windows": round(window, 3), "glimpse": glimpse, "alignment_penalty": round(align, 3),
+            "near_penalty": round(close_pen, 3), "sliver_penalty": round(sliver, 3), "cut_off": round(cut, 3),
+            "other_room_runs": runs, "spot": v.spot.kind, "heading_off_axis_deg": round(dev, 1),
+        }  # fmt: skip
+        return Shot(
+            v.spot, norm_deg(heading), lens, v.variant.doors, v.variant.forced_closed, breakdown, seen, total, in_frame
+        )
+
+    def candidates(self) -> list[Shot]:
+        out: list[Shot] = []
+        for spot in self.spots():
+            for variant in self.variants(spot):
+                view = self.view(spot, variant)
+                for h in self.headings(spot):
+                    for lens in LENSES:
+                        out.append(self.score(view, h, lens))
+        return out
+
+
+def _weight(item: dict) -> float:
+    if item["kind"] in KEY_WEIGHT:
+        return KEY_WEIGHT[item["kind"]]
+    fp = footprint(item)
+    return 0.4 if is_solid(item) and fp.area > 0.5 and item["kind"] not in ("rug", "column", "shaft") else 0.0
+
+
+def _sample_points(item: dict) -> list[geom.Vec]:
+    c = tuple(item["box"]["at"])
+    corners = geom.box_corners(item["box"])
+    return [c] + [geom.add(c, geom.mul(geom.sub(k, c), 0.9)) for k in corners]
+
+
+def _leaf_distance(plan: dict, o: dict, angle: float, at: geom.Vec) -> float:
+    leaf = geom.door_leaf(plan, o, angle)
+    return LineString([leaf.hinge, leaf.tip]).distance(Point(at)) if leaf else math.inf
+
+
+# ---- selection -----------------------------------------------------------------------------------------------------
+def wanted_shots(room: dict, area: float) -> int:
+    if room["outdoor"]:
+        return 1
+    if area >= 40:
+        return 3
+    if area >= 22 or (room["kind"] == "living_kitchen" and area >= 18):
+        return 2
+    return 1
+
+
+def skip_reason(room: dict, area: float) -> str | None:
+    if area < 2.5 or (area < 4.0 and room["kind"] in SMALL):
+        return f"too small to photograph usefully ({area:.1f} m2)"
+    return None
+
+
+def intent(shot: Shot, where: str, room: dict) -> str:
+    what = ", ".join(dict.fromkeys(pretty(k) for k in shot.in_frame[:3])) or "the room"
+    return f"{room.get('name') or room['id']}: {what} from {where}"
+
+
+def plan_room(scene: Scene, room_id: str, count: int) -> list[tuple[Shot, str]]:
+    p = RoomPlanner(scene, room_id)
+    cands = p.candidates()
+    chosen: list[Shot] = []
+    for _ in range(count):
+        best, best_v = None, -math.inf
+        union = np.zeros(len(p.grid), bool)
+        for c in chosen:
+            union |= c.seen
+        for c in cands:
+            if chosen:
+                gain = float((c.seen & ~union).sum()) / max(len(p.grid), 1)
+                if gain < 0.2 or any(
+                    angle_diff(c.heading, o.heading) < 45 and math.dist(c.spot.at, o.spot.at) < 2.0 for o in chosen
+                ):
+                    continue
+                v = c.total + 2.0 * gain
+            else:
+                v = c.total
+            if v > best_v:
+                best, best_v = c, v
+        if best is None:
+            break
+        chosen.append(best)
+    out = []
+    for c in chosen:
+        where = {"doorway": "the doorway", "corner": "the corner", "grid": "inside the room"}[c.spot.kind]
+        out.append((c, where))
+    return out
+
+
+def warnings_for(scene: Scene, shot: dict) -> list[str]:
+    """what a person should know about a camera: steep angle, closeness to leaves, walls and items."""
+    out: list[str] = []
+    plan = scene.plan
+    room = scene.space.rooms.get(shot["room"])
+    at = Point(shot["at"])
+    if room is None:
+        return [f"unknown room {shot['room']}"]
+    axes = {round(norm_deg(e.heading + k * 90), 1) for e in scene.space.edges(shot["room"]) for k in range(4)}
+    dev = min(angle_diff(shot["heading"], a) for a in axes)
+    if dev > 30:
+        out.append(f"steep angle ({dev:.0f} degrees off the walls): less faithful")
+    wall_d = scene.space.polys[shot["room"]].exterior.distance(at)
+    if wall_d < 0.3:
+        out.append(f"camera is {wall_d:.2f} m from a wall: wall edges near the lens get painted as extra doors")
+    for oid, ang in shot["doors"].items():
+        o = next((o for o in scene.doors if o["id"] == oid), None)
+        if o is not None and ang > 0:
+            d = _leaf_distance(plan, o, ang, shot["at"])
+            if d < checks.MIN_LEAF_CLEARANCE:
+                out.append(f"within {d:.2f} m of the open leaf of {oid}: it may be painted as an extra door")
+    for it in scene.solid:
+        if footprint(it).contains(at) and shot["eye"] < z_range(it)[1]:
+            out.append(f"camera is inside {it['id']}")
+    return out
+
+
+def user_shots(run: Run, scene: Scene) -> list[dict]:
+    path = run.path("input", "shots.json")
+    if not path.exists():
+        return []
+    given = spec.load(path, "shots")
+    out = []
+    for s in geom.normalize(plan=scene.plan, shots=given)["shots"]:
+        explicit = set(next(g for g in given["shots"] if g["id"] == s["id"]).get("doors", {}))
+        for o in scene.doors:  # close the leaves next to the lens, unless the person chose that door's state
+            ang = s["doors"].get(o["id"], 0)
+            if (
+                o["id"] not in explicit
+                and ang > 0
+                and _leaf_distance(scene.plan, o, ang, s["at"]) < checks.MIN_LEAF_CLEARANCE
+            ):
+                s["doors"][o["id"]] = 0.0
+        s["user_directed"] = True
+        s["warnings"] = [*s.get("warnings", []), *warnings_for(scene, s)]
+        out.append(s)
+    return out
+
+
+def plan_shots(plan: dict, furnish: dict | None, given: list[dict] | None = None) -> tuple[list[dict], list[dict]]:
+    """(shots, skipped rooms with reasons). `given` are user-directed shots, kept as they are."""
+    scene = Scene(plan, furnish)
+    shots: list[dict] = list(given or [])
+    covered = {s["room"] for s in shots}
+    skipped: list[dict] = []
+    for room in scene.plan["rooms"]:
+        rid = room["id"]
+        if rid in covered:
+            continue
+        area = scene.space.polys[rid].area
+        if why := skip_reason(room, area):
+            skipped.append({"room": rid, "reason": why})
+            continue
+        picks = plan_room(scene, rid, wanted_shots(room, area))
+        if not picks:
+            skipped.append(
+                {"room": rid, "reason": "no camera position keeps clear of walls, furniture and door leaves"}
+            )
+            continue
+        for n, (c, where) in enumerate(picks):
+            sid = rid if n == 0 else f"{rid}_{n + 1}"
+            outdoor = bool(room["outdoor"])
+            shot: dict[str, Any] = {
+                "id": sid, "room": rid, "at": [r3(c.spot.at[0]), r3(c.spot.at[1])],
+                "eye": geom.DEFAULT_EYE_OUTDOOR if outdoor else geom.DEFAULT_EYE,
+                "heading": r3(c.heading), "pitch": 0.0, "lens": c.lens, "kind": "outdoor" if outdoor else "interior",
+                "intent": intent(c, where, room), "doors": {k: v for k, v in c.doors.items()},
+                "user_directed": False, "score": c.score, "warnings": [],
+            }  # fmt: skip
+            if c.forced:
+                shot["score"]["closed_for_clearance"] = c.forced
+            if c.total < 1.0:
+                shot["warnings"].append(f"weak view (score {c.total:.2f}): check the camera plan for this room")
+            shots.append(shot)
+    order = {r["id"]: i for i, r in enumerate(scene.plan["rooms"])}
+    shots.sort(key=lambda s: (order.get(s["room"], 99), s["id"]))
+    return shots, skipped
+
+
+# ---- the stage -----------------------------------------------------------------------------------------------------
 def inputs(run: Run) -> list[str]:
     return ["plan.json", "furnish.json", "input/shots.json"]  # user-directed cameras, when given
 
@@ -22,4 +563,29 @@ def outputs(run: Run) -> list[str]:
 
 
 def run(run: Run, **opts: Any) -> None:
-    raise NotImplementedError("stage 'cameras' is not built yet (docs/specs/02-design.md)")
+    plan = run.load("plan")
+    if errs := checks.plan_errors(plan):
+        raise spec.SpecError("plan.json", errs)
+    furnish = run.load("furnish") if run.exists("furnish") else None
+    scene = Scene(plan, furnish)
+    given = user_shots(run, scene)
+    shots, skipped = plan_shots(plan, furnish, given)
+    doc: dict[str, Any] = {
+        "schema": spec.tag("shots"),
+        "resolution": list(RESOLUTION),
+        "sensor_mm": SENSOR,
+        "shots": shots,
+    }
+    if skipped:
+        doc["x_skipped"] = skipped
+    mine = {s["id"] for s in shots if not s["user_directed"]}
+    errs = [e for e in checks.shots_errors(plan, doc, furnish) if any(f"shot {i}:" in e for i in mine)]
+    if errs:  # the planner must never write a camera its own checks reject
+        raise spec.SpecError("shots.json", errs)
+    run.save("shots", doc)
+    overlay.render_topdown(plan, furnish, doc, run.path("work", "design", "topdown.png"), SENSOR)
+    for s in skipped:
+        print(f"cameras: no shot for {s['room']}: {s['reason']}", file=sys.stderr)
+    for s in shots:
+        for w in s["warnings"]:
+            print(f"cameras: {s['id']}: {w}", file=sys.stderr)
