@@ -62,7 +62,7 @@
      "^x_": {}
     }
    },
-   "description": "box height = building height"
+   "description": "box z is measured from street level (not the storey floor); box height = building height"
   }
  },
  "required": [

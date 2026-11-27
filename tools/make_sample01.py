@@ -326,13 +326,13 @@ items = [
     F("balcony_table", "outdoor_table", "balcony", [4.2, -0.9], [0.5, 0.5, 0.45], 0, "a small round black metal table"),
 ]
 furnish = {"schema": "dreams.furnish/0.1", "items": items}
-SH = lambda id, room, at, heading, lens=20, eye=1.6, kind="interior", intent="", doors=None: {
+SH = lambda id, room, at, heading, lens=20, eye=1.6, kind="interior", intent="", doors=None, pitch=0: {
     "id": id,
     "room": room,
     "at": at,
     "eye": eye,
     "heading": heading,
-    "pitch": 0,
+    "pitch": pitch,
     "lens": lens,
     "kind": kind,
     "intent": intent,
@@ -364,7 +364,16 @@ shots = {
         ),
         SH("bedroom", "bedroom", [7.6, 4.6], 40, intent="bed and window", doors={"d_bed": 0}),
         SH("bedroom2", "bedroom2", [8.6, 3.2], -50, intent="desk, single bed and window"),
-        SH("balcony", "balcony", [5.3, -1.35], 160, eye=1.5, kind="outdoor", intent="balcony along the facade"),
+        SH(
+            "balcony",
+            "balcony",
+            [5.35, -0.85],
+            170,
+            eye=1.5,
+            kind="outdoor",
+            pitch=-18,
+            intent="balcony along the facade",
+        ),
     ],
 }
 OUT.mkdir(parents=True, exist_ok=True)

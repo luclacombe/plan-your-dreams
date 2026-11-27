@@ -85,7 +85,8 @@ its inputs and outputs in `run.json` when it finishes, so:
 front-to-back, height], `facing` = the heading the front faces, `z` = base height above the floor.
 
 **site.json.** Dwelling type, storeys above, `north_deg`, the outside context and view (text), neighbouring buildings
-as boxes (box height = building height). The storey's level is `plan.storey.floor_level`.
+as boxes, measured from street level (box `z` 0 stands on the street; the storey floor is at `floor_level` x
+(`ceiling_height` + `slab`) above it), box height = building height. The storey's level is `plan.storey.floor_level`.
 
 **style.json.** `look` (the paragraph that ends every paint prompt), `daylight`, `palette`; `surfaces` (wall, floor,
 ceiling) overridden by `by_kind` (room kind) and then `by_room` (room id), resolved by `geom.surface()`; `materials`
@@ -113,8 +114,8 @@ to the lens gets painted as an extra door).
 | `id_glass.png` | as `id.png` with glass drawn |
 | `depth.png` | 16-bit grey, `(far - d) / (far - near)` clamped to 0..1, `d` = distance along the ray (not planar z) |
 | `lines.png` | edge lines from ID, depth and normal discontinuities, glass edges included |
-| `normal.png` | optional: world-space normal, (n + 1) / 2 |
-| `objects.json` | the camera, the files, the depth range and one entry per object (below) |
+| `normal.png` | world-space normal, (n + 1) / 2 (optional in the contract; the builder writes it) |
+| `objects.json` | the camera, the files, the shot's depth range (`near`, `far`) and every object in the scene, seen or not (render counts pixels) |
 
 ID colours encode the object `key` with 5 bits per channel, centred in each bucket: `(k % 32) * 8 + 4`,
 `(k // 32 % 32) * 8 + 4`, `(k // 1024 % 32) * 8 + 4`, which survives 8-bit rounding.

@@ -55,6 +55,10 @@ def kinds() -> dict[str, dict[str, Any]]:
     return json.loads((HERE / "kinds.json").read_text(encoding="utf-8"))["kinds"]
 
 
+# keywords a model answer does not need and structured-output providers reject (x_ extensions, key patterns)
+OUTPUT_DROP = ("$defs", "$schema", "$id", "patternProperties", "propertyNames")
+
+
 def output_schema(name: str) -> dict[str, Any]:
     """the schema as a model's answer format (task cards): self-contained ($refs inlined, no $defs), without the
     "schema" tag (the stage adds it when it saves the answer) and without x_ extension fields (a model has no use
@@ -66,7 +70,7 @@ def output_schema(name: str) -> dict[str, Any]:
         if isinstance(node, dict):
             if "$ref" in node:
                 return inline(defs[node["$ref"].split("/")[-1]])
-            return {k: inline(v) for k, v in node.items() if k not in ("$defs", "$schema", "$id", "patternProperties")}
+            return {k: inline(v) for k, v in node.items() if k not in OUTPUT_DROP}
         if isinstance(node, list):
             return [inline(v) for v in node]
         return node

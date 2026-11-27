@@ -274,7 +274,10 @@ S["site"] = schema(
         "storeys_above": integer(minimum=0),
         "north_deg": num(description="plan heading of north"),
         "context": obj({"kind": enum(["city", "suburb", "rural", "waterfront", "other"]), "view": s()}),
-        "neighbours": arr(obj({"box": ref("box")}, ["box"]), description="box height = building height"),
+        "neighbours": arr(
+            obj({"box": ref("box")}, ["box"]),
+            description="box z is measured from street level (not the storey floor); box height = building height",
+        ),
     },
     ["dwelling"],
 )

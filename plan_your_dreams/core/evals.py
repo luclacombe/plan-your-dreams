@@ -81,7 +81,8 @@ def run_eval(
         "dataset": {
             "name": dataset.name,
             "sha256": sha256_path(dataset),
-            "n": sum(1 for p in dataset.iterdir() if not p.name.startswith(".")),
+            # the eval reports how many items it measured; else count the dataset's top-level entries
+            "n": int(metrics.get("n", sum(1 for p in dataset.iterdir() if not p.name.startswith(".")))),
             "public": ev.public if public is None else public,
         },
         "models": {r: role(r).model for r in ev.roles if r in ROLES},

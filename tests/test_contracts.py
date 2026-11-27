@@ -116,3 +116,8 @@ def test_output_schema_is_self_contained_and_untagged() -> None:
         "problems": [{"severity": "major", "part": "building", "type": "missing", "item": "", "text": "no window"}],
     }
     jsonschema.Draft202012Validator(out).validate(answer)
+
+
+def test_output_schema_drops_keywords_providers_reject() -> None:
+    text = json.dumps(spec.output_schema("style"))
+    assert "propertyNames" not in text and "patternProperties" not in text

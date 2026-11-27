@@ -106,12 +106,12 @@
    "id": "balcony",
    "room": "balcony",
    "at": [
-    5.3,
-    -1.35
+    5.35,
+    -0.85
    ],
    "eye": 1.5,
-   "heading": 160,
-   "pitch": 0,
+   "heading": 170,
+   "pitch": -18,
    "lens": 20,
    "kind": "outdoor",
    "intent": "balcony along the facade",

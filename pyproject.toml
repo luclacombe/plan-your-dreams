@@ -30,6 +30,8 @@ packages = ["plan_your_dreams"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# pytest skips folders named build by default, which would hide tests/build/
+norecursedirs = [".*", "dist", "node_modules", "venv", "*.egg", "CVS", "_darcs"]
 markers = [
     "blender: needs a Blender install (skipped when none is found)",
     "paid: makes paid OpenRouter calls (skipped unless DREAMS_ALLOW_PAID=1)",
