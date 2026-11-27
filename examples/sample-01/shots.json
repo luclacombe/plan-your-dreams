@@ -1,0 +1,115 @@
+{
+ "schema": "pyd.shots/0.1",
+ "resolution": [
+  1280,
+  720
+ ],
+ "sensor_mm": 36,
+ "shots": [
+  {
+   "id": "living_from_kitchen",
+   "room": "living",
+   "at": [
+    6.6,
+    2.4
+   ],
+   "eye": 1.6,
+   "heading": 180,
+   "pitch": 0,
+   "lens": 20,
+   "kind": "interior",
+   "intent": "sitting area, TV wall and windows from the dining end",
+   "user_directed": false
+  },
+  {
+   "id": "living_to_kitchen",
+   "room": "living",
+   "at": [
+    0.9,
+    1.0
+   ],
+   "eye": 1.6,
+   "heading": 20,
+   "pitch": 0,
+   "lens": 20,
+   "kind": "interior",
+   "intent": "dining and kitchen from the window corner",
+   "user_directed": false
+  },
+  {
+   "id": "hall",
+   "room": "hall",
+   "at": [
+    6.7,
+    6.6
+   ],
+   "eye": 1.6,
+   "heading": 200,
+   "pitch": 0,
+   "lens": 18,
+   "kind": "interior",
+   "intent": "hall from the front door: bathroom and living doors",
+   "user_directed": false
+  },
+  {
+   "id": "bath",
+   "room": "bath",
+   "at": [
+    3.2,
+    5.0
+   ],
+   "eye": 1.6,
+   "heading": 150,
+   "pitch": 0,
+   "lens": 18,
+   "kind": "interior",
+   "intent": "bathroom from the door: shower, toilet, basin",
+   "user_directed": false
+  },
+  {
+   "id": "bedroom",
+   "room": "bedroom",
+   "at": [
+    7.6,
+    4.6
+   ],
+   "eye": 1.6,
+   "heading": 40,
+   "pitch": 0,
+   "lens": 20,
+   "kind": "interior",
+   "intent": "bed and window",
+   "user_directed": false
+  },
+  {
+   "id": "bedroom2",
+   "room": "bedroom2",
+   "at": [
+    8.4,
+    3.3
+   ],
+   "eye": 1.6,
+   "heading": -50,
+   "pitch": 0,
+   "lens": 20,
+   "kind": "interior",
+   "intent": "desk, single bed and window",
+   "user_directed": false
+  },
+  {
+   "id": "balcony",
+   "room": "balcony",
+   "at": [
+    5.7,
+    -1.35
+   ],
+   "eye": 1.5,
+   "heading": 160,
+   "pitch": 0,
+   "lens": 20,
+   "kind": "outdoor",
+   "intent": "balcony along the facade",
+   "user_directed": false
+  }
+ ]
+}

@@ -1,0 +1,71 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "pyd.furnish",
+ "title": "FurnishSpec",
+ "description": "Movable furniture and decor.",
+ "type": "object",
+ "properties": {
+  "schema": {
+   "const": "pyd.furnish/0.1"
+  },
+  "items": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "$ref": "#/$defs/id"
+     },
+     "kind": {
+      "type": "string"
+     },
+     "room": {
+      "$ref": "#/$defs/id"
+     },
+     "box": {
+      "$ref": "#/$defs/box"
+     },
+     "params": {
+      "type": "object"
+     },
+     "desc": {
+      "type": "string",
+      "description": "what the painter must make of it"
+     },
+     "parts": {
+      "$ref": "#/$defs/texts"
+     },
+     "refs": {
+      "type": "array",
+      "items": {
+       "$ref": "#/$defs/id"
+      }
+     },
+     "layer": {
+      "enum": [
+       "shell",
+       "style",
+       "brief"
+      ]
+     },
+     "reason": {
+      "type": "string"
+     },
+     "prov": {
+      "$ref": "#/$defs/prov"
+     }
+    },
+    "required": [
+     "id",
+     "kind",
+     "room",
+     "box"
+    ]
+   }
+  }
+ },
+ "required": [
+  "schema",
+  "items"
+ ]
+}

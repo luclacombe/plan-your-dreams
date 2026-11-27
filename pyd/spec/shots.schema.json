@@ -1,0 +1,82 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "pyd.shots",
+ "title": "ShotSpec",
+ "description": "Cameras. heading: 0 = +x, 90 = +y; eye = camera height above the floor (default 1.6); pitch 0 = level.",
+ "type": "object",
+ "properties": {
+  "schema": {
+   "const": "pyd.shots/0.1"
+  },
+  "resolution": {
+   "type": "array",
+   "items": {
+    "type": "integer"
+   },
+   "minItems": 2,
+   "maxItems": 2
+  },
+  "sensor_mm": {
+   "type": "number"
+  },
+  "shots": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "$ref": "#/$defs/id"
+     },
+     "room": {
+      "$ref": "#/$defs/id"
+     },
+     "at": {
+      "$ref": "#/$defs/xy"
+     },
+     "eye": {
+      "type": "number"
+     },
+     "heading": {
+      "type": "number"
+     },
+     "pitch": {
+      "type": "number"
+     },
+     "lens": {
+      "type": "number"
+     },
+     "kind": {
+      "enum": [
+       "interior",
+       "outdoor",
+       "exterior"
+      ]
+     },
+     "intent": {
+      "type": "string"
+     },
+     "user_directed": {
+      "type": "boolean"
+     },
+     "warnings": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     }
+    },
+    "required": [
+     "id",
+     "room",
+     "at",
+     "heading",
+     "lens"
+    ]
+   }
+  }
+ },
+ "required": [
+  "schema",
+  "shots"
+ ]
+}

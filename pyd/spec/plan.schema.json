@@ -1,0 +1,368 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "pyd.plan",
+ "title": "PlanSpec",
+ "description": "Everything the floor plan says, in metres.",
+ "type": "object",
+ "properties": {
+  "schema": {
+   "const": "pyd.plan/0.1"
+  },
+  "source": {
+   "type": "object",
+   "properties": {
+    "file": {
+     "type": "string"
+    },
+    "page": {
+     "type": "integer"
+    },
+    "px_per_m": {
+     "type": "number"
+    },
+    "origin_px": {
+     "$ref": "#/$defs/xy"
+    }
+   },
+   "required": [],
+   "description": "Where the plan came from. Plan image px -> metres: x = (px - ox) / px_per_m, y = (oy - py) / px_per_m (image y runs down, plan y runs up)."
+  },
+  "storey": {
+   "type": "object",
+   "properties": {
+    "ceiling_height": {
+     "type": "number"
+    },
+    "floor_level": {
+     "type": "integer"
+    },
+    "slab": {
+     "type": "number"
+    }
+   },
+   "required": [
+    "ceiling_height"
+   ]
+  },
+  "walls": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "$ref": "#/$defs/id"
+     },
+     "a": {
+      "$ref": "#/$defs/xy"
+     },
+     "b": {
+      "$ref": "#/$defs/xy"
+     },
+     "thickness": {
+      "type": "number"
+     },
+     "kind": {
+      "enum": [
+       "exterior",
+       "facade",
+       "party",
+       "interior",
+       "railing",
+       "parapet",
+       "low"
+      ]
+     },
+     "height": {
+      "type": [
+       "number",
+       "null"
+      ]
+     },
+     "prov": {
+      "$ref": "#/$defs/prov"
+     }
+    },
+    "required": [
+     "id",
+     "a",
+     "b",
+     "thickness",
+     "kind"
+    ]
+   }
+  },
+  "openings": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "$ref": "#/$defs/id"
+     },
+     "wall": {
+      "$ref": "#/$defs/id"
+     },
+     "kind": {
+      "enum": [
+       "door",
+       "front_door",
+       "double_door",
+       "sliding_door",
+       "glass_door",
+       "window",
+       "opening",
+       "pass_through"
+      ]
+     },
+     "at": {
+      "type": "number",
+      "description": "distance from wall.a to the opening centre (m)"
+     },
+     "width": {
+      "type": "number"
+     },
+     "height": {
+      "type": "number"
+     },
+     "sill": {
+      "type": "number"
+     },
+     "door": {
+      "type": "object",
+      "properties": {
+       "hinge": {
+        "enum": [
+         "a",
+         "b"
+        ]
+       },
+       "swing": {
+        "$ref": "#/$defs/id"
+       },
+       "open_deg": {
+        "type": "number"
+       }
+      },
+      "required": [],
+      "description": "hinge = the end of the opening nearer wall.a or wall.b; swing = room id the leaf opens into"
+     },
+     "prov": {
+      "$ref": "#/$defs/prov"
+     }
+    },
+    "required": [
+     "id",
+     "wall",
+     "kind",
+     "at",
+     "width",
+     "height"
+    ]
+   }
+  },
+  "rooms": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "$ref": "#/$defs/id"
+     },
+     "name": {
+      "type": "string"
+     },
+     "kind": {
+      "enum": [
+       "living",
+       "kitchen",
+       "living_kitchen",
+       "dining",
+       "bedroom",
+       "bathroom",
+       "toilet",
+       "hall",
+       "corridor",
+       "storage",
+       "utility",
+       "study",
+       "balcony",
+       "terrace",
+       "loggia",
+       "garden",
+       "other"
+      ]
+     },
+     "polygon": {
+      "$ref": "#/$defs/polygon"
+     },
+     "outdoor": {
+      "type": "boolean"
+     },
+     "printed_area": {
+      "type": [
+       "number",
+       "null"
+      ]
+     },
+     "ceiling": {
+      "type": "object",
+      "properties": {
+       "height": {
+        "type": "number"
+       },
+       "kind": {
+        "enum": [
+         "flat",
+         "lowered",
+         "sloped",
+         "exposed",
+         "none"
+        ]
+       }
+      },
+      "required": []
+     },
+     "prov": {
+      "$ref": "#/$defs/prov"
+     }
+    },
+    "required": [
+     "id",
+     "kind",
+     "polygon"
+    ],
+    "description": "polygon = the clear interior (inside faces of the walls), counter-clockwise"
+   }
+  },
+  "fixtures": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "$ref": "#/$defs/id"
+     },
+     "kind": {
+      "enum": [
+       "kitchen_run",
+       "kitchen_island",
+       "tall_unit",
+       "sink",
+       "hob",
+       "oven",
+       "fridge",
+       "dishwasher",
+       "extractor",
+       "shower",
+       "bathtub",
+       "toilet",
+       "basin",
+       "washer",
+       "dryer",
+       "boiler",
+       "radiator",
+       "column",
+       "beam",
+       "shaft",
+       "stair",
+       "fireplace",
+       "built_in",
+       "other"
+      ]
+     },
+     "room": {
+      "$ref": "#/$defs/id"
+     },
+     "box": {
+      "$ref": "#/$defs/box"
+     },
+     "desc": {
+      "type": "string"
+     },
+     "parts": {
+      "$ref": "#/$defs/texts"
+     },
+     "prov": {
+      "$ref": "#/$defs/prov"
+     }
+    },
+    "required": [
+     "id",
+     "kind",
+     "room",
+     "box"
+    ]
+   }
+  },
+  "points": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "$ref": "#/$defs/id"
+     },
+     "kind": {
+      "enum": [
+       "ceiling_light",
+       "wall_light",
+       "socket",
+       "switch",
+       "data",
+       "tv",
+       "thermostat",
+       "smoke_detector",
+       "other"
+      ]
+     },
+     "at": {
+      "$ref": "#/$defs/xy"
+     },
+     "height": {
+      "type": [
+       "number",
+       "null"
+      ]
+     },
+     "room": {
+      "$ref": "#/$defs/id"
+     },
+     "prov": {
+      "$ref": "#/$defs/prov"
+     }
+    },
+    "required": [
+     "id",
+     "kind",
+     "at"
+    ]
+   }
+  },
+  "unknowns": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "properties": {
+     "field": {
+      "type": "string"
+     },
+     "value": {},
+     "reason": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "field",
+     "reason"
+    ]
+   }
+  }
+ },
+ "required": [
+  "schema",
+  "storey",
+  "walls",
+  "openings",
+  "rooms"
+ ]
+}

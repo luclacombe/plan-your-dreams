@@ -1,0 +1,82 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "pyd.task",
+ "title": "Task card",
+ "description": "One judgement step, done by the host agent or by OpenRouter.",
+ "type": "object",
+ "properties": {
+  "schema": {
+   "const": "pyd.task/0.1"
+  },
+  "id": {
+   "$ref": "#/$defs/id"
+  },
+  "tier": {
+   "enum": [
+    "fast",
+    "standard",
+    "deep"
+   ]
+  },
+  "prompt": {
+   "type": "string",
+   "description": "markdown, or @path to a file relative to the run folder"
+  },
+  "inputs": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "properties": {
+     "path": {
+      "type": "string"
+     },
+     "about": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "path"
+    ]
+   }
+  },
+  "output_schema": {
+   "type": "object"
+  },
+  "output": {
+   "type": "string",
+   "description": "where the result JSON goes, relative to the run"
+  },
+  "executor": {
+   "enum": [
+    "host",
+    "openrouter",
+    "any"
+   ]
+  },
+  "status": {
+   "enum": [
+    "pending",
+    "running",
+    "done",
+    "failed"
+   ]
+  },
+  "attempts": {
+   "type": "integer"
+  },
+  "errors": {
+   "type": "array",
+   "items": {
+    "type": "string"
+   }
+  }
+ },
+ "required": [
+  "schema",
+  "id",
+  "tier",
+  "prompt",
+  "output_schema",
+  "output"
+ ]
+}

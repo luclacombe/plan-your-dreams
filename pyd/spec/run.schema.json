@@ -1,0 +1,75 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "pyd.run",
+ "title": "Run",
+ "description": "run.json at the root of a run folder.",
+ "type": "object",
+ "properties": {
+  "schema": {
+   "const": "pyd.run/0.1"
+  },
+  "id": {
+   "type": "string"
+  },
+  "created": {
+   "type": "string"
+  },
+  "mode": {
+   "enum": [
+    "auto",
+    "guided"
+   ]
+  },
+  "budget_usd": {
+   "type": "number"
+  },
+  "inputs": {
+   "type": "object",
+   "properties": {
+    "plan": {
+     "type": "string"
+    },
+    "brief": {
+     "type": "string"
+    },
+    "refs": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    }
+   },
+   "required": []
+  },
+  "stages": {
+   "type": "object",
+   "additionalProperties": {
+    "type": "object",
+    "properties": {
+     "status": {
+      "enum": [
+       "pending",
+       "running",
+       "done",
+       "failed",
+       "skipped"
+      ]
+     },
+     "at": {
+      "type": "string"
+     },
+     "note": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "status"
+    ]
+   }
+  }
+ },
+ "required": [
+  "schema",
+  "id"
+ ]
+}
