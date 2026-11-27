@@ -1,0 +1,670 @@
+"""Geometry layer: the five specs -> a list of objects (meshes plus the contract's metadata), no Blender.
+
+Everything the contract fixes is decided here, once: wall skins split at openings and room boundaries, door
+leaves posed per shot, parts, identities and keys. The Blender script only instantiates what this writes to
+`build/scene.json`. Deterministic: the same specs give the same objects in the same order, and keys are the rank
+of each object's identity tuple, so they do not change between runs.
+"""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, field
+from typing import Any
+
+from shapely.geometry import MultiPolygon, Polygon
+from shapely.ops import unary_union
+
+from plan_your_dreams import spec
+from plan_your_dreams.build import colors
+from plan_your_dreams.build.mesh import Mesh, bounds, frustum, prism, rounded
+from plan_your_dreams.build.shapes import DARK, GLASS, METAL, Piece, build_shape
+from plan_your_dreams.core import geom
+
+RGB = colors.RGB
+SKIN_MIN = 0.01  # shorter wall pieces are dropped (m)
+WALL_KINDS_SOLID = ("exterior", "facade", "party", "interior", "parapet", "low")
+NEAR = 0.1  # depth range start (m)
+SUN_BEARING = 200.0  # compass bearing of the sun: the afternoon south-west, so facades and rooms differ in light
+SUN_ELEVATION = 38.0
+CATEGORY_KIND = {
+    "fixture": "fixture",
+    "furniture": "furniture",
+    "decor": "decor",
+    "light": "light",
+    "outdoor": "outdoor",
+}
+
+
+@dataclass
+class Obj:
+    """one object of the contract: identity, metadata and the pieces (meshes with a clay colour) it is drawn with."""
+
+    spec: str
+    ref: str | None
+    kind: str
+    name: str
+    part: str | None = None
+    side: str | None = None
+    seg: int | None = None
+    opening: str | None = None
+    room: str | None = None
+    glass: bool = False
+    pieces: list[Piece] = field(default_factory=list)
+    key: int = 0
+
+    def identity(self) -> tuple:
+        return (self.spec, self.ref, self.kind, self.part, self.side, self.seg, self.opening)
+
+    def sort_key(self) -> tuple:
+        spec_, ref, kind, part, side, seg, opening = self.identity()
+        return (spec_, ref or "", kind, part or "", side or "", -1 if seg is None else seg, opening or "")
+
+    def meshes(self) -> list[Mesh]:
+        return [p.mesh for p in self.pieces]
+
+
+@dataclass
+class Scene:
+    objects: list[Obj]  # static objects, in key order
+    leaves: dict[str, Obj]  # opening id -> door leaf object (no pieces: they depend on the shot)
+    shots: dict[str, dict[str, Any]]  # shot id -> camera, resolution, per-opening leaf pieces
+    lights: list[dict[str, Any]]
+    sun: dict[str, float]
+    world: dict[str, Any]
+    warnings: list[str]
+
+    def shot_objects(self, shot_id: str) -> list[Obj]:
+        """every object of one shot (static objects and that shot's door leaves), in key order."""
+        pieces = self.shots[shot_id]["leaf_pieces"]
+        leaves = []
+        for oid, o in self.leaves.items():
+            leaf = Obj(**{**o.__dict__, "pieces": pieces.get(oid, [])})
+            leaves.append(leaf)
+        return sorted([*self.objects, *leaves], key=lambda o: o.key)
+
+    def to_json(self) -> dict[str, Any]:
+        def piece(p: Piece) -> dict[str, Any]:
+            v, f = rounded(p.mesh)
+            return {
+                "color": [round(x, 4) for x in p.color],
+                "glass": p.glass,
+                "v": [list(t) for t in v],
+                "f": [list(t) for t in f],
+            }
+
+        def obj(o: Obj) -> dict[str, Any]:
+            return {"key": o.key, "name": o.name, "glass": o.glass, "pieces": [piece(p) for p in o.pieces]}
+
+        shots = {}
+        for sid, s in self.shots.items():
+            shots[sid] = {
+                **{k: v for k, v in s.items() if k != "leaf_pieces"},
+                "leaves": [
+                    obj(Obj(**{**self.leaves[oid].__dict__, "pieces": ps})) for oid, ps in s["leaf_pieces"].items()
+                ],
+            }
+        return {
+            "objects": [obj(o) for o in self.objects],
+            "shots": shots,
+            "lights": self.lights,
+            "sun": self.sun,
+            "world": self.world,
+            "warnings": self.warnings,
+        }
+
+
+def cross2(a: tuple[float, float], b: tuple[float, float]) -> float:
+    return a[0] * b[1] - a[1] * b[0]
+
+
+# ---- wall pieces ---------------------------------------------------------------------------------------------------
+def wall_box(w: dict, a: float, b: float, o0: float, o1: float, z0: float, z1: float) -> Mesh:
+    """the part of wall w between distances a..b along it and offsets o0..o1 from the centreline (positive = left)."""
+    n = geom.wall_left(w)
+    pa, pb = geom.along(w, a), geom.along(w, b)
+    pts = [(p[0] + n[0] * o, p[1] + n[1] * o) for p, o in ((pa, o0), (pb, o0), (pb, o1), (pa, o1))]
+    return prism(pts, z0, z1)
+
+
+def skin_runs(plan: dict, w: dict, side: str) -> list[tuple[str, float, float]]:
+    """[(room, a, b)] wall skin intervals on one side, without junctions, with the sampled boundaries of
+    geom.rooms_along closed up: a skin runs into a junction (hidden inside the other wall) and two rooms meet at
+    the middle of the gap between their last and first samples."""
+    runs = geom.rooms_along(plan, w, side)
+    out: list[tuple[str, float, float]] = []
+    for i, (room, t0, t1) in enumerate(runs):
+        if room == "junction":
+            continue
+        a = 0.0 if i == 0 else None
+        b = geom.wall_len(w) if i == len(runs) - 1 else None
+        if a is None:
+            prev = runs[i - 1]
+            a = prev[2] if prev[0] == "junction" else (prev[2] + t0) / 2
+            if prev[0] == "junction":
+                a = prev[2]  # the last sample inside the junction: no gap, the overlap is inside the other wall
+        if b is None:
+            nxt = runs[i + 1]
+            b = nxt[1] if nxt[0] == "junction" else (t1 + nxt[1]) / 2
+        if b - a >= SKIN_MIN:
+            out.append((room, a, b))
+    return out
+
+
+def split_at_openings(a: float, b: float, openings: list[dict]) -> list[tuple[str, float, float, dict | None]]:
+    """cut an interval at the openings that overlap it: ('seg', a, b, None) between them, ('open', a, b, o) for each."""
+    out: list[tuple[str, float, float, dict | None]] = []
+    cur = a
+    for o in sorted(openings, key=lambda o: geom.opening_span(o)):
+        s0, s1 = geom.opening_span(o)
+        lo, hi = max(a, s0), min(b, s1)
+        if hi - lo < SKIN_MIN:
+            continue
+        if lo - cur >= SKIN_MIN:
+            out.append(("seg", cur, lo, None))
+        out.append(("open", lo, hi, o))
+        cur = hi
+    if b - cur >= SKIN_MIN:
+        out.append(("seg", cur, b, None))
+    return out
+
+
+class Builder:
+    def __init__(self, specs: dict[str, Any]):
+        n = geom.normalize(specs["plan"], specs["furnish"], specs["shots"], specs["site"])
+        self.plan, self.furnish, self.shots, self.site = n["plan"], n["furnish"], n["shots"], n["site"]
+        self.style = specs["style"]
+        self.rooms = {r["id"]: r for r in self.plan["rooms"]}
+        self.polys = geom.room_polygons(self.plan)
+        self.walls = geom.walls_by_id(self.plan)
+        self.openings = self.plan["openings"]
+        self.objs: list[Obj] = []
+        self.warnings: list[str] = []
+        st = self.plan["storey"]
+        self.ceiling = st["ceiling_height"]
+        self.slab = st.get("slab", 0.3)
+        self.ground = -st.get("floor_level", 0) * (self.ceiling + self.slab)
+        self.materials = self.style.get("materials", {})
+
+    # ---- helpers
+    def add(self, o: Obj) -> Obj:
+        self.objs.append(o)
+        return o
+
+    def color(self, kind: str, *texts: str | None) -> RGB:
+        return colors.main_and_accent(*texts, self.materials.get(kind), kind=kind)[0]
+
+    def surface_color(self, room_id: str, which: str) -> RGB:
+        room = self.rooms.get(room_id)
+        text = geom.surface(self.style, room, which) if room else None
+        return colors.main_and_accent(text, kind={"wall": "wall", "floor": "floor", "ceiling": "ceiling"}[which])[0]
+
+    def room_of_opening(self, o: dict) -> str:
+        joined = geom.rooms_joined(self.plan, o)
+        cands = [r for r in (joined["left"], joined["right"]) if r != "outside"]
+        indoor = [r for r in cands if not self.rooms[r]["outdoor"]]
+        return (indoor or cands or ["outside"])[0]
+
+    # ---- the shell
+    def walls_and_openings(self) -> None:
+        by_wall: dict[str, list[dict]] = {}
+        for o in self.openings:
+            by_wall.setdefault(o["wall"], []).append(o)
+        for w in self.plan["walls"]:
+            if w["kind"] == "railing":
+                self.railing(w)
+                continue
+            skins: list[Obj] = []
+            ext_a, ext_b = self.corner_fill(w)
+            for side in ("left", "right"):
+                seg_i = 0
+                for room, a, b in skin_runs(self.plan, w, side):
+                    if room == "outside":  # close the notch at an outside corner, once
+                        a, b = (a - ext_a if a == 0.0 else a), (b + ext_b if b == geom.wall_len(w) else b)
+                    colour = (
+                        self.surface_color(room, "wall") if room != "outside" else colors.DEFAULT_BY_KIND["building"]
+                    )
+                    o0, o1 = (0.0, w["thickness"] / 2) if side == "left" else (-w["thickness"] / 2, 0.0)
+                    for what, lo, hi, op in split_at_openings(a, b, by_wall.get(w["id"], [])):
+                        if what == "seg":
+                            skins.append(
+                                self.skin(
+                                    w, side, "seg", room, colour, wall_box(w, lo, hi, o0, o1, 0, w["height"]), seg=seg_i
+                                )
+                            )
+                            seg_i += 1
+                            continue
+                        top = op["sill"] + op["height"]
+                        if top < w["height"] - SKIN_MIN:
+                            skins.append(
+                                self.skin(
+                                    w,
+                                    side,
+                                    "lintel",
+                                    room,
+                                    colour,
+                                    wall_box(w, lo, hi, o0, o1, top, w["height"]),
+                                    opening=op["id"],
+                                )
+                            )
+                        if op["sill"] > SKIN_MIN:
+                            skins.append(
+                                self.skin(
+                                    w,
+                                    side,
+                                    "sill",
+                                    room,
+                                    colour,
+                                    wall_box(w, lo, hi, o0, o1, 0, op["sill"]),
+                                    opening=op["id"],
+                                )
+                            )
+            self.number_duplicates(skins)
+            self.objs += skins
+            for o in by_wall.get(w["id"], []):
+                self.opening(w, o)
+
+    def corner_fill(self, w: dict) -> tuple[float, float]:
+        """how far to extend the outside skins at the start and end of w, so that two walls meeting at a corner
+        leave no notch: half the other wall's thickness, by the wall whose id sorts first (so it happens once)."""
+        out = []
+        for end in (w["a"], w["b"]):
+            meet = [
+                o
+                for o in self.plan["walls"]
+                if o["id"] != w["id"]
+                and o["kind"] != "railing"
+                and any(math.dist(end, e) < 0.02 for e in (o["a"], o["b"]))
+                and abs(cross2(geom.wall_dir(w), geom.wall_dir(o))) > 0.1  # a corner, not a straight continuation
+            ]
+            out.append(max(o["thickness"] for o in meet) / 2 if meet and all(w["id"] < o["id"] for o in meet) else 0.0)
+        return out[0], out[1]
+
+    def skin(
+        self,
+        w: dict,
+        side: str,
+        part: str,
+        room: str,
+        colour: RGB,
+        mesh: Mesh,
+        seg: int | None = None,
+        opening: str | None = None,
+    ) -> Obj:
+        tail = f"seg {seg}" if part == "seg" else f"{part} {opening}"
+        return Obj(
+            "plan",
+            w["id"],
+            "wall",
+            f"{w['id']} {side} {tail}",
+            part,
+            side,
+            seg,
+            opening,
+            room,
+            pieces=[Piece(mesh, colour)],
+        )
+
+    @staticmethod
+    def number_duplicates(skins: list[Obj]) -> None:
+        """a lintel or sill cut in two by a room boundary would repeat its identity: number the pieces."""
+        groups: dict[tuple, list[Obj]] = {}
+        for s in skins:
+            if s.part != "seg":
+                groups.setdefault((s.ref, s.side, s.part, s.opening), []).append(s)
+        for g in groups.values():
+            if len(g) > 1:
+                for i, s in enumerate(g):
+                    s.seg = i
+                    s.name += f" {i}"
+
+    def railing(self, w: dict) -> None:
+        rooms = [geom.probe(self.plan, w, geom.wall_len(w) / 2, s, self.polys) for s in ("left", "right")]
+        room = next((r for r in rooms if r != "outside"), "outside")
+        mesh = wall_box(w, 0, geom.wall_len(w), -w["thickness"] / 2, w["thickness"] / 2, 0, w["height"])
+        self.add(
+            Obj(
+                "plan", w["id"], "railing", f"railing {w['id']}", room=room, pieces=[Piece(mesh, self.color("railing"))]
+            )
+        )
+
+    def opening(self, w: dict, o: dict) -> None:
+        s0, s1 = geom.opening_span(o)
+        t = w["thickness"]
+        room = self.room_of_opening(o)
+        z0, z1 = o["sill"], o["sill"] + o["height"]
+        if o["kind"] == "opening":
+            return
+        if o["kind"] in geom.DOOR_KINDS:
+            bar, depth = 0.05, t
+            col = self.color("door_frame", self.materials.get("door"))
+            kind, name = "door_frame", f"door frame {o['id']}"
+        else:
+            bar, depth = 0.04, min(t, 0.07)
+            col = self.color("window_frame")
+            kind, name = "window_frame", f"window frame {o['id']}"
+        d = depth / 2
+        meshes = [
+            wall_box(w, s0, s0 + bar, -d, d, z0, z1),
+            wall_box(w, s1 - bar, s1, -d, d, z0, z1),
+            wall_box(w, s0 + bar, s1 - bar, -d, d, z1 - bar, z1),
+        ]
+        if kind == "window_frame":
+            if z0 > SKIN_MIN:
+                meshes.append(wall_box(w, s0 + bar, s1 - bar, -d, d, z0, z0 + bar))
+            if o["kind"] == "sliding_door":
+                mid = (s0 + s1) / 2
+                meshes.append(wall_box(w, mid - bar / 2, mid + bar / 2, -d, d, z0, z1))
+        self.add(
+            Obj(
+                "plan", o["id"], kind, name, "frame", room=room, opening=o["id"], pieces=[Piece(m, col) for m in meshes]
+            )
+        )
+        if kind == "window_frame":
+            gz0 = z0 + (bar if z0 > SKIN_MIN else 0.0)
+            glass = wall_box(w, s0 + bar, s1 - bar, -0.006, 0.006, gz0, z1 - bar)
+            self.add(
+                Obj(
+                    "plan",
+                    o["id"],
+                    "glass",
+                    f"glass {o['id']}",
+                    "glass",
+                    room=room,
+                    opening=o["id"],
+                    glass=True,
+                    pieces=[Piece(glass, GLASS, True)],
+                )
+            )
+
+    def door_pieces(self, o: dict, angle: float) -> list[Piece]:
+        """the leaf (or both leaves of a double door) at the given angle, with a handle on the free end."""
+        leaves = [geom.door_leaf(self.plan, o, angle)]
+        if o["kind"] == "double_door":
+            other = {**o, "door": {**o["door"], "hinge": "b" if o["door"]["hinge"] == "a" else "a"}}
+            leaves.append(geom.door_leaf(self.plan, other, angle))
+        col = self.color("door")
+        out: list[Piece] = []
+        h = o["height"] - 0.05
+        for lf in leaves:
+            if lf is None:
+                continue
+            dx, dy = geom.sub(lf.tip, lf.hinge)
+            length = math.hypot(dx, dy)
+            u, n = (dx / length, dy / length), (-dy / length, dx / length)
+
+            def rect(t0: float, t1: float, half: float, z0: float, z1: float, lf=lf, u=u, n=n) -> Mesh:
+                p = lambda s, o_: (lf.hinge[0] + u[0] * s + n[0] * o_, lf.hinge[1] + u[1] * s + n[1] * o_)
+                return prism([p(t0, -half), p(t1, -half), p(t1, half), p(t0, half)], z0, z1)
+
+            out.append(Piece(rect(0, length, 0.02, 0.0, h), col))
+            out.append(Piece(rect(length - 0.14, length - 0.06, 0.05, 0.98, 1.02), DARK))  # handle through the leaf
+        return out
+
+    def rooms_floors_ceilings(self) -> None:
+        for r in self.plan["rooms"]:
+            poly = [tuple(p) for p in r["polygon"]]
+            # a balcony or terrace is a slab: it has thickness and no ceiling
+            floor = prism(poly, -self.slab if r["outdoor"] else -0.01, 0.0)
+            self.add(
+                Obj(
+                    "plan",
+                    r["id"],
+                    "floor",
+                    f"floor {r['id']}",
+                    room=r["id"],
+                    pieces=[Piece(floor, self.surface_color(r["id"], "floor"))],
+                )
+            )
+            if not r["outdoor"]:
+                ch = r["ceiling_height"]
+                self.add(
+                    Obj(
+                        "plan",
+                        r["id"],
+                        "ceiling",
+                        f"ceiling {r['id']}",
+                        room=r["id"],
+                        pieces=[Piece(prism(poly, ch, ch + 0.02), self.surface_color(r["id"], "ceiling"))],
+                    )
+                )
+
+    # ---- items
+    def items(self) -> None:
+        sources = [("plan", f) for f in self.plan["fixtures"]] + [("furnish", f) for f in self.furnish["items"]]
+        for spec_name, it in sources:
+            room = self.rooms.get(it["room"])
+            ceiling = room.get("ceiling_height", self.ceiling) if room else self.ceiling
+            kind = it["kind"]
+            if kind not in spec.kinds():
+                self.warnings.append(f"{it['id']}: unknown kind {kind!r}, built as a plain box")
+            info = geom.kind_info(kind)
+            shape = build_shape(kind, it["box"], it.get("parts"), it.get("desc"), self.materials.get(kind), ceiling)
+            for p in shape.missing:
+                self.warnings.append(f"{it['id']}: part {p!r} is not drawn by the {kind} shape")
+            okind = CATEGORY_KIND.get(info["category"], "other")
+            if shape.main:
+                self.add(Obj(spec_name, it["id"], okind, it["id"], room=it["room"], pieces=shape.main))
+            for part, pieces in shape.parts.items():
+                glass = any(p.glass for p in pieces)
+                self.add(
+                    Obj(
+                        spec_name,
+                        it["id"],
+                        okind,
+                        f"{it['id']} {part}",
+                        part,
+                        room=it["room"],
+                        glass=glass,
+                        pieces=pieces,
+                    )
+                )
+
+    def point_lights(self) -> None:
+        for p in self.plan["points"]:
+            room = p.get("room") or geom.room_at(self.plan, tuple(p["at"]), self.polys, tol=0.1)
+            x, y = p["at"]
+            ch = (
+                self.rooms[room]["ceiling_height"]
+                if room in self.rooms and not self.rooms[room]["outdoor"]
+                else self.ceiling
+            )
+            if p["kind"] == "ceiling_light":
+                m = frustum(x, y, 0.13, 0.13, ch - 0.03, ch, top=1.0)
+                self.add(
+                    Obj(
+                        "plan",
+                        p["id"],
+                        "light",
+                        f"ceiling light {p['id']}",
+                        room=room,
+                        pieces=[Piece(m, (0.95, 0.94, 0.9))],
+                    )
+                )
+            elif p["kind"] == "wall_light":
+                z = p.get("height", 2.0)
+                m = prism(
+                    [(x - 0.07, y - 0.07), (x + 0.07, y - 0.07), (x + 0.07, y + 0.07), (x - 0.07, y + 0.07)],
+                    z - 0.1,
+                    z + 0.1,
+                )
+                self.add(Obj("plan", p["id"], "light", f"wall light {p['id']}", room=room, pieces=[Piece(m, METAL)]))
+
+    # ---- context
+    def footprint(self, outdoor: bool = False) -> Polygon | MultiPolygon:
+        parts = [
+            geom.wall_footprint(w)
+            for w in self.plan["walls"]
+            if w["kind"] in WALL_KINDS_SOLID and w["kind"] not in ("parapet", "low")
+        ]
+        parts += [Polygon(r["polygon"]) for r in self.plan["rooms"] if not r["outdoor"]]
+        return unary_union(parts).buffer(0.02).buffer(-0.02).simplify(0.005)
+
+    def context(self) -> None:
+        fp = self.footprint()
+        polys = [fp] if isinstance(fp, Polygon) else list(fp.geoms)
+        storey = self.ceiling + self.slab
+        above = self.site.get("storeys_above", 0)
+        for i, poly in enumerate(polys):
+            ring = list(poly.exterior.coords)[:-1]
+            sfx = "" if len(polys) == 1 else f" {i}"
+            self.add(
+                Obj(
+                    "context",
+                    f"slab{i or ''}",
+                    "context",
+                    f"slab{sfx}",
+                    room="outside",
+                    pieces=[Piece(prism(ring, -self.slab, -0.011), colors.DEFAULT_BY_KIND["slab"])],
+                )
+            )
+            if self.ground < -self.slab:
+                self.add(
+                    Obj(
+                        "context",
+                        f"building_below{i or ''}",
+                        "context",
+                        f"building below{sfx}",
+                        room="outside",
+                        pieces=[Piece(prism(ring, self.ground, -self.slab), colors.DEFAULT_BY_KIND["building"])],
+                    )
+                )
+            if above:
+                top = self.ceiling + above * storey
+                self.add(
+                    Obj(
+                        "context",
+                        f"building_above{i or ''}",
+                        "context",
+                        f"building above{sfx}",
+                        room="outside",
+                        pieces=[Piece(prism(ring, self.ceiling + 0.025, top), colors.DEFAULT_BY_KIND["building"])],
+                    )
+                )
+        ctx = self.site.get("context", {})
+        green = ctx.get("kind") in ("suburb", "rural", "village", "garden")
+        gcol = (0.38, 0.5, 0.3) if green else colors.DEFAULT_BY_KIND["ground"]
+        ends = [p for w in self.plan["walls"] for p in (w["a"], w["b"])] or [(0.0, 0.0)]
+        c = [sum(p[i] for p in ends) / len(ends) for i in (0, 1)]
+        g = 500.0
+        ground = prism(
+            [(c[0] - g, c[1] - g), (c[0] + g, c[1] - g), (c[0] + g, c[1] + g), (c[0] - g, c[1] + g)],
+            self.ground - 0.5,
+            self.ground,
+        )
+        self.add(Obj("context", "ground", "context", "ground", room="outside", pieces=[Piece(ground, gcol)]))
+        ncol = self.color("neighbour", ctx.get("view") if "brick" in (ctx.get("view") or "").lower() else None)
+        for i, nb in enumerate(self.site.get("neighbours", [])):
+            box = nb["box"]
+            poly = geom.box_corners(box)
+            z0 = self.ground + box.get("z", 0.0)
+            self.add(
+                Obj(
+                    "site",
+                    f"neighbour_{i}",
+                    "context",
+                    f"neighbour {i}",
+                    room="outside",
+                    pieces=[Piece(prism(poly, z0, z0 + box["size"][2]), ncol)],
+                )
+            )
+
+    # ---- lights, shots
+    def lights_and_sun(self) -> tuple[list[dict[str, Any]], dict[str, float]]:
+        """a soft fill under each indoor ceiling (the clay is lit by daylight but interiors must not go black) and
+        the sun from a fixed compass bearing, turned into plan axes by the site's north."""
+        lights = []
+        for r in self.plan["rooms"]:
+            if r["outdoor"]:
+                continue
+            poly = self.polys[r["id"]]
+            x0, y0, x1, y1 = poly.bounds
+            c = poly.representative_point()
+            lights.append(
+                {
+                    "pos": [round(c.x, 3), round(c.y, 3), round(r["ceiling_height"] - 0.05, 3)],
+                    "size": round(max(0.5, 0.6 * min(x1 - x0, y1 - y0)), 3),
+                    "energy": round(12.0 * poly.area, 1),
+                }
+            )
+        north = self.site.get("north_deg", 90.0)
+        sun = {"heading": round(north - SUN_BEARING, 2), "elevation": SUN_ELEVATION, "strength": 3.0}
+        return lights, sun
+
+    def shot_info(self, sh: dict, res: list[int], sensor: float) -> dict[str, Any]:
+        pieces: dict[str, list[Piece]] = {}
+        for o in self.openings:
+            if o["kind"] in geom.DOOR_KINDS and "door" in o:
+                pieces[o["id"]] = self.door_pieces(o, float(sh["doors"].get(o["id"], geom.door_angle(o, sh))))
+        return {
+            "camera": {
+                "at": [float(sh["at"][0]), float(sh["at"][1])],
+                "z": float(sh["eye"]),
+                "heading": float(sh["heading"]),
+                "pitch": float(sh["pitch"]),
+                "lens": float(sh["lens"]),
+                "sensor_mm": float(sensor),
+            },
+            "resolution": list(res),
+            "leaf_pieces": pieces,
+        }
+
+    def build(self) -> Scene:
+        self.walls_and_openings()
+        self.rooms_floors_ceilings()
+        self.items()
+        self.point_lights()
+        self.context()
+        leaves = {}
+        for o in self.openings:
+            if o["kind"] in geom.DOOR_KINDS and "door" in o:
+                swing = o["door"]["swing"]
+                leaves[o["id"]] = Obj(
+                    "plan", o["id"], "door_leaf", f"door leaf {o['id']}", "leaf", room=swing, opening=o["id"]
+                )
+        everything = sorted([*self.objs, *leaves.values()], key=Obj.sort_key)
+        for i, o in enumerate(everything, 1):
+            o.key = i
+        if len(everything) >= 32768:
+            raise ValueError(f"{len(everything)} objects do not fit the 15-bit ID code")
+        res = self.shots.get("resolution", [1280, 720])
+        shots = {sh["id"]: self.shot_info(sh, res, self.shots["sensor_mm"]) for sh in self.shots["shots"]}
+        lights, sun = self.lights_and_sun()
+        for s in shots.values():
+            s["near"], s["far"] = (
+                NEAR,
+                far_for(
+                    s, [*self.objs, *(Obj(**{**leaves[k].__dict__, "pieces": v}) for k, v in s["leaf_pieces"].items())]
+                ),
+            )
+        return Scene(
+            objects=[o for o in everything if not any(o is leaf for leaf in leaves.values())],
+            leaves=leaves,
+            shots=shots,
+            lights=lights,
+            sun=sun,
+            world={"ground": self.ground},
+            warnings=self.warnings,
+        )
+
+
+def far_for(shot: dict, objs: list[Obj]) -> float:
+    """the far end of the depth range: the farthest vertex of any object except the endless ground, rounded up."""
+    cx, cy = shot["camera"]["at"]
+    cz = shot["camera"]["z"]
+    far = 0.0
+    for o in objs:
+        if o.ref == "ground":
+            continue
+        for m in o.meshes():
+            for x, y, z in m[0]:
+                far = max(far, math.dist((x, y, z), (cx, cy, cz)))
+    return float(math.ceil(max(far, 12.0)) + 1)
+
+
+def build_scene(specs: dict[str, Any]) -> Scene:
+    return Builder(specs).build()
+
+
+def scene_bounds(scene: Scene) -> tuple[Any, Any]:
+    return bounds(m for o in scene.objects if o.ref != "ground" for m in o.meshes())
