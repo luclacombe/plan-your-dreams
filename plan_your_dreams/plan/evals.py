@@ -110,7 +110,7 @@ def _reading(run: Run, dataset: Path) -> tuple[dict[str, Any], dict[str, str]]:
     for png, truth in sheets(dataset):
         name = _slug(png.stem)
         work = f"work/plan/{name}"
-        cache = CACHE / _slug(Path(dataset).name) / name
+        cache = CACHE / name  # sheet names are unique across sets; a stale answer fails its input hash
         page = run.path(work, "page.png")
         page.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(png, page)

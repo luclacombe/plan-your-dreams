@@ -132,7 +132,8 @@ PROMPTS = {
         "- points: ceiling lights, wall lights, sockets, switches, data and TV points, thermostats, at the "
         "centre of their symbol.\n"
         "Only symbols that are drawn; skip furniture that is not built in (beds, sofas, tables). If the sheet has a "
-        "legend, use it to tell symbols apart.\n" + FRAME
+        "legend, use it to tell symbols apart. List at most 40 fixtures and 60 points: if there are more, the "
+        "clearest ones. Round x and y to whole numbers.\n" + FRAME
     ),
 }
 
@@ -192,7 +193,9 @@ def _box_errors(name: str, b: list[float] | None) -> list[str]:
 
 
 def triage_check(walls_frame: np.ndarray) -> Any:
-    """walls_frame: bool image of the thick strokes, resized to 1000 x 1000 frame coordinates."""
+    """walls_frame: bool image of the thick strokes, resized to 1000 x 1000 frame coordinates. A real sheet has
+    thick strokes outside the plan too (the sheet frame, a legend's filled swatches, logos), so the check is that
+    the boxes together explain the thick strokes: what lies in no box and off the sheet's border must be little."""
 
     def check(_card: dict, a: dict) -> list[str]:
         errs = []
@@ -203,22 +206,21 @@ def triage_check(walls_frame: np.ndarray) -> Any:
         x0, y0, x1, y1 = (round(v) for v in a["drawing"])
         if (x1 - x0) * (y1 - y0) < 0.03 * 1000 * 1000:
             return ["drawing: the box is too small to hold a floor plan"]
-        total = walls_frame.sum()
-        if total:
-            inside = walls_frame[y0:y1, x0:x1].sum()
-            if inside < 0.8 * total:
-                ys, xs = np.nonzero(walls_frame)
-                out_x = xs[(xs < x0) | (xs >= x1)]
-                out_y = ys[(ys < y0) | (ys >= y1)]
-                where = []
-                if len(out_x):
-                    where.append(f"x from {int(out_x.min())} to {int(out_x.max())}")
-                if len(out_y):
-                    where.append(f"y from {int(out_y.min())} to {int(out_y.max())}")
-                errs.append(
-                    f"drawing: the box leaves out {1 - inside / total:.0%} of the sheet's thick wall strokes "
-                    f"(they lie at {' and '.join(where)}); the box must hold the whole floor plan"
-                )
+        free = walls_frame.copy()
+        free[:25, :] = free[-25:, :] = False  # the sheet's border frame
+        free[:, :25] = free[:, -25:] = False
+        total = int(free.sum())
+        for k in ("drawing", "legend", "title_block", "scale_bar", "north_arrow"):
+            if a[k]:
+                bx0, by0, bx1, by1 = (round(v) for v in a[k])
+                free[by0:by1, bx0:bx1] = False
+        if total and free.sum() > 0.2 * total:
+            ys, xs = np.nonzero(free)
+            errs.append(
+                f"drawing: {free.sum() / total:.0%} of the sheet's thick wall strokes are in none of your boxes "
+                f"(they lie within x {int(xs.min())}-{int(xs.max())}, y {int(ys.min())}-{int(ys.max())}); the "
+                "drawing box must hold the whole floor plan"
+            )
         return errs
 
     return check

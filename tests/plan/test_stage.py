@@ -107,8 +107,13 @@ def test_triage_check_wants_the_whole_plan_in_the_box():
     base = {"legend": None, "title_block": None, "scale_bar": None, "north_arrow": None}
     assert check({}, {**base, "drawing": [50, 150, 750, 850]}) == []
     errs = check({}, {**base, "drawing": [50, 150, 400, 850]})
-    assert errs and "leaves out" in errs[0]
+    assert errs and "none of your boxes" in errs[0]
     assert check({}, {**base, "drawing": [10, 10, 20, 20]})
+    # strokes in the legend box are explained by it; the sheet's border frame is ignored
+    walls[100:300, 850:950] = True
+    walls[:, 0:5] = True
+    assert check({}, {**base, "drawing": [50, 150, 750, 850]})
+    assert check({}, {**base, "drawing": [50, 150, 750, 850], "legend": [840, 90, 960, 310]}) == []
 
 
 def test_text_check_catches_misread_numbers_and_empty_spots():

@@ -14,8 +14,9 @@ import numpy as np
 from shapely.geometry import Point, Polygon, box
 
 from plan_your_dreams.core import geom
+from plan_your_dreams.core.openrouter import OpenRouterError
 from plan_your_dreams.core.runfolder import Run, read_json
-from plan_your_dreams.core.tasks import run_tasks
+from plan_your_dreams.core.tasks import TaskFailed, run_tasks
 from plan_your_dreams.plan import assemble as A
 from plan_your_dreams.plan import cards as C
 from plan_your_dreams.plan import read as R
@@ -124,6 +125,7 @@ def read_symbols(run: Run, gray: np.ndarray, region: tuple[int, int, int, int], 
     answers = run_tasks(run, cards_, check=C.symbols_check(frames), workers=2)
     out: list[dict] = []
     for (cid, v), a in zip(views, answers, strict=True):
+        a = {"fixtures": a["fixtures"][:40], "points": a["points"][:60]}  # the bound the prompt asks for
         calls = _call_ids(run, cid)
         call = calls[-1] if calls else None
         for f in a["fixtures"]:
@@ -302,8 +304,13 @@ def read_plan(run: Run, page_rel: str, work: str, *, page: int = 1, prefix: str 
     plan["source"].update(file=page_rel, page=page)
     if text.ceiling_height:
         plan["unknowns"] = [u for u in plan["unknowns"] if u["field"] != "storey.ceiling_height"]
+    syms: list[dict] | None = None
     if symbols and plan["rooms"]:
-        syms = read_symbols(run, gray0, region, work, prefix)
+        try:  # fixtures and points are extras: without them the plan is still a plan
+            syms = read_symbols(run, gray0, region, work, prefix)
+        except (TaskFailed, OpenRouterError) as e:
+            rd.note("miss", "symbols", f"fixtures and points were not read: {type(e).__name__}: {str(e)[:160]}")
+    if syms is not None:
         s = rd.scale.px_per_m or 100.0
         ox, oy = rd.origin
 

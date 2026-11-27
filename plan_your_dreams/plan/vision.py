@@ -403,7 +403,10 @@ def wall_lines(segs: list[Seg], walls: np.ndarray, ink: np.ndarray, max_gap: flo
     out: list[Seg] = []
     for g in groups.values():
         ref = max(g, key=lambda s: s.length)
-        spans = sorted((min(ref.proj(s.p)[0], ref.proj(s.q)[0]), max(ref.proj(s.p)[0], ref.proj(s.q)[0]), s) for s in g)
+        spans = sorted(
+            ((min(ref.proj(s.p)[0], ref.proj(s.q)[0]), max(ref.proj(s.p)[0], ref.proj(s.q)[0]), s) for s in g),
+            key=lambda sp: (sp[0], sp[1]),
+        )
         # one line per run of spans joined by bridgeable gaps
         runs: list[list[tuple[float, float, Seg]]] = [[spans[0]]]
         for sp in spans[1:]:
