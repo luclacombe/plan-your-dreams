@@ -39,8 +39,10 @@ class Row:
         return self.piece.split(":")[0]
 
 
-def _piece(o: dict, inv: Inventory) -> str | None:
+def _piece(o: dict, inv: Inventory, structural: set[str]) -> str | None:
     k = o["kind"]
+    if o["ref"] in structural and o["room"] in (inv.cam_room, None):
+        return f"column:{o['ref']}"
     if k == "wall":
         if o["part"] in ("lintel", "sill"):
             return None  # part of the opening it frames
@@ -63,14 +65,15 @@ def _piece(o: dict, inv: Inventory) -> str | None:
     return f"room:{o['room']}"
 
 
-def strip(inv: Inventory) -> list[Row]:
+def strip(inv: Inventory, structural: set[str] | None = None) -> list[Row]:
+    """structural: refs of fixtures that are part of the building (columns), read as pieces of their own."""
     ps = inv.passes
     w, h = ps.size
     names: list[str] = [""]
     code_of: dict[str, int] = {}
     lut = np.zeros(max(ps.objects) + 2, np.int32)
     for k, o in ps.objects.items():
-        p = _piece(o, inv)
+        p = _piece(o, inv, structural or set())
         if p is not None:
             code_of.setdefault(p, len(names))
             if code_of[p] == len(names):

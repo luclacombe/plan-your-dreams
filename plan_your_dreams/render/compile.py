@@ -93,7 +93,8 @@ def words(kind: str) -> str:
 def strip_size_words(text: str) -> str:
     """size comes from the measurement, never from an adjective in the spec."""
     out = re.sub(r"\b(" + "|".join(sorted(SIZE_WORDS)) + r")\b,?\s*", "", text, flags=re.I)
-    return re.sub(r"\b(a|an) ([aeiou])", lambda m: f"an {m.group(2)}", re.sub(r"\s{2,}", " ", out)).strip()
+    out = re.sub(r"\b(a|an) ([aeiou])", lambda m: f"an {m.group(2)}", re.sub(r"\s{2,}", " ", out)).strip()
+    return re.sub(r"[;,]\s*$", "", re.sub(r";\s*;", ";", out))
 
 
 def side(cx: float) -> str:
@@ -147,7 +148,7 @@ def part_text(scene: Scene, it: Item, part: str) -> str:
 
 def edge_words(edges: list[str]) -> str:
     e = [x for x in edges if x in ("left", "right", "top", "bottom")]
-    return " and ".join(e)
+    return (", ".join(e[:-1]) + " and " + e[-1] + " edges") if len(e) > 1 else f"{e[0]} edge" if e else "edge"
 
 
 def where(scene: Scene, it: Item) -> str:
@@ -172,11 +173,11 @@ def visibility(scene: Scene, it: Item) -> str:
     if s.cut_off:
         if s.in_frame < 0.5 and s.share < 0.015:
             bits.append(
-                f"only a small part of it shows at the {edge_words(s.edges)} edge; the rest is outside the picture. "
-                "Paint just that part, as small as in the render, and do not bring more of it into view"
+                f"only part of it shows at the {edge_words(s.edges)}; the rest is outside the picture. "
+                "Paint just that part, no bigger than in the render, and do not bring more of it into view"
             )
         else:
-            bits.append(f"it is cut off by the {edge_words(s.edges)} edge; keep it cropped exactly like that")
+            bits.append(f"it is cut off by the {edge_words(s.edges)}; keep it cropped exactly like that")
     elif s.hidden >= 0.5:
         bits.append("it is partly hidden behind nearer things; show only what the render shows")
     if it.parts and shown and len(shown) < len(it.parts):
@@ -194,7 +195,10 @@ def describe(scene: Scene, it: Item) -> str:
     base = looks(scene, it)
     if vis.startswith("only ") and "the rest of it" in vis:
         return f"{vis} (it is {base})"
-    return base + (f"; {vis}" if vis else "")
+    shown = [p for p in it.visible_parts if not re.search(rf"\b{re.escape(words(p))}", base, re.I)]
+    if shown and "of its parts" not in vis:
+        base += "; with " + " and ".join(part_text(scene, it, p) for p in shown)
+    return re.sub(r"\s*;\s*;", ";", base + (f"; {vis}" if vis else ""))
 
 
 # ---- structure rows ------------------------------------------------------------------------------------------------
@@ -231,9 +235,16 @@ def row_text(scene: Scene, inv: Inventory, r: Row) -> str:
         return "open view to the outside"
     if kind == "railing":
         return f"a railing{d}"
+    if kind == "column":
+        return f"a column, floor to ceiling{d}"
     if kind == "context":
         return f"the neighbouring building{d}"
     return f"{r.piece}{d}"
+
+
+def structural(scene: Scene, inv: Inventory) -> set[str]:
+    """fixtures that are part of the building's structure across the frame (columns)."""
+    return {it.ref for it in inv.items if it.ref and spec_kind(scene, it) in ("column",)}
 
 
 def _opening_item(inv: Inventory, opening: str) -> Item | None:
@@ -281,7 +292,7 @@ def compile_prompt(
     run_dir: Path | None = None,
 ) -> Compiled:
     left = set(left_out)
-    rows = strip(inv)
+    rows = strip(inv, structural(scene, inv))
     lines: list[tuple[str | None, str]] = []
     rules = RULES + (RULES_LEFT_OUT if left else "")
     out = [rules, "", *structure_block(scene, inv, rows), ""]

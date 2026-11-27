@@ -131,3 +131,18 @@ def test_the_top_object_of_a_main_room_is_protected() -> None:
     assert f["sofa"] == []
     f = _faint([_item("bed", "bedroom", 0.0009, dist=9.0)], room_share={"living": 0.6, "bedroom": 0.3})
     assert f["bed"] == []  # its room is a main part of the frame
+
+
+def test_edge_words_name_every_edge_once() -> None:
+    assert C.edge_words(["left"]) == "left edge"
+    assert C.edge_words(["right", "top", "bottom"]) == "right, top and bottom edges"
+
+
+def test_a_structural_fixture_gets_its_own_row_in_the_strip(ctx: loop.ShotCtx) -> None:
+    from plan_your_dreams.render.structure import strip
+
+    wall = next(r for r in ctx.prompts[1].rows if r.kind == "wall")
+    ref = wall.piece.split(":")[1]
+    rows = strip(ctx.inv, {ref})
+    col = [r for r in rows if r.kind == "column"]
+    assert col and C.row_text(ctx.scene, ctx.inv, col[0]).startswith("a column, floor to ceiling")
