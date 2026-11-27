@@ -1,0 +1,8 @@
+{
+  "name": "plan-your-dreams",
+  "description": "Turn a floor plan into photoreal room renders and a PDF by driving the `dreams` CLI (Blender and OpenRouter).",
+  "version": "0.0.1",
+  "author": { "name": "luclacombe" },
+  "license": "MIT",
+  "keywords": ["floor-plan", "interior", "blender", "rendering", "skill"]
+}

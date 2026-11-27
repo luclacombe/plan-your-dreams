@@ -1,0 +1,12 @@
+{
+  "name": "plan-your-dreams",
+  "description": "Plan Your Dreams: floor plan in, photoreal room renders and a PDF out.",
+  "owner": { "name": "luclacombe" },
+  "plugins": [
+    {
+      "name": "plan-your-dreams",
+      "source": "./",
+      "description": "Drives the `dreams` CLI from Claude Code: floor plan to photoreal renders and a PDF."
+    }
+  ]
+}
