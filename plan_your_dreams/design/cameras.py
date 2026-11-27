@@ -39,6 +39,8 @@ COLUMN_MIN = checks.MIN_LEAF_CLEARANCE  # columns and shafts get the same cleara
 OCCLUDES = 1.3  # items and walls taller than this block the view at eye level
 GRID = 0.3
 BINS = 180  # horizontal view profile, 2 degrees each
+SLIVER = 0.15  # a view of another room narrower than this share of the frame invites invented furniture
+GLIMPSE = 0.2  # ... and one at least this wide is a glimpse that helps
 KEY_WEIGHT = {
     "bed": 3.0, "sofa": 3.0, "kitchen_run": 3.0, "kitchen_island": 2.0, "dining_table": 2.0, "tv_unit": 2.0,
     "desk": 2.0, "bathtub": 2.0, "shower": 2.0, "toilet": 1.5, "basin": 1.5, "fireplace": 1.5,
@@ -361,16 +363,16 @@ class RoomPlanner:
                 frac = (e - s) / len(other)
                 runs.append(round(float(frac), 2))
                 touches = s == 0 or e == len(other)
-                if frac < 0.12:
-                    sliver += (1 + 0.5 * touches) * (1 - frac / 0.12)
-                elif frac <= 0.5 and not glimpse:
+                if frac < SLIVER:
+                    sliver += (1 + 0.5 * touches) * (1 - frac / SLIVER)
+                elif GLIMPSE <= frac <= 0.5 and not glimpse:
                     glimpse = 1.0
         dev = min(angle_diff(heading, ax) for ax in self.axes)
         align = float(np.clip((dev - 15) / 30, 0, 1))
         lens_cost = 0.06 * (20 - lens) if lens < 20 else 0.01 * (lens - 20)  # a wide lens distorts: prefer 20
         total = (
             3.0 * coverage + 2.5 * keys + 0.4 * window + 0.3 * glimpse
-            - 2.0 * align - 1.5 * close_pen - 1.5 * sliver - 0.4 * cut - lens_cost
+            - 3.0 * align - 1.5 * close_pen - 1.5 * sliver - 0.4 * cut - lens_cost
         )  # fmt: skip
         breakdown = {
             "total": round(total, 3), "coverage": round(coverage, 3), "key_items": round(keys, 3),
@@ -382,15 +384,16 @@ class RoomPlanner:
             v.spot, norm_deg(heading), lens, v.variant.doors, v.variant.forced_closed, breakdown, seen, total, in_frame
         )
 
-    def candidates(self) -> list[Shot]:
+    def spot_shots(self, spot: Spot, headings: list[float]) -> list[Shot]:
+        """every way to shoot from one spot: each door state, heading and lens, scored."""
         out: list[Shot] = []
-        for spot in self.spots():
-            for variant in self.variants(spot):
-                view = self.view(spot, variant)
-                for h in self.headings(spot):
-                    for lens in LENSES:
-                        out.append(self.score(view, h, lens))
+        for variant in self.variants(spot):
+            view = self.view(spot, variant)
+            out += [self.score(view, h, lens) for h in headings for lens in LENSES]
         return out
+
+    def candidates(self) -> list[Shot]:
+        return [shot for spot in self.spots() for shot in self.spot_shots(spot, self.headings(spot))]
 
 
 def _weight(item: dict) -> float:
@@ -497,7 +500,7 @@ def user_shots(run: Run, scene: Scene) -> list[dict]:
         return []
     given = spec.load(path, "shots")
     out = []
-    for s in geom.normalize(plan=scene.plan, shots=given)["shots"]:
+    for s in geom.normalize(plan=scene.plan, shots=given)["shots"]["shots"]:
         explicit = set(next(g for g in given["shots"] if g["id"] == s["id"]).get("doors", {}))
         for o in scene.doors:  # close the leaves next to the lens, unless the person chose that door's state
             ang = s["doors"].get(o["id"], 0)

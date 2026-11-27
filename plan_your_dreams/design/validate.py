@@ -8,6 +8,7 @@ least 0.8 m, tall items do not block windows, clearance in front of storage and 
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from shapely.geometry import Point, Polygon
@@ -153,18 +154,25 @@ def furniture_errors(plan: dict, furnish: dict, space: Space | None = None) -> l
             errs.append(f"unknown room {room}")
             continue
         fixtures = [{**f, "layer": "shell"} for f in space.fixtures(room) if _fixture_counts(f)]
-        seen: set[tuple[str, str]] = set()
         for it in items:
             others = [o for o in fixtures + items if o["id"] != it["id"]]
-            for e in item_problems(space, it, others, clear=False):
-                key = tuple(sorted(e.split(" collides with ")[0:2])) if "collides" in e else (e, "")
-                if "collides" in e and key in seen:
-                    continue
-                seen.add(key)
-                errs.append(e)
+            errs += item_problems(space, it, others, clear=False)
         errs += clearance_problems_room(fixtures + items)
         errs += walkway_problems(space, room, fixtures, fixtures + items)
-    return errs
+    return _once(errs)
+
+
+def _once(errs: list[str]) -> list[str]:
+    """each collision is found from both items: report it once."""
+    seen: set[frozenset[str]] = set()
+    out = []
+    for e in errs:
+        m = re.match(r"item (\S+) \(.*?\) collides with (\S+) ", e)
+        key = frozenset(m.groups()) if m else frozenset([e])
+        if key not in seen:
+            seen.add(key)
+            out.append(e)
+    return out
 
 
 def clearance_problems_room(items: list[dict]) -> list[str]:

@@ -1,0 +1,212 @@
+"""Camera planner: every plan gets a valid camera plan; door states, leaf clearance, slivers and user cameras on
+hand-checked cases."""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+
+import pytest
+from design_helpers import PLAN_NAMES, load_plan
+from PIL import Image
+
+from plan_your_dreams import spec
+from plan_your_dreams.core import geom, stages
+from plan_your_dreams.core.runfolder import Run
+from plan_your_dreams.design import cameras as C
+from plan_your_dreams.design import layout
+from plan_your_dreams.spec import checks
+
+
+def scene_for(name: str) -> tuple[dict[str, Any], dict[str, Any], C.Scene]:
+    plan = load_plan(name)
+    items, _ = layout.layout(plan)
+    furnish = {"schema": spec.tag("furnish"), "items": items}
+    return plan, furnish, C.Scene(plan, furnish)
+
+
+@pytest.fixture(scope="module")
+def planned() -> dict[str, tuple[dict, dict, list[dict], list[dict]]]:
+    out = {}
+    for name in ("sample", *PLAN_NAMES):
+        plan, furnish, _ = scene_for(name)
+        shots, skipped = C.plan_shots(plan, furnish)
+        out[name] = (plan, furnish, shots, skipped)
+    return out
+
+
+@pytest.mark.parametrize("name", ["sample", *PLAN_NAMES])
+def test_every_plan_gets_valid_shots(planned: dict, name: str) -> None:
+    plan, furnish, shots, skipped = planned[name]
+    doc = {"schema": spec.tag("shots"), "resolution": [1280, 720], "sensor_mm": 36, "shots": shots}
+    assert spec.errors(doc) == []
+    assert checks.shots_errors(plan, doc, furnish) == []
+    covered = {s["room"] for s in shots} | {s["room"] for s in skipped}
+    assert covered == {r["id"] for r in plan["rooms"]}, "every room has a shot or a reason"
+    assert all(s["reason"] for s in skipped)
+
+
+@pytest.mark.parametrize("name", ["sample", *PLAN_NAMES])
+def test_shots_state_every_door_and_keep_clear_of_open_leaves(planned: dict, name: str) -> None:
+    plan, _, shots, _ = planned[name]
+    doors = [o for o in plan["openings"] if o["kind"] in geom.DOOR_KINDS]
+    for s in shots:
+        assert set(s["doors"]) >= {o["id"] for o in doors}, s["id"]
+        for o in doors:
+            leaf = (
+                geom.door_leaf(geom.normalize(plan=plan)["plan"], o, s["doors"][o["id"]])
+                if s["doors"][o["id"]]
+                else None
+            )
+            if leaf:
+                d = C.LineString([leaf.hinge, leaf.tip]).distance(C.Point(s["at"]))
+                assert d >= checks.MIN_LEAF_CLEARANCE, f"{s['id']} is {d:.2f} m from the leaf of {o['id']}"
+
+
+@pytest.mark.parametrize("name", ["sample", *PLAN_NAMES])
+def test_shot_defaults_follow_the_contract(planned: dict, name: str) -> None:
+    plan, _, shots, _ = planned[name]
+    outdoor = {r["id"] for r in plan["rooms"] if r.get("outdoor") or r["kind"] in ("balcony", "terrace")}
+    for s in shots:
+        assert 16 <= s["lens"] <= 24
+        assert s["pitch"] == 0 and s["user_directed"] is False
+        assert (s["kind"] == "outdoor") == (s["room"] in outdoor)
+        assert s["eye"] == (1.5 if s["room"] in outdoor else 1.6)
+        assert s["score"]["total"] == pytest.approx(s["score"]["total"]) and "coverage" in s["score"]
+
+
+def test_most_headings_are_close_to_a_wall_axis(planned: dict) -> None:
+    devs = [s["score"]["heading_off_axis_deg"] for _, _, shots, _ in planned.values() for s in shots]
+    assert sum(d <= 15 for d in devs) / len(devs) >= 0.7, devs
+
+
+def test_large_rooms_get_more_than_one_shot(planned: dict) -> None:
+    _, _, shots, _ = planned["sample"]
+    assert [s["id"] for s in shots if s["room"] == "living"] == ["living", "living_2"]
+    assert len([s for s in shots if s["room"] == "bath"]) == 1
+    a, b = (s for s in shots if s["room"] == "living")
+    assert geom.math.dist(a["at"], b["at"]) > 1.5 or abs(a["heading"] - b["heading"]) > 45
+
+
+def test_a_camera_next_to_an_open_leaf_gets_that_door_closed() -> None:
+    _, _, scene = scene_for("studio")
+    door = next(o for o in scene.doors if o["id"] == "d_hall")  # swings into main
+    leaf = geom.door_leaf(scene.plan, door, 90)
+    mid = geom.mul(geom.add(leaf.hinge, leaf.tip), 0.5)
+    planner = C.RoomPlanner(scene, "main")
+    near = C.Spot((mid[0] + 0.2, mid[1]), "grid")
+    for v in planner.variants(near):
+        assert v.doors["d_hall"] == 0 and "d_hall" in v.forced_closed
+    far = C.Spot((1.0, 1.0), "grid")
+    assert planner.variants(far)[0].doors["d_hall"] == 90 and planner.variants(far)[0].forced_closed == []
+
+
+def test_closing_a_door_removes_a_sliver_of_the_next_room() -> None:
+    _, _, scene = scene_for("studio")
+    planner = C.RoomPlanner(scene, "main")
+    spot = C.Spot((4.2, 0.6), "grid")  # looking at the open door to the hall from across the room
+    open_v, closed_v = planner.variants(spot)[0], planner.variants(spot)[1]
+    assert open_v.doors["d_hall"] == 90 and closed_v.doors["d_hall"] == 0
+    s_open = planner.score(planner.view(spot, open_v), 110, 16)
+    s_closed = planner.score(planner.view(spot, closed_v), 110, 16)
+    assert s_open.score["other_room_runs"] and s_open.score["sliver_penalty"] > 0
+    assert s_closed.score["other_room_runs"] == [] and s_closed.score["sliver_penalty"] == 0
+    best = max((c for c in planner.spot_shots(spot, [110]) if c.lens == 16), key=lambda c: c.total)
+    assert best.doors["d_hall"] == 0
+
+
+def test_a_wide_view_through_an_open_door_is_kept_as_a_glimpse() -> None:
+    _, _, scene = scene_for("studio")
+    planner = C.RoomPlanner(scene, "main")
+    spot = C.Spot((4.2, 1.8), "grid")  # close to the door: the opening fills a good part of the frame
+    v = planner.variants(spot)[0]
+    s = planner.score(planner.view(spot, v), 90, 20)
+    assert s.score["glimpse"] == 1.0 and s.score["sliver_penalty"] == 0
+
+
+def test_the_camera_never_stands_in_a_solid_item_or_close_to_walls(planned: dict) -> None:
+    for plan, furnish, shots, _ in planned.values():
+        scene = C.Scene(plan, furnish)
+        for s in shots:
+            for it in scene.solid:
+                assert not C.footprint(it).buffer(0.2).contains(C.Point(s["at"])), (s["id"], it["id"])
+            assert scene.space.polys[s["room"]].exterior.distance(C.Point(s["at"])) >= 0.25 - 1e-6
+
+
+def test_tiny_rooms_are_skipped_with_a_reason() -> None:
+    assert C.skip_reason({"kind": "storage"}, 1.8)
+    assert C.skip_reason({"kind": "storage"}, 3.5)
+    assert C.skip_reason({"kind": "bedroom"}, 3.5) is None
+    assert C.skip_reason({"kind": "bathroom"}, 3.0) is None
+
+
+# ---- the stage ---------------------------------------------------------------------------------------------------
+def design_and_cameras(run: Run) -> None:
+    assert stages.run_stage(run, "design") == "ran"
+    assert stages.run_stage(run, "cameras") == "ran"
+
+
+def test_stage_writes_shots_and_a_review_image(make_run: Any) -> None:
+    run = make_run("railway")
+    design_and_cameras(run)
+    shots = run.load("shots")
+    assert {s["room"] for s in shots["shots"]} == {r["id"] for r in load_plan("railway")["rooms"]}
+    img = Image.open(run.path("work", "design", "topdown.png"))
+    assert img.width > 300 and img.height > 300
+    assert stages.run_stage(run, "cameras") == "up to date"
+
+
+def test_user_directed_shots_are_kept_as_given_with_warnings(make_run: Any) -> None:
+    run = make_run("studio")
+    given = {
+        "schema": spec.tag("shots"),
+        "resolution": [1280, 720],
+        "sensor_mm": 36,
+        "shots": [
+            {
+                "id": "mine",
+                "room": "main",
+                "at": [3.9, 1.0],
+                "heading": 55,
+                "lens": 28,
+                "pitch": 5,
+                "doors": {"d_hall": 90},
+            },
+            {"id": "mine2", "room": "hall", "at": [3.0, 5.5], "heading": 0, "lens": 20},
+        ],
+    }
+    (run.dir / "input").mkdir(exist_ok=True)
+    (run.dir / "input" / "shots.json").write_text(json.dumps(given))
+    design_and_cameras(run)
+    out = {s["id"]: s for s in run.load("shots")["shots"]}
+    mine = out["mine"]
+    assert mine["user_directed"] is True and mine["at"] == [3.9, 1.0] and mine["heading"] == 55 and mine["lens"] == 28
+    assert mine["pitch"] == 5 and mine["doors"]["d_hall"] == 90  # an explicit door state is never changed
+    assert any("steep angle" in w for w in mine["warnings"]), mine["warnings"]
+    assert out["mine2"]["user_directed"] is True
+    rooms = [s["room"] for s in out.values()]
+    assert rooms.count("main") == 1 and rooms.count("hall") == 1, "rooms with a user camera are not planned again"
+    assert "bath" in rooms
+
+
+def test_a_user_shot_next_to_a_leaf_gets_the_door_closed_unless_the_user_chose(make_run: Any) -> None:
+    run = make_run("studio")
+    plan = load_plan("studio")
+    scene = C.Scene(plan, None)
+    door = next(o for o in scene.doors if o["id"] == "d_hall")
+    leaf = geom.door_leaf(scene.plan, door, 90)
+    near = geom.add(geom.mul(geom.add(leaf.hinge, leaf.tip), 0.5), (0.2, 0))
+    given = {
+        "schema": spec.tag("shots"),
+        "resolution": [1280, 720],
+        "sensor_mm": 36,
+        "shots": [
+            {"id": "near", "room": "main", "at": [round(near[0], 3), round(near[1], 3)], "heading": 90, "lens": 20}
+        ],
+    }
+    (run.dir / "input").mkdir(exist_ok=True)
+    (run.dir / "input" / "shots.json").write_text(json.dumps(given))
+    design_and_cameras(run)
+    shot = next(s for s in run.load("shots")["shots"] if s["id"] == "near")
+    assert shot["doors"]["d_hall"] == 0
+    assert checks.shots_errors(plan, run.load("shots"), run.load("furnish")) == []
