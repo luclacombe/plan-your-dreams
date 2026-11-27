@@ -124,6 +124,8 @@ class ShotState:
         self.path = ctx.dir / "state.json"
         s = read_json(self.path) if self.path.exists() else {}
         if s.get("fingerprint") != fingerprint:  # passes or specs changed: the old attempts say nothing about them
+            if s:
+                self._supersede(s["fingerprint"])
             s = {}
         self.fingerprint = fingerprint
         self.version: int = s.get("version", 1)
@@ -135,6 +137,14 @@ class ShotState:
         if not self.done:
             self.stopped_by = None
         self.next_n = max([a["n"] for a in self.attempts] + [c["n"] for c in self.failed_calls] + [0]) + 1
+
+    def _supersede(self, old: str) -> None:
+        """move the old attempts aside (superseded/<fingerprint>/) so new paints never overwrite them."""
+        dst = self.ctx.dir / "superseded" / old[:12]
+        dst.mkdir(parents=True, exist_ok=True)
+        for name in ("paints", "verdicts", "state.json", "result.json"):
+            if (self.ctx.dir / name).exists():
+                (self.ctx.dir / name).rename(dst / name)
 
     def save(self) -> None:
         write_json(

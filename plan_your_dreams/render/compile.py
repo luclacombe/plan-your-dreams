@@ -33,6 +33,11 @@ RULES_LEFT_OUT = (
     " A few small or far-away things the render shows are not listed below: paint them exactly as they appear in "
     "the render, just as small and faint, in the same place, never bigger or clearer."
 )
+RULES_LAMPS = (
+    " Each lamp keeps exactly the shade the render shows: its light comes from inside the shade, and no bulb, globe or "
+    "other piece hangs below it or sticks out of it."
+)
+LAMP_KINDS = {"lamp", "floor_lamp", "pendant_lamp", "table_lamp", "wall_lamp"}
 FRAMING = (
     "Framing is locked: the output must show exactly the same field of view as the first image, edge to edge. Do not "
     "zoom out, do not widen the view and do not reveal anything outside its borders."
@@ -294,7 +299,8 @@ def compile_prompt(
     left = set(left_out)
     rows = strip(inv, structural(scene, inv))
     lines: list[tuple[str | None, str]] = []
-    rules = RULES + (RULES_LEFT_OUT if left else "")
+    lamps = any(spec_kind(scene, it) in LAMP_KINDS for it in inv.visible() if not it.faint)
+    rules = RULES + (RULES_LAMPS if lamps else "") + (RULES_LEFT_OUT if left else "")
     out = [rules, "", *structure_block(scene, inv, rows), ""]
     here, beyond, outside = _groups(inv)
     cam = scene.room_name(inv.cam_room)

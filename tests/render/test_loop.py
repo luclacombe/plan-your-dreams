@@ -157,3 +157,16 @@ def test_cli_partial_run_is_pending_and_dry_run_is_free(frun: Run, models: FakeM
     a = parser.parse_args(["render", str(frun.dir), "--shots", SHOT])
     assert a.func(a) == 0
     assert frun.info["stages"]["render"]["status"] == "pending"
+
+
+def test_a_changed_prompt_moves_the_old_paints_aside(frun: Run, models: FakeModels) -> None:
+    models.verdicts = [verdict(score=7), verdict(score=8)]
+    stages.run_stage(frun, "render", cap=1)
+    shot = frun.path("render", SHOT)
+    old = (shot / "paints" / "v1-1.png").read_bytes()
+    state = read_json(shot / "state.json")
+    write_json(shot / "state.json", {**state, "fingerprint": "0" * 64})  # as if the prompt had changed
+    models.verdicts = [verdict(score=8)]
+    stages.run_stage(frun, "render", force=True, cap=1)
+    assert (shot / "superseded" / ("0" * 12) / "paints" / "v1-1.png").read_bytes() == old
+    assert (shot / "paints" / "v1-1.png").exists() and result(frun)["outcome"] == "pass"

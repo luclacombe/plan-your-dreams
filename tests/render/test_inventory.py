@@ -146,3 +146,16 @@ def test_a_structural_fixture_gets_its_own_row_in_the_strip(ctx: loop.ShotCtx) -
     rows = strip(ctx.inv, {ref})
     col = [r for r in rows if r.kind == "column"]
     assert col and C.row_text(ctx.scene, ctx.inv, col[0]).startswith("a column, floor to ceiling")
+
+
+def test_the_lamp_rule_is_added_only_when_a_lamp_clearly_shows(ctx: loop.ShotCtx) -> None:
+    assert C.RULES_LAMPS not in ctx.prompts[1].text  # no lamp in the fixture shot
+    plant = ctx.inv.by_label()["plant"]
+    lamp_scene = dataclasses.replace(
+        ctx.scene,
+        furnish={
+            **ctx.scene.furnish,
+            "items": [{**i, "kind": "floor_lamp"} if i["id"] == plant.ref else i for i in ctx.scene.furnish["items"]],
+        },
+    )
+    assert C.RULES_LAMPS in C.compile_prompt(lamp_scene, ctx.inv).text
