@@ -1,7 +1,9 @@
 """The run folder: everything for one plan, as files, plus the stage protocol and the money guard.
 
 Layout (docs/CONTRACTS.md has the full table): run.json, input/, plan.json, site.json, style.json, furnish.json,
-shots.json, build/, passes/<shot>/, render/<shot>/, tasks/, calls/, report/, ledger.jsonl.
+shots.json, build/, passes/<shot>/, render/<shot>/, tasks/, calls/, report/, ledger.jsonl, and work/<stage>/ for
+diagnostics a stage does not declare as outputs (overlays, contact sheets, dry runs), so they never change the
+hashes that decide whether a stage is up to date.
 """
 
 from __future__ import annotations

@@ -40,6 +40,7 @@ Examples: `examples/sample-01/` (all spec files), `tests/fixtures/passes-minimal
 | `tasks/<id>.json` | any stage, through `core.tasks` | core, the host agent |
 | `calls/<id>.json` | `core.openrouter`, one per model call | report, evals, debugging |
 | `ledger.jsonl` | `core.openrouter`, one line per call | budget guard, report |
+| `work/<stage>/` | any stage: diagnostics it does not declare as outputs (overlays, contact sheets, dry runs) | people, debugging |
 
 ## Stage protocol
 
@@ -53,6 +54,8 @@ its inputs and outputs in `run.json`, so:
 - **Hand edits:** an output the stage wrote and someone edited since is kept when the stage's inputs are unchanged
   (a correction; later stages see a changed input and are reported stale). When the inputs changed too, the edit and
   a fresh run conflict: the stage refuses (`HandEdited`, exit 7) unless run with `--force`.
+- **Declared outputs only:** a stage declares the files later stages read; diagnostics go to `work/<stage>/`, so
+  they never decide whether a stage is up to date or provided.
 - **Stale:** `dreams status` lists every done stage whose inputs changed since it ran.
 - **Guided mode** pauses after `plan` (check the shell) and `cameras` (check the camera plan) before money is spent
   on renders (exit 8); running again continues.

@@ -55,6 +55,27 @@ def kinds() -> dict[str, dict[str, Any]]:
     return json.loads((HERE / "kinds.json").read_text(encoding="utf-8"))["kinds"]
 
 
+def output_schema(name: str) -> dict[str, Any]:
+    """the schema as a model's answer format (task cards): self-contained ($refs inlined, no $defs) and without the
+    "schema" tag, which the stage adds when it saves the answer. Strict providers reject $ref, so it is inlined."""
+    full = schema(name)
+    defs = full["$defs"]
+
+    def inline(node: Any) -> Any:
+        if isinstance(node, dict):
+            if "$ref" in node:
+                return inline(defs[node["$ref"].split("/")[-1]])
+            return {k: inline(v) for k, v in node.items() if k not in ("$defs", "$schema", "$id")}
+        if isinstance(node, list):
+            return [inline(v) for v in node]
+        return node
+
+    out = inline(full)
+    out["properties"] = {k: v for k, v in out["properties"].items() if k != "schema"}
+    out["required"] = [r for r in out.get("required", []) if r != "schema"]
+    return out
+
+
 def tag(name: str) -> str:
     return schema(name)["properties"]["schema"]["const"]
 

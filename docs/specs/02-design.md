@@ -1,29 +1,39 @@
 # SPEC 02: Design (site, style, furniture, cameras)
 
-Status: draft for review. Owns `pyd/design/`, `tests/design/`.
+Status: ready to build. Owns `plan_your_dreams/design/`, `tests/design/`.
 
 ## Purpose
 
 Decide what the plan does not say: what is outside, how it looks, what furniture stands where, and where the
-cameras go. Two commands:
-- `pyd design <run> [--style NAME] [--brief FILE]` writes `site.json`, `style.json`, `furnish.json`.
-- `pyd cameras <run> [--shots FILE]` writes `shots.json`. `--shots` takes user-directed cameras, which are kept as
-  given.
+cameras go. Two stages (interface in `core/stages.py`):
+- `design` (`design/stage.py`): `plan.json` and the brief in, `site.json`, `style.json`, `furnish.json` out.
+  Alone: `dreams design <run> [--style NAME]`.
+- `cameras` (`design/cameras.py`): `plan.json` and `furnish.json` in, `shots.json` out. Alone:
+  `dreams cameras <run> [--shots FILE]`. User-directed cameras are kept as given.
+
+Options become input files so reruns stay make-like: `--style` writes a `style: NAME` line into `input/brief.md`,
+and `--shots` copies the file to `input/shots.json`, which the cameras stage reads. Diagnostics (the top-down
+review image) go to `work/design/`.
 
 ## Layers
 
-The default run is the shell from the plan alone: fixtures from the plan, neutral style, no furniture. Style,
-furniture and the user's brief are separate layers on top (`layer`: shell, style, brief), so extra context never
-changes the plan reading, and a person can see what each layer added.
+The default run is complete: a styled, furnished apartment from the plan alone, so a user with no brief still gets
+finished rooms. Each furniture item records which pass added it (`layer`: `style` for the rule-based set, `brief`
+for edits from the brief; the shell is the plan's own fixtures), so a person can see what each layer added and
+extra context never changes the plan reading. Guided mode pauses after `plan` (check the shell) and after `cameras`
+(check furniture and camera cones on the top-down image) before any paid painting.
 
 ## Site and style
 
-- Site: dwelling type, floor level (from the plan if printed, else a logged default), storeys above, north, outside
-  context and view text (from the brief, else neutral), neighbour massing as simple boxes.
-- Style: a few named presets written for this project (for example warm-modern, scandinavian, japandi, industrial),
-  each with surfaces per room kind (bathrooms tiled, kitchens with a splashback ...), materials per object kind, and
-  the look and daylight paragraphs used by the render stage. A brief can pick or adjust a preset through one task
-  card (standard tier); the result is validated against the style schema.
+- Site: dwelling type, storeys above, north, context and view text (from the brief, else neutral), neighbour
+  massing as simple boxes (box height = building height). The storey level lives in `plan.json`.
+- Style: a few named presets written for this project (for example warm-modern, scandinavian, industrial). Keys are
+  settled in the schema: `surfaces` (required default wall, floor and ceiling), `by_kind` (per room kind, for
+  example bathrooms tiled), `by_room` (per room id, wins over `by_kind`), `materials` (per kind from `kinds.json`,
+  plus door, window_frame and railing), `look` and `daylight` paragraphs for the render stage, and `refs` with the
+  kinds each reference image is for. `core.geom.surface` is the one lookup every stage uses.
+- A brief adjusts the preset through one task card (role `designer`, output schema `spec.output_schema("style")`);
+  the answer must pass the style schema and a check that every key it uses exists.
 
 ## Furniture
 
@@ -31,13 +41,19 @@ changes the plan reading, and a person can see what each layer added.
    door, bedside tables, wardrobe), living (sofa facing the TV point or the main wall, coffee table, rug, lamp),
    dining near the kitchen, study (desk by a window). Plan hints guide it: TV and socket points, ceiling light
    points (dining table under a pendant), windows, door swings.
-2. Optionally, one task card per run adjusts the set from the brief ("a piano in the living room", "no rug"). It
-   returns edits (add, remove, move, describe), not a new layout, so validators can check each edit.
-3. Validators (code): inside the room, no collisions, door swings clear, walkways at least 0.8 m, tall items do not
-   block windows, items the brief asks for are present. A failed edit is reported, not silently dropped.
+2. Optionally, one task card (role `designer`) adjusts the set from the brief ("a piano in the living room", "no
+   rug"). It returns edits (add, remove, move, describe), not a new layout, so validators can check each edit.
+3. Validators (code), passed as the card's `check=`: inside the room, no collisions, door swings clear, walkways at
+   least 0.8 m, tall items do not block windows, items the brief asks for are present. An edit that still fails
+   after the retries is reported, not silently dropped.
 
-Furniture kinds come from one shared registry (`pyd/spec/kinds.json`, to be added to the contracts): kind, default
-size, category, named parts, clearance. The builder makes the same kinds, so design and builder cannot drift apart.
+`designer` is the one unmeasured role, so with `dreams new --executor host` the host agent answers these cards:
+the stage raises `TaskPending` (exit 3), the host answers with `dreams task show/done`, and the rerun checks the
+answers like any other.
+
+Kinds come from the shared registry `spec/kinds.json` (54 kinds): category, default size, front, the only legal
+part names, whether it stands against a wall, clearance, and whether a camera may stand inside it. The builder makes
+the same kinds, so design and builder cannot drift apart. Changes to `kinds.json` go through the orchestrator.
 
 ## Cameras
 
@@ -49,20 +65,36 @@ Lessons from the prototype that shape the planner:
 
 Planner:
 1. Candidates per room: corners, doorways looking in, points along the long axis; lens 16 to 24 mm (36 mm sensor),
-   eye 1.6 m (1.5 m outdoors), level.
-2. Score each in 2D by ray casting against walls and tall furniture: share of the room floor seen, key items in
-   frame (bed, sofa, kitchen run ...), heading within about 15 degrees of a wall axis, at least 0.5 m from door leaves
-   and columns, penalties for a near occluder at a frame edge and for slivers of other rooms.
-3. Pick at least one shot per room (tiny rooms such as a storage cupboard may be skipped with a reason), extra shots
-   for large or multi-use rooms. Record the score breakdown in each shot.
-4. User-directed shots are copied unchanged and get warnings (for example "steep angle: less faithful").
+   eye and pitch from `geom.normalize` defaults (1.6 m, 1.5 m outdoors, level). Shot kinds are `interior` and
+   `outdoor` only.
+2. Door states per shot (`doors`: opening id to leaf angle, 0 closed to 180): defaults from `geom.door_angle` (front
+   doors closed, others open 90). The planner closes a door whose leaf would sit near the lens or block the view,
+   and keeps doors open where a glimpse of the next room helps.
+3. Score each candidate in 2D by ray casting against walls, posed door leaves (`geom.door_leaf`) and tall
+   furniture: share of the room floor seen, key items in frame (bed, sofa, kitchen run ...), heading within about 15
+   degrees of a wall axis, at least `checks.MIN_LEAF_CLEARANCE` (0.5 m) from open leaves and columns, not inside a
+   solid item, penalties for a near occluder at a frame edge and for slivers of other rooms.
+4. Pick at least one shot per room (tiny rooms such as a storage cupboard may be skipped with a reason), extra shots
+   for large or multi-use rooms. Record the score breakdown in `score`.
+5. User-directed shots are copied unchanged and get `warnings` (for example "steep angle: less faithful").
 
 Later, once the builder exists: rescore the chosen shots on their ID pass (pixel share of key items, slivers) and
 nudge the worst ones. Small nudges only; never for user-directed shots.
 
+## Tests
+
+- Layout rules and validators on the sample and on synthetic rooms; door states and leaf clearance; planner
+  scoring on hand-checked cases.
+- Every written file passes its schema and `spec.checks` (`furnish_errors`, `shots_errors`).
+- Designer cards against the fake OpenRouter in `tests/conftest.py`, including the host path.
+
 ## Acceptance
 
-- On the sample and at least two other plans, both commands write valid files that pass `pyd.spec.checks` and the
+- On the sample and at least two other plans, both stages write files that pass the schemas, `spec.checks` and the
   validators.
 - A top-down image per plan with furniture and camera cones, for review.
-- Spend at most $0.10 per run (brief task cards only).
+- Spend at most $0.10 per run (designer cards only; nothing when the host answers them).
+
+## Out of scope
+
+Exterior shots of the building, multi-storey furnishing, and furniture from 3D model libraries.

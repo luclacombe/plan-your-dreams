@@ -102,3 +102,17 @@ def test_passes_fixture_is_valid_and_has_its_cases() -> None:
 def test_render_fixture_is_valid() -> None:
     result = spec.load(RENDER / "result.json", "result")
     assert (RENDER / result["chosen"]).exists()
+
+
+def test_output_schema_is_self_contained_and_untagged() -> None:
+    out = spec.output_schema("verdict")
+    assert "$ref" not in json.dumps(out) and "$defs" not in out and "schema" not in out["properties"]
+    import jsonschema
+
+    answer = {
+        "verdict": "fail",
+        "score": 4,
+        "faint_items_wrong": [],
+        "problems": [{"severity": "major", "part": "building", "type": "missing", "item": "", "text": "no window"}],
+    }
+    jsonschema.Draft202012Validator(out).validate(answer)

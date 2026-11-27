@@ -14,7 +14,7 @@ NAME = "cameras"
 
 
 def inputs(run: Run) -> list[str]:
-    return ["plan.json", "furnish.json"]
+    return ["plan.json", "furnish.json", "input/shots.json"]  # user-directed cameras, when given
 
 
 def outputs(run: Run) -> list[str]:

@@ -1,6 +1,6 @@
 # SPEC 03: Builder
 
-Status: draft for review. Owns `pyd/build/`, `tests/build/`.
+Status: ready to build. Owns `plan_your_dreams/build/`, `tests/build/`.
 
 ## Purpose
 
@@ -10,59 +10,79 @@ job, not a detail.
 
 ## Interface
 
-`pyd build <run> [--shots a,b]` writes `build/scene.blend` and `passes/<shot>/` for each shot.
+Stage `build` (`build/stage.py`, interface in `core/stages.py`): the five spec files in, `build/scene.blend` and
+`passes/<shot>/` out. Alone: `dreams build <run> [--shots a,b]`. `tests/fixtures/passes-minimal/` shows the exact
+output of one shot (`objects.json`, clay, id, id_glass, depth, lines) and validates against the `objects` schema.
 
 ## Structure
 
 Three layers, so most of the code is testable without Blender:
 
-1. **Geometry (normal Python, no Blender).** From plan, furnish and site specs to a list of objects: mesh (vertices,
-   faces), material key, and contract metadata (spec, ref, part, kind, room, glass). Deterministic: same specs, same
-   objects in the same order.
-2. **Blender script (Blender's bundled Python only).** Reads the object list and the shots as JSON, instantiates
-   meshes, materials, lights and cameras, saves the scene, and renders clay, ID, glass ID, depth and normal images.
-   No geometry decisions here.
+1. **Geometry (normal Python, no Blender).** From the specs, normalized once with `core.geom.normalize` (wall
+   heights, sills, ceilings, box z, eye, pitch and door states all come from there), to a list of objects: mesh
+   (vertices, faces), material key, and contract metadata. Opening spans, door leaves and which room lies on each
+   side of a wall come from `core.geom`, never re-derived. Deterministic: same specs, same objects in the same order.
+   Written to `build/scene.json`.
+2. **Blender script (Blender's bundled Python only).** Imports nothing from this package; reads `build/scene.json`
+   and the shots, instantiates meshes, materials, lights and cameras, saves the scene, and renders the passes. No
+   geometry decisions here. Run through `core.tools.run_blender` (`--python-exit-code 1`, return code checked,
+   Blender 4.2 or newer, full output in `build/blender.log`); a missing Blender exits with code 6.
 3. **Post-processing (normal Python with numpy).** Line art from ID, depth and normal discontinuities (glass and
    window frame edges included); projected boxes and distances; `objects.json`.
 
 ## Geometry rules
 
-- Walls from centrelines and thickness, built as two skins, one per side, each tagged with the room on that side
-  (`outside` on exterior faces), and split at every opening: piers, lintels and sills are separate objects. The
-  prototype showed painters merging piers into one big window; the render stage needs to see them as separate
-  pieces to say so.
-- Openings: doors as frame plus leaf, the leaf opened `open_deg` into the swing room on the hinge side; windows as
-  frame plus glass at sill height; glass doors, sliding doors and plain openings.
+- Walls from centrelines and thickness, built as two skins, one per side, split at every opening and at every room
+  boundary (`geom.rooms_along`); where another wall meets a face (a junction) there is no skin. Each skin is tagged
+  with `side` (of the a to b centreline), `part` (`seg`, `lintel` or `sill`), `seg` (index from a, per side),
+  `opening` for lintels and sills, and `room` (`outside` on exterior faces). The prototype showed painters merging
+  piers into one big window; the render stage needs them as separate pieces to say so.
+- Openings: doors as frame plus leaf. There is no door angle in the plan: each shot carries its own door states
+  (`shots.json` `doors`), so leaves are posed per shot with `geom.door_leaf` before that shot's passes are rendered.
+  Windows as frame plus glass at sill height; glass doors, sliding doors and plain openings.
 - One floor and one ceiling per room; outdoor rooms get a slab and no ceiling. Railings with their height.
-- Context: neighbour boxes from the site spec, ground at street level (floor level times about 3 m below), sky.
-- Fixtures and furniture from a small parametric library keyed by the shared kind registry: recognisable blockout
-  shapes at the given box (sofa with arms and back, bed with headboard, table with legs ...), not detailed models.
-  Named parts (oven, sink, hob, shower tray, glass and head, toilet, basin ...) are separate objects. Unknown kinds
-  become a plain box, with a warning.
+- Context: neighbour boxes from the site spec (`ref` = `neighbour_<index>`), ground at street level (storey level
+  times storey height below), sky.
+- Fixtures and furniture from a small parametric library keyed by `spec/kinds.json`: recognisable blockout shapes
+  at the given box (sofa with arms and back, bed with headboard, table with legs ...), not detailed models. The
+  parts named in `kinds.json` (oven, sink basin, shower tray, glass and head ...) are separate objects with that
+  `part`. Unknown kinds become a plain box, with a warning.
 - Ceiling lights from plan points.
+- Object identity is `(spec, ref, kind, part, side, seg, opening)` and must be unique (`checks.objects_errors`).
 
 ## Passes
 
+- Resolution from `shots.json`, 1280 x 720 by default (the painter's output size, so no resampling later).
 - Clay: approximate colours from the style spec (oak looks like oak, a stone floor like stone; the prototype found
-  that blockout colour steers the painted material) and clear daylight without blown-out windows.
-- ID: flat colour per object, no anti-aliasing, no dither; glass hidden in `id.png`, drawn in `id_glass.png`.
-  Colours come from a stable ordering of (spec, ref, part, side, segment), so they do not change between runs.
-- Depth and normal: raw data values, no tone mapping.
-- Resolution from `shots.json` (default 1280 x 720, the painter's output size, so no resampling later).
+  that blockout colour steers the painted material) and clear daylight without blown-out windows. Cycles on the CPU
+  by default, so every OS gets the same image without a GPU; GPU is opt-in.
+- ID: flat colour per object, no anti-aliasing, no dither; glass hidden in `id.png`, drawn in `id_glass.png`. Keys
+  are assigned in a stable order of the identity tuple and coded 5 bits per channel (`(key % 32) * 8 + 4`, then
+  `key // 32`, `key // 1024`), so colours survive 8-bit rounding and do not change between runs.
+- Depth: 16-bit PNG, `ray-distance-linear-16bit`, with `near` and `far` in `objects.json` (distance along the ray,
+  not planar z). Normal is optional.
+- `objects.json`: per object its key, colour, identity fields, room, glass flag, distance, `center`, and `bbox`:
+  the projected box in frame units (0 to 1, y down), not clipped to the frame, null when wholly behind the camera,
+  with `behind` set when part of it is.
 
 ## Performance
 
-All passes for one shot in under 60 seconds on a recent laptop; the scene is built once per run. Blender 4.2 LTS or
-newer.
+All passes for one shot in under 60 seconds on a recent laptop; the scene is built once per run.
 
 ## Tests
 
-- Geometry unit tests without Blender: pier split, door leaf placement and swing, room tagging of skins, part
-  objects, determinism.
-- Blender tests (`@pytest.mark.blender`): build the sample; every wall, opening, room, fixture and furniture item has
-  objects with the right metadata; depth and normal ranges; each shot sees its own room's floor.
+- Geometry unit tests without Blender: skins split at openings and room boundaries, no skin at junctions, door
+  leaves posed per shot, part objects, unique identities, determinism.
+- Post-processing tests on synthetic images: line art, projection, unclipped boxes.
+- Blender tests (`@pytest.mark.blender`, skipped when no Blender is found): build the sample; every wall, opening,
+  room, fixture and furniture item has objects with the right metadata; every `objects.json` passes the schema and
+  `objects_errors`; depth ranges; each shot sees its own room's floor.
 
 ## Acceptance
 
-`pyd build` on a run started from `examples/sample-01` writes valid passes for all seven shots within the time
-budget, plus a contact sheet of clay and lines for review.
+`dreams build` on a run started from `examples/sample-01` writes valid passes for all seven shots within the time
+budget, plus a contact sheet of clay and lines in `work/build/` for review.
+
+## Out of scope
+
+Photoreal materials, furniture from model libraries, and animation.
