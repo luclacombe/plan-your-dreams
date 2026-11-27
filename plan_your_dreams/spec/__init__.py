@@ -56,8 +56,9 @@ def kinds() -> dict[str, dict[str, Any]]:
 
 
 def output_schema(name: str) -> dict[str, Any]:
-    """the schema as a model's answer format (task cards): self-contained ($refs inlined, no $defs) and without the
-    "schema" tag, which the stage adds when it saves the answer. Strict providers reject $ref, so it is inlined."""
+    """the schema as a model's answer format (task cards): self-contained ($refs inlined, no $defs), without the
+    "schema" tag (the stage adds it when it saves the answer) and without x_ extension fields (a model has no use
+    for them, and structured-output providers support only a subset of JSON Schema)."""
     full = schema(name)
     defs = full["$defs"]
 
@@ -65,7 +66,7 @@ def output_schema(name: str) -> dict[str, Any]:
         if isinstance(node, dict):
             if "$ref" in node:
                 return inline(defs[node["$ref"].split("/")[-1]])
-            return {k: inline(v) for k, v in node.items() if k not in ("$defs", "$schema", "$id")}
+            return {k: inline(v) for k, v in node.items() if k not in ("$defs", "$schema", "$id", "patternProperties")}
         if isinstance(node, list):
             return [inline(v) for v in node]
         return node

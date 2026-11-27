@@ -133,7 +133,7 @@ def test_input_file_contents_are_part_of_the_cache_key(run: Run, fake) -> None:
 
 def test_rejected_answer_goes_back_with_its_reasons(run: Run, fake) -> None:
     fake.replies = ['{"rooms": -1}', '{"rooms": 4}']
-    check = lambda a: [] if a["rooms"] > 0 else ["rooms must be positive"]
+    check = lambda c, a: [] if a["rooms"] > 0 else ["rooms must be positive"]
     assert tasks.run_task(run, card(), check=check) == {"rooms": 4}
     assert "rooms must be positive" in fake.last_text() and '"rooms": -1' in fake.last_text()
     saved = read_json(run.path("tasks", "count.json"))
@@ -162,7 +162,7 @@ def test_errors_retrying_cannot_fix_are_raised_at_once(run: Run, fake) -> None:
 def test_cached_answer_that_fails_a_new_check_is_asked_again(run: Run, fake) -> None:
     fake.replies = ['{"rooms": 4}', '{"rooms": 5}']
     tasks.run_task(run, card())
-    assert tasks.run_task(run, card(), check=lambda a: [] if a["rooms"] == 5 else ["expected 5"]) == {"rooms": 5}
+    assert tasks.run_task(run, card(), check=lambda c, a: [] if a["rooms"] == 5 else ["expected 5"]) == {"rooms": 5}
     assert list(run.path("work").glob("count.rejected*.json"))
 
 
@@ -199,3 +199,11 @@ def test_workers_answer_in_parallel_and_keep_order(run: Run, fake) -> None:
     ] * 6
     cards = [card(id=f"c{i}", prompt=f"card #{i} of six", output=f"work/c{i}.json") for i in range(6)]
     assert tasks.run_tasks(run, cards, workers=3) == [{"rooms": i} for i in range(6)]
+
+
+def test_check_sees_its_card(run: Run, fake) -> None:
+    fake.replies = ['{"rooms": 1}', '{"rooms": 2}']
+    want = {"a": 1, "b": 2}
+    check = lambda c, a: [] if a["rooms"] == want[c["id"]] else [f"{c['id']} wants {want[c['id']]}"]
+    cards = [card(id=k, prompt=f"card {k}", output=f"work/{k}.json") for k in want]
+    assert tasks.run_tasks(run, cards, check=check) == [{"rooms": 1}, {"rooms": 2}]

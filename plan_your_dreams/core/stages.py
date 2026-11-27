@@ -63,14 +63,15 @@ def up_to_date(run: Run, name: str, mod: ModuleType) -> bool:
     )
 
 
-def run_stage(run: Run, name: str, force: bool = False, **opts: Any) -> str:
-    """returns 'ran', 'provided', 'up to date' or 'not built'."""
+def run_stage(run: Run, name: str, force: bool = False, partial: bool = False, **opts: Any) -> str:
+    """returns 'ran', 'provided', 'up to date' or 'not built'. partial=True for a run limited to part of the work
+    (e.g. some shots): it is recorded as pending, so the next full run finishes the stage."""
     mod = module(name)
     if mod is None:
         return "not built"
-    if not force and up_to_date(run, name, mod):
+    if not force and not partial and up_to_date(run, name, mod):
         return "up to date"
-    with run.stage(name, mod.inputs(run), mod.outputs(run), force=force) as go:
+    with run.stage(name, mod.inputs(run), mod.outputs(run), force=force, partial=partial) as go:
         if not go:
             return "provided"
         mod.run(run, **opts)

@@ -134,3 +134,93 @@ def test_cli_run_provided_stages(tmp_path: Path) -> None:
 
 def test_cli_missing_run_folder_is_a_usage_error(tmp_path: Path) -> None:
     assert dreams("status", str(tmp_path / "nope")) == cli.USAGE
+
+
+# ---- resume and protection (stops midway, provided files, partial runs) --------------------------------------------
+def stopping_stage(calls: list[str], stop_after: int) -> SimpleNamespace:
+    """writes shots one by one into render/ and stops (like a budget stop) after stop_after shots on its first run."""
+
+    def run(run: Run, **_: object) -> None:
+        calls.append("run")
+        for i in range(3):
+            write_json(run.path("render", f"s{i}.json"), {"style": read_json(run.path("plan.json")).get("x_style")})
+            if len(calls) == 1 and i + 1 == stop_after:
+                raise RuntimeError("budget reached")
+
+    return SimpleNamespace(inputs=lambda r: ["plan.json"], outputs=lambda r: ["render"], run=run)
+
+
+@pytest.fixture
+def render_stage(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    calls: list[str] = []
+    mod = stopping_stage(calls, stop_after=1)
+    monkeypatch.setattr(stages, "STAGES", {"render": "fake"})
+    monkeypatch.setattr(stages, "module", lambda name: mod)
+    return calls
+
+
+def test_a_stage_that_stopped_midway_runs_again(run: Run, render_stage: list[str]) -> None:
+    with pytest.raises(RuntimeError):
+        stages.run_stage(run, "render")
+    assert run.info["stages"]["render"]["status"] == "failed"
+    assert stages.run_stage(run, "render") == "ran"
+    assert run.path("render", "s2.json").exists() and run.info["stages"]["render"]["status"] == "done"
+
+
+def test_a_rerun_that_stops_midway_is_not_taken_for_a_hand_edit(run: Run, render_stage: list[str]) -> None:
+    render_stage.append("first run done")  # skip the first-run stop
+    stages.run_stage(run, "render")
+    plan = read_json(run.path("plan.json"))
+    plan["x_style"] = "new"
+    write_json(run.path("plan.json"), plan)
+    render_stage.clear()  # the next run stops after one shot
+    with pytest.raises(RuntimeError):
+        stages.run_stage(run, "render")
+    assert stages.run_stage(run, "render") == "ran"
+    assert all(read_json(run.path("render", f"s{i}.json"))["style"] == "new" for i in range(3))
+    assert run.stale() == {}
+
+
+def test_waiting_for_the_host_is_pending_not_failed(run: Run, monkeypatch: pytest.MonkeyPatch) -> None:
+    from plan_your_dreams.core.tasks import TaskPending
+
+    def wait(run: Run, **_: object) -> None:
+        raise TaskPending(["style"])
+
+    mod = SimpleNamespace(inputs=lambda r: [], outputs=lambda r: ["style.json"], run=wait)
+    monkeypatch.setattr(stages, "STAGES", {"design": "fake"})
+    monkeypatch.setattr(stages, "module", lambda name: mod)
+    run.path("style.json").unlink()
+    with pytest.raises(TaskPending):
+        stages.run_stage(run, "design")
+    assert run.info["stages"]["design"]["status"] == "pending"
+
+
+def test_provided_outputs_are_never_replaced_silently(run: Run, two_stages: list[str]) -> None:
+    write_json(run.path("work", "a.json"), {"by": "hand"})
+    assert stages.run_stage(run, "first") == "provided"
+    plan = read_json(run.path("plan.json"))
+    plan["x_note"] = "changed"
+    write_json(run.path("plan.json"), plan)
+    with pytest.raises(HandEdited):
+        stages.run_stage(run, "first")
+    assert read_json(run.path("work", "a.json")) == {"by": "hand"}
+    assert stages.run_stage(run, "first", force=True) == "ran"
+
+
+def test_someone_elses_file_among_the_outputs_is_protected(run: Run, monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[str] = []
+    mod = fake_stage("design", ["plan.json"], ["work/site.json", "work/style.json"], calls)
+    monkeypatch.setattr(stages, "STAGES", {"design": "fake"})
+    monkeypatch.setattr(stages, "module", lambda name: mod)
+    write_json(run.path("work", "site.json"), {"by": "hand"})
+    with pytest.raises(HandEdited):
+        stages.run_stage(run, "design")
+    assert calls == []
+
+
+def test_a_partial_run_is_never_done(run: Run, two_stages: list[str]) -> None:
+    assert stages.run_stage(run, "first", partial=True) == "ran"
+    assert run.info["stages"]["first"]["status"] == "pending"
+    assert stages.run_stage(run, "first") == "ran"
+    assert run.info["stages"]["first"]["status"] == "done"

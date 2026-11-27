@@ -121,6 +121,11 @@ def key_info() -> dict:
     return _http("GET", "/key", None, 30)["data"]
 
 
+def model_ids() -> set[str]:
+    """GET /models: the ids OpenRouter offers right now (free), so doctor can catch a retired model."""
+    return {m["id"] for m in _http("GET", "/models", None, 30)["data"]}
+
+
 # ---- inputs and records --------------------------------------------------------------------------------------------
 def _image_part(item: str | Path) -> tuple[dict, dict]:
     """(message part, input record) for an image path or URL."""
@@ -252,15 +257,21 @@ def dt_compact() -> str:
 
 
 def _strict_ok(schema: dict) -> bool:
-    """OpenAI-style strict mode needs every object closed and every property required."""
-    if schema.get("type") == "object":
+    """can the schema be sent with strict: true? Strict mode needs every object closed with every property
+    required, all the way down (anyOf branches and array items included) and no $ref left to resolve."""
+    if "$ref" in schema:
+        return False
+    if any(not all(_strict_ok(b) for b in schema.get(k, [])) for k in ("anyOf", "oneOf", "allOf")):
+        return False
+    types = schema.get("type")
+    types = types if isinstance(types, list) else [types]
+    if "object" in types:
         props = schema.get("properties", {})
         if schema.get("additionalProperties") is not False or set(schema.get("required", [])) != set(props):
             return False
-        return all(_strict_ok(p) for p in props.values())
-    if schema.get("type") == "array":
-        return _strict_ok(schema.get("items", {}))
-    return True
+        if not all(_strict_ok(p) for p in props.values()):
+            return False
+    return "array" not in types or _strict_ok(schema.get("items", {}))
 
 
 # ---- public API ----------------------------------------------------------------------------------------------------

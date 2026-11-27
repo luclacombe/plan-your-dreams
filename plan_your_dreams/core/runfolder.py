@@ -124,45 +124,67 @@ class Run:
         self.save("run.json", info)
 
     @contextmanager
-    def stage(self, name: str, inputs: list[str], outputs: list[str], force: bool = False) -> Iterator[bool]:
+    def stage(
+        self, name: str, inputs: list[str], outputs: list[str], force: bool = False, partial: bool = False
+    ) -> Iterator[bool]:
         """run a stage under the protocol. Yields False when the stage must not run.
 
-        - Outputs that exist but were not written by this stage (provided by hand, e.g. from an example) are used
-          as they are: the stage is marked done with the note 'provided'.
-        - An output this stage wrote and someone edited since is kept when the stage's inputs are unchanged (the
-          edit is a correction; later stages see it as a changed input). When the inputs changed too, the edit
-          and a fresh run conflict: HandEdited, unless force.
-        - Input and output hashes are recorded, so later stages can be reported stale.
+        Only a stage that never ran or finished cleanly can be skipped; after a stop (running, waiting for the
+        host, failed) it always runs again, so a half-written output is never mistaken for a finished one.
+        - Outputs that exist but were not written by this stage (copied from an example, written by hand) are used
+          as they are: the stage is marked done with the note 'provided', and those outputs are protected.
+        - An output the stage wrote and someone edited since is kept when the stage's inputs are unchanged (the
+          edit is a correction; later stages see a changed input), and becomes protected.
+        - A stage that must run but would replace a protected output refuses (HandEdited) unless force.
+        - Input hashes are recorded when the stage finishes, with the output hashes, so later stages can be
+          reported stale. A partial run (part of the shots) is recorded as pending, never done.
         """
         prev = self.info.get("stages", {}).get(name, {})
-        written = prev.get("outputs", {})
+        clean = prev.get("status") in (None, "done")
+        written, protected = prev.get("outputs", {}), set(prev.get("protected", []))
         existing = [o for o in outputs if self.path(o).exists()]
-        if not force and existing:
+        ins = self._hashes(inputs)
+        if not force and clean and existing:
             edited = [o for o in existing if o in written and written[o] != sha256_path(self.path(o))]
-            if edited:
-                if self._hashes(inputs) != prev.get("inputs", {}):
-                    raise HandEdited(
-                        f"{name}: {', '.join(edited)} was edited by hand and the stage's inputs "
-                        "changed too; rerun with --force to replace the edit, or revert it"
-                    )
+            if edited and ins == prev.get("inputs", {}):
                 self._update_stage(
-                    name, status="done", note=f"hand-edited, kept: {', '.join(edited)}", outputs=self._hashes(outputs)
+                    name,
+                    status="done",
+                    note=f"hand-edited, kept: {', '.join(edited)}",
+                    outputs=self._hashes(outputs),
+                    protected=sorted(protected | set(edited)),
                 )
                 yield False
                 return
-            if len(existing) == len(outputs) and not any(o in written for o in existing):
+            if not edited and len(existing) == len(outputs) and not any(o in written for o in existing):
                 self._update_stage(
-                    name, status="done", note="provided", inputs=self._hashes(inputs), outputs=self._hashes(outputs)
+                    name,
+                    status="done",
+                    note="provided",
+                    inputs=ins,
+                    outputs=self._hashes(outputs),
+                    protected=sorted(outputs),
                 )
                 yield False
                 return
-        self._update_stage(name, status="running", note="", inputs=self._hashes(inputs))
+            foreign = {o for o in existing if o not in written}  # someone else's file in this stage's place
+            mine = protected | set(edited) | foreign
+            if mine & set(existing):
+                raise HandEdited(
+                    f"{name}: {', '.join(sorted(mine & set(existing)))} was provided or edited by hand and the "
+                    "stage's inputs changed; rerun with --force to replace it, or delete it"
+                )
+        self._update_stage(name, status="running", note="partial" if partial else "")
         try:
             yield True
         except BaseException as e:
-            self._update_stage(name, status="failed", note=f"{type(e).__name__}: {e}"[:300])
+            waiting = getattr(e, "waits_for_host", False)
+            self._update_stage(name, status="pending" if waiting else "failed", note=f"{type(e).__name__}: {e}"[:300])
             raise
-        self._update_stage(name, status="done", outputs=self._hashes(outputs))
+        if partial:
+            self._update_stage(name, status="pending", note="partial run: run the stage in full to finish it")
+        else:
+            self._update_stage(name, status="done", note="", inputs=ins, outputs=self._hashes(outputs), protected=[])
 
     def _hashes(self, files: list[str]) -> dict[str, str]:
         return {f: sha256_path(self.path(f)) for f in files if self.path(f).exists()}

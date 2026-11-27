@@ -634,6 +634,7 @@ STAGE_STATE = obj(
         "note": s(),
         "inputs": string_map(ref("sha256")),
         "outputs": string_map(ref("sha256")),
+        "protected": arr(s(), description="outputs provided or edited by hand: never replaced without --force"),
     },
     ["status"],
 )

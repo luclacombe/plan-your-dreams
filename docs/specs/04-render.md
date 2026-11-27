@@ -10,7 +10,8 @@ inventory, prompt, paint, framing check, judge, loop. Writes `render/<shot>/` (`
 ## Interface
 
 - Stage `render` (`render/stage.py`, interface in `core/stages.py`): passes, style, furnishing and shots in,
-  `render/` out. Alone: `dreams render <run> [--shots a,b] [--cap N] [--dry-run]`.
+  `render/` out. Alone: `dreams render <run> [--shots a,b] [--cap N] [--dry-run]`; `--shots` is a partial run
+  (`run_stage(..., partial=True)`), recorded as pending until a full run.
 - `--dry-run` compiles prompts and checklists into `work/render/<shot>/` and estimates cost, without paid calls and
   without marking the stage done.
 - Build and test against `tests/fixtures/passes-minimal/` before the builder exists. Its one synthetic shot holds
@@ -65,8 +66,8 @@ The painter's first image is the clay render with the line art over it.
 - Framing check (free): edge alignment between the clay lines and the paint's edges; more than 5% zoom or shift is a
   big mistake and skips the judge.
 - Judge: a task card with role `judge` whose output schema is `spec.output_schema("verdict")` (self-contained,
-  without its tag), run through `core.tasks.run_tasks` with a `check=` that every problem names a checklist item or none, and every
-  faint item it reports is on the checklist. Inputs: clay, paint and the checklist built from the inventory. It
+  without its tag), run through `core.tasks.run_tasks` with a `check(card, answer)` that every problem names an
+  item on that shot's checklist or none, and every faint item it reports is on the checklist. Inputs: clay, paint and the checklist built from the inventory. It
   returns problems, each with severity (major or minor), part (building, object, view), type (missing, added,
   moved, resized, changed, duplicated, framing, style, other) and the checklist item, plus the faint items painted
   wrong.

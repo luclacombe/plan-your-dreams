@@ -222,9 +222,20 @@ def cmd_doctor(a: argparse.Namespace) -> int:
             str(e).splitlines()[0],
             "put OPENROUTER_API_KEY in the environment or ~/.config/plan-your-dreams/.env",
         )
+    try:
+        known = openrouter.model_ids()
+    except openrouter.OpenRouterError as e:
+        known = None
+        add("model list", False, str(e).splitlines()[0], "check the network and the key")
     for r in ROLES:
         rr = role(r)
-        add(f"model {r}", True, rr.model + (" (overridden)" if rr.overridden else ""))
+        ok = known is None or rr.model in known
+        add(
+            f"model {r}",
+            ok,
+            rr.model + (" (overridden)" if rr.overridden else "") + ("" if ok else ": not offered"),
+            f"set DREAMS_MODEL_{r.upper()} to a model OpenRouter offers",
+        )
     _out(
         checks_,
         a.json,

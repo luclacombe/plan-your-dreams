@@ -46,14 +46,20 @@ Examples: `examples/sample-01/` (all spec files), `tests/fixtures/passes-minimal
 
 A stage is a module with `NAME`, `inputs(run)`, `outputs(run)` and `run(run, **opts)` (`core/stages.py` lists them
 in order: plan, design, cameras, build, render, report). Core runs it under `Run.stage`, which records the hashes of
-its inputs and outputs in `run.json`, so:
+its inputs and outputs in `run.json` when it finishes, so:
 
 - **Up to date:** a done stage whose inputs and outputs are unchanged is skipped (`dreams run` is make-like).
-- **Provided:** outputs that exist but were not written by the stage (copied from an example, written by hand) are
-  used as they are; the stage is marked done with the note `provided`.
+- **Stopped stages resume:** only a stage that never ran or finished cleanly can be skipped. After a stop (failed,
+  budget, waiting for the host: status `pending`), it runs again; a half-written output is never taken as finished.
+- **Provided:** when every output exists and none was written by the stage (copied from an example, written by
+  hand), they are used as they are: the stage is marked done with the note `provided`.
 - **Hand edits:** an output the stage wrote and someone edited since is kept when the stage's inputs are unchanged
-  (a correction; later stages see a changed input and are reported stale). When the inputs changed too, the edit and
-  a fresh run conflict: the stage refuses (`HandEdited`, exit 7) unless run with `--force`.
+  (a correction; later stages see a changed input and are reported stale).
+- **Protected:** provided and hand-edited outputs, and any file that is not the stage's own, are never replaced
+  silently. When the stage must run (its inputs changed), it refuses (`HandEdited`, exit 7) unless run with
+  `--force`.
+- **Partial runs** (part of the work, such as `--shots a,b`) call `run_stage(..., partial=True)` and are recorded as
+  `pending`, never done, so the next full run finishes the stage.
 - **Declared outputs only:** a stage declares the files later stages read; diagnostics go to `work/<stage>/`, so
   they never decide whether a stage is up to date or provided.
 - **Stale:** `dreams status` lists every done stage whose inputs changed since it ran.
@@ -148,9 +154,9 @@ model, generation id, usage, real cost, latency, error) even when the call fails
 `ledger.jsonl`. A call refused with an HTTP error costs nothing; a timeout keeps its estimate.
 
 **Task cards** (`tasks/<id>.json`, `core/tasks.py`). One judgement step: `role`, `prompt`, `inputs` (images attached,
-text inlined), `output_schema`, `output` path. `run_tasks(run, cards, check=..., workers=n)`:
-- An answer must pass the schema and the stage's own `check`; a rejected answer goes back to the model with the
-  reasons (3 attempts). Unparseable or cut-off replies are retried; budget, credit and key errors are raised at once.
+text inlined), `output_schema` (for a contract, `spec.output_schema(name)`: self-contained, untagged), `output` path. `run_tasks(run, cards, check=..., workers=n)`:
+- An answer must pass the schema and the stage's own `check(card, answer)` (the card is passed so one check can
+  serve a batch of different cards); a rejected answer goes back to the model with the reasons (3 attempts). Unparseable or cut-off replies are retried; budget, credit and key errors are raised at once.
 - Answers are cached by a hash of the prompt, the input files' contents, the schema, the role and its model.
 - Executor: OpenRouter, or the host agent when `run.json` says `executor: host` **and** the role allows it. Measured
   roles never go to the host. Host cards are written as a batch and the stage stops (`TaskPending`, exit 3); the host

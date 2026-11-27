@@ -35,7 +35,7 @@ is unsure, matters more than covering every drawing style.
 | Defaults | ceiling height 2.6 m unless printed, storey level from the title block if present | `unknowns` | every default listed |
 | Validate | `spec.checks.plan_errors` plus topology: every door joins two spaces, every room reachable from the entrance | report | failures go back to the step that caused them |
 
-Model steps go through `core.tasks.run_tasks` with a `check=` that encodes the step's rule (for example "every
+Model steps go through `core.tasks.run_tasks` with a `check(card, answer)` that encodes the step's rule (for example "every
 label lies inside the drawing region"). A rejected answer goes back to the model with its reasons, three attempts in
 all. Both roles are measured by the `plan-reading` eval, so they always run on OpenRouter with the pinned model, even
 when the run's executor is the host agent.

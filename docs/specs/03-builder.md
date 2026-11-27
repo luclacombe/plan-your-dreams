@@ -11,7 +11,8 @@ job, not a detail.
 ## Interface
 
 Stage `build` (`build/stage.py`, interface in `core/stages.py`): the five spec files in, `build/scene.blend` and
-`passes/<shot>/` out. Alone: `dreams build <run> [--shots a,b]`. `tests/fixtures/passes-minimal/` shows the exact
+`passes/<shot>/` out. Alone: `dreams build <run> [--shots a,b]` (`--shots` is a partial run, recorded
+as pending until a full run). `tests/fixtures/passes-minimal/` shows the exact
 output of one shot (`objects.json`, clay, id, id_glass, depth, lines) and validates against the `objects` schema.
 
 ## Structure

@@ -78,8 +78,9 @@ Planner:
    for large or multi-use rooms. Record the score breakdown in `score`.
 5. User-directed shots are copied unchanged and get `warnings` (for example "steep angle: less faithful").
 
-Later, once the builder exists: rescore the chosen shots on their ID pass (pixel share of key items, slivers) and
-nudge the worst ones. Small nudges only; never for user-directed shots.
+Not in v1: rescoring the chosen shots on their built ID pass and nudging the worst. It would loop cameras, build,
+cameras, which the stage order does not express; if the prototype's evidence holds that it is needed, it becomes a
+manual `dreams cameras --force` step after a build.
 
 ## Tests
 

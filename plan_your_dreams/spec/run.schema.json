@@ -85,6 +85,13 @@
       "additionalProperties": {
        "$ref": "#/$defs/sha256"
       }
+     },
+     "protected": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "description": "outputs provided or edited by hand: never replaced without --force"
      }
     },
     "required": [

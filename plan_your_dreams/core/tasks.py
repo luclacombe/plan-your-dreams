@@ -3,7 +3,7 @@
 A card is a file (tasks/<id>.json) with a prompt, input files, an output JSON schema, a role and an output path.
 `run_tasks` answers a batch of cards and returns validated results:
 
-- Validation is schema + the stage's own `check(answer) -> errors`, inside one retry loop: a rejected answer goes
+- Validation is schema + the stage's own `check(card, answer) -> errors`, inside one retry loop: a rejected answer goes
   back to the model together with the reasons (3 attempts), then the card fails.
 - Answers are cached by a hash of everything that shapes them (prompt, input file contents, schema, role, model),
   so a changed prompt or input is never answered from an old result.
@@ -29,11 +29,13 @@ from plan_your_dreams.core.models import role as get_role
 from plan_your_dreams.core.runfolder import Run, read_json, sha256_bytes, sha256_path, write_json
 
 IMAGES = {".png", ".jpg", ".jpeg", ".webp"}
-Check = Callable[[Any], list[str]]
+Check = Callable[[dict, Any], list[str]]  # (card, answer) -> reasons to reject it
 
 
 class TaskPending(Exception):
     """cards wait for the host agent: answer them, then rerun the stage."""
+
+    waits_for_host = True  # the stage protocol records the stage as pending, not failed
 
     def __init__(self, cards: list[str]):
         super().__init__(f"{len(cards)} task card(s) wait for the host agent: {', '.join(cards)}")
@@ -70,7 +72,7 @@ def _schema_errors(obj: Any, schema: dict) -> list[str]:
 
 def _errors(obj: Any, card: dict, check: Check | None) -> list[str]:
     errs = _schema_errors(obj, card["output_schema"])
-    return errs or (check(obj) if check else [])
+    return errs or (check(card, obj) if check else [])
 
 
 def _card_path(run: Run, card_id: str) -> Path:
