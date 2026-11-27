@@ -91,10 +91,10 @@ would mean the run is misconfigured.
 
 The stage name is in the message. Show the user the output and ask whether it is right before continuing:
 
-- After `plan`: show the plan reading: the overlay image (look in `runs/<name>/work/plan/`) and a summary of
+- After `plan`: show the plan reading: the overlay image (list `runs/<name>/work/plan/` and open the image there) and a summary of
   `plan.json` (rooms, their areas, doors, windows, the scale and any `unknowns`). Wrong walls or rooms are fixed by
   editing `plan.json` by hand with the user; a hand edit is kept by later stages.
-- After `cameras`: show the top-down camera plan image if there is one in `runs/<name>/work/cameras/`, and list the
+- After `cameras`: show the top-down camera plan image if there is one in `runs/<name>/work/cameras/` (list the folder), and list the
   shots from `shots.json` (room, intent). The user may move or remove shots.
 
 Then run `dreams run runs/<name>` again to continue.
