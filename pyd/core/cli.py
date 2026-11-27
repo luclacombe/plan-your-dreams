@@ -19,7 +19,8 @@ PACKAGES = ["pyd.plan", "pyd.synth", "pyd.design", "pyd.build", "pyd.render", "p
 
 
 def cmd_new(a):
-    run = runfolder.new_run(a.run, plan=a.plan, brief=a.brief, refs=a.ref or (), budget=a.budget, mode=a.mode)
+    run = runfolder.new_run(a.run, plan=a.plan, brief=a.brief, refs=a.ref or (), budget=a.budget, mode=a.mode,
+                           from_dir=a.from_dir)
     print(run.dir)
 
 
@@ -58,6 +59,7 @@ def build_parser():
     n.add_argument("--ref", action="append")
     n.add_argument("--budget", type=float)
     n.add_argument("--mode", choices=["auto", "guided"], default="auto")
+    n.add_argument("--from", dest="from_dir", help="copy spec files from an example folder (e.g. examples/sample-01)")
     n.set_defaults(func=cmd_new)
     s = sub.add_parser("status", help="stage status, spec validity and spend of a run")
     s.add_argument("run")

@@ -99,10 +99,18 @@ class Ledger:
             f.write(json.dumps({"ts": now(), **rec}) + "\n")
 
 
-def new_run(path, plan=None, brief=None, refs=(), budget=None, mode="auto"):
+def new_run(path, plan=None, brief=None, refs=(), budget=None, mode="auto", from_dir=None):
+    """create a run folder. from_dir: copy spec files (plan.json ...) and plan.png / brief.md from an example."""
     run = Run(path)
     run.dir.mkdir(parents=True, exist_ok=True)
     inputs = {}
+    if from_dir:
+        src = Path(from_dir)
+        for f in SPEC_FILES.values():
+            if (src / f).exists():
+                shutil.copy2(src / f, run.path(f))
+        plan = plan or next((str(p) for p in (src / "plan.png", src / "plan.pdf") if p.exists()), None)
+        brief = brief or (str(src / "brief.md") if (src / "brief.md").exists() else None)
     for key, src in (("plan", plan), ("brief", brief)):
         if src:
             dst = run.path("input", Path(src).name)
