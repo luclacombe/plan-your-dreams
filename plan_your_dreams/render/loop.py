@@ -100,6 +100,7 @@ def prepare(run: Run, scene: C.Scene, shot: dict[str, Any], out_dir: Path | None
     c = ctx.prompt(1, [])
     c.checklist = C.checklist(scene, inv, c.rows)
     (d / "checklist.txt").write_text(c.checklist, encoding="utf-8")
+    write_json(d / "checklist.json", {"labels": sorted(ctx.labels), "faint": sorted(ctx.faint)})
     clay_with_lines(ps).save(ctx.clay_lines)
     return ctx
 
