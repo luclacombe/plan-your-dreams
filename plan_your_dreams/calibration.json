@@ -1,0 +1,4 @@
+{
+ "about": "Calibrations that let a measured role's verdicts be trusted: one entry per (role, model, prompt). Added by hand after reviewing an eval result in evals/results/. A render whose judge has no trusted entry is reported as uncalibrated.",
+ "entries": []
+}

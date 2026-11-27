@@ -1,0 +1,97 @@
+"""The pipeline as a list of stages, each run under the run folder's stage protocol.
+
+A stage lives in its component package as `<package>/stage.py` (or several, for packages with more than one stage)
+and exposes:
+
+    NAME = "build"
+    def inputs(run) -> list[str]      # run-relative files or folders the stage reads
+    def outputs(run) -> list[str]     # files or folders it writes
+    def run(run, **opts) -> None      # do the work; may raise TaskPending for host cards
+
+Core decides whether to run it (make-like: a stage that is done, whose inputs and outputs are unchanged, is up to
+date), records hashes, protects hand-edited outputs, and stops at guided-mode checkpoints. Stages never call each
+other; the only coupling is the files in the run folder.
+"""
+
+from __future__ import annotations
+
+import importlib
+from types import ModuleType
+from typing import Any
+
+from plan_your_dreams.core.runfolder import Run, sha256_path
+
+# stage name -> module; order is the pipeline order
+STAGES: dict[str, str] = {
+    "plan": "plan_your_dreams.plan.stage",
+    "design": "plan_your_dreams.design.stage",
+    "cameras": "plan_your_dreams.design.cameras",
+    "build": "plan_your_dreams.build.stage",
+    "render": "plan_your_dreams.render.stage",
+    "report": "plan_your_dreams.report.stage",
+}
+# guided mode pauses after these, so a person can check the shell and the camera plan before money is spent
+CHECKPOINTS = {"guided": ("plan", "cameras"), "auto": ()}
+
+
+class Paused(Exception):
+    """guided mode stopped after a checkpoint stage; check its output and run again to continue."""
+
+    def __init__(self, stage: str):
+        super().__init__(f"paused after '{stage}' for review: check its output, then run again to continue")
+        self.stage = stage
+
+
+def module(name: str) -> ModuleType | None:
+    try:
+        return importlib.import_module(STAGES[name])
+    except ModuleNotFoundError as e:
+        if e.name and STAGES[name].startswith(e.name):
+            return None  # not built yet
+        raise
+
+
+def up_to_date(run: Run, name: str, mod: ModuleType) -> bool:
+    st = run.info.get("stages", {}).get(name, {})
+    if st.get("status") != "done":
+        return False
+    files = {**st.get("inputs", {}), **st.get("outputs", {})}
+    wanted = set(mod.inputs(run)) | set(mod.outputs(run))
+    present = {f for f in wanted if run.path(f).exists()}
+    return present <= set(files) and all(
+        run.path(f).exists() and sha256_path(run.path(f)) == h for f, h in files.items()
+    )
+
+
+def run_stage(run: Run, name: str, force: bool = False, **opts: Any) -> str:
+    """returns 'ran', 'provided', 'up to date' or 'not built'."""
+    mod = module(name)
+    if mod is None:
+        return "not built"
+    if not force and up_to_date(run, name, mod):
+        return "up to date"
+    with run.stage(name, mod.inputs(run), mod.outputs(run), force=force) as go:
+        if not go:
+            return "provided"
+        mod.run(run, **opts)
+    return "ran"
+
+
+def run_all(
+    run: Run, *, only: str | None = None, until: str | None = None, force: bool = False, report: Any = print
+) -> dict[str, str]:
+    names = list(STAGES)
+    if only:
+        names = [only]
+    elif until:
+        names = names[: names.index(until) + 1]
+    pause = CHECKPOINTS.get(run.info.get("mode", "auto"), ())
+    done: dict[str, str] = {}
+    for name in names:
+        done[name] = run_stage(run, name, force=force)
+        report(f"{name:8} {done[name]}")
+        if done[name] == "not built":
+            break
+        if done[name] == "ran" and name in pause and not only:
+            raise Paused(name)
+    return done
