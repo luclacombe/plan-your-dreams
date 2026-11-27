@@ -25,7 +25,7 @@ from plan_your_dreams.core import geom
 from plan_your_dreams.core.runfolder import Run
 from plan_your_dreams.design import overlay
 from plan_your_dreams.design.layout import angle_diff, bearing, norm_deg, r3
-from plan_your_dreams.design.space import Space, footprint, is_solid, z_range
+from plan_your_dreams.design.space import PASSAGES, Space, footprint, is_solid, z_range
 from plan_your_dreams.spec import checks
 
 NAME = "cameras"
@@ -38,6 +38,13 @@ ITEM_MIN = 0.25  # m between the lens and a solid item
 COLUMN_MIN = checks.MIN_LEAF_CLEARANCE  # columns and shafts get the same clearance as open leaves
 OCCLUDES = 1.3  # items and walls taller than this block the view at eye level
 GRID = 0.3
+CLEAR = 0.5  # m: no wall, railing or tall solid this close to the lens inside the horizontal view
+LOW_WALL = 0.6  # walls and railings at least this tall count for the clearance (below the frame edge at eye height)
+TALL_ITEM = 1.0  # solid items at least this tall count too
+PITCHES = (-4.0, -8.0, -12.0)  # indoors: small tilts only
+PITCHES_OUTDOOR = (-4.0, -8.0, -12.0, -18.0, -24.0, -30.0)
+FLOOR_TARGET = 0.5  # share of the floor in view that should fall inside the frame
+FRAME_MARGIN = 2.0  # degrees of slack at the frame edges
 BINS = 180  # horizontal view profile, 2 degrees each
 SLIVER = 0.15  # a view of another room narrower than this share of the frame invites invented furniture
 GLIMPSE = 0.2  # ... and one at least this wide is a glimpse that helps
@@ -77,6 +84,33 @@ class Scene:
         self.walls = [w for w in self.plan["walls"] if w["height"] >= OCCLUDES]
         self.room_ids = list(self.space.rooms)
         self.default_doors = {o["id"]: geom.door_angle(o) for o in self.doors}
+        self.clear_segs = self._clear_segs()
+
+    def _clear_segs(self) -> np.ndarray:
+        """the faces of every wall, railing and tall solid that the lens must keep CLEAR of (passages are gaps)."""
+        segs: list[tuple[geom.Vec, geom.Vec]] = []
+        by_wall: dict[str, list[dict]] = {}
+        for o in self.plan["openings"]:
+            if o["kind"] in PASSAGES:
+                by_wall.setdefault(o["wall"], []).append(o)
+        for w in self.plan["walls"]:
+            if w["height"] < LOW_WALL:
+                continue
+            gaps = sorted(geom.opening_span(o) for o in by_wall.get(w["id"], []))
+            t, pieces = 0.0, []
+            for g0, g1 in gaps:
+                if g0 > t + 1e-6:
+                    pieces.append((t, g0))
+                t = max(t, g1)
+            if t < geom.wall_len(w) - 1e-6:
+                pieces.append((t, geom.wall_len(w)))
+            for a, b in pieces:
+                line = LineString([geom.along(w, a), geom.along(w, b)])
+                segs += _poly_segs(line.buffer(w["thickness"] / 2, cap_style="flat"))
+        for i in self.solid:
+            if z_range(i)[1] >= TALL_ITEM:
+                segs += _poly_segs(footprint(i))
+        return np.array(segs, dtype=float).reshape(-1, 2, 2)
 
     def variant(self, doors: dict[str, float], forced: list[str] | None = None) -> Variant:
         segs: list[tuple[geom.Vec, geom.Vec]] = list(self.tall_segs)
@@ -160,6 +194,7 @@ class View:
     bearings: np.ndarray
     t_hit: np.ndarray
     other: np.ndarray  # per ray: the first thing it hits lies in another room
+    clear_t: np.ndarray  # per ray: distance to the nearest wall face, railing or tall solid
 
 
 @dataclass
@@ -173,6 +208,9 @@ class Shot:
     seen: np.ndarray  # room grid points seen
     total: float = 0.0
     in_frame: list[str] = field(default_factory=list)
+    clear: float = math.inf  # nearest wall, railing or tall solid inside the horizontal view
+    view: View | None = None
+    pitch: float = 0.0
 
 
 class RoomPlanner:
@@ -314,7 +352,10 @@ class RoomPlanner:
         for rid, poly in self.scene.space.polys.items():
             if rid != self.id:
                 elsewhere |= shapely.contains_xy(poly, ends[:, 0], ends[:, 1])
-        return View(spot, variant, grid_seen, item_seen, win_seen, bearings, t_hit, elsewhere & ~own)
+        clear_t = (
+            ray_profile(cam, self.scene.clear_segs)[1] if len(self.scene.clear_segs) else np.full(len(bearings), np.inf)
+        )
+        return View(spot, variant, grid_seen, item_seen, win_seen, bearings, t_hit, elsewhere & ~own, clear_t)
 
     def score(self, v: View, heading: float, lens: float) -> Shot:
         cam = np.asarray(v.spot.at)
@@ -338,9 +379,7 @@ class RoomPlanner:
                 z0, z1 = z_range(it)
                 dd = np.maximum(d, 0.1)
                 # in the frame vertically when its top is above the bottom edge and its base below the top edge
-                vert = (np.degrees(np.arctan2(z1 - self.eye, dd)) >= -vfov / 2 + 3) & (
-                    np.degrees(np.arctan2(z0 - self.eye, dd)) <= vfov / 2
-                )
+                vert = in_frame_vertically(z0, z1, dd, self.eye, 0.0, vfov)
                 vis = float((v.item_seen[i] & in_fov(pts) & vert).mean())
                 keys += self.key_w[i] * vis / tot
                 if vis >= 0.6:
@@ -353,6 +392,7 @@ class RoomPlanner:
         m = np.abs(a) <= half
         t = np.where(np.isfinite(v.t_hit), v.t_hit, 30.0)[m]
         edge = np.abs(a[m]) > half * 0.7
+        clear = float(np.where(np.isfinite(v.clear_t), v.clear_t, 30.0)[m].min()) if m.any() else math.inf
         close = np.clip((1.2 - t) / 1.2, 0, 1)
         close_pen = float((close * np.where(edge, 2.0, 1.0)).mean()) if len(t) else 0.0
         other = v.other[m]
@@ -379,10 +419,77 @@ class RoomPlanner:
             "windows": round(window, 3), "glimpse": glimpse, "alignment_penalty": round(align, 3),
             "near_penalty": round(close_pen, 3), "sliver_penalty": round(sliver, 3), "cut_off": round(cut, 3),
             "other_room_runs": runs, "spot": v.spot.kind, "heading_off_axis_deg": round(dev, 1),
+            "clearance_m": round(min(clear, 30.0), 2),
         }  # fmt: skip
         return Shot(
-            v.spot, norm_deg(heading), lens, v.variant.doors, v.variant.forced_closed, breakdown, seen, total, in_frame
+            v.spot, norm_deg(heading), lens, v.variant.doors, v.variant.forced_closed, breakdown, seen, total, in_frame,
+            clear=clear, view=v,
+        )  # fmt: skip
+
+    def framing(
+        self, v: View, heading: float, lens: float, pitch: float, eye: float | None = None
+    ) -> tuple[float, float, list[str]]:
+        """(share of the floor in view that lies inside the frame, share of the key items' weight in the frame,
+        the kinds of key items that are) for a camera at this pitch."""
+        eye = self.eye if eye is None else eye
+        cam = np.asarray(v.spot.at)
+        hfov = 2 * math.degrees(math.atan(SENSOR / 2 / lens))
+        vfov = 2 * math.degrees(math.atan(SENSOR * RESOLUTION[1] / RESOLUTION[0] / 2 / lens))
+
+        def in_fov(pts: np.ndarray) -> np.ndarray:
+            d = pts - cam
+            a = (np.degrees(np.arctan2(d[:, 1], d[:, 0])) - heading + 180) % 360 - 180
+            return (np.abs(a) <= hfov / 2) & (np.hypot(d[:, 0], d[:, 1]) > 0.3)
+
+        seen = v.grid_seen & in_fov(self.grid)
+        floor = 0.0
+        if seen.any():
+            d = np.hypot(*(self.grid[seen] - cam).T)
+            elev = -np.degrees(np.arctan2(eye, d))
+            floor = float(((elev >= pitch - vfov / 2 + FRAME_MARGIN) & (elev <= pitch + vfov / 2)).mean())
+        keys, kinds = 0.0, []
+        if len(self.keys):
+            tot = float(self.key_w.sum())
+            for i, it in enumerate(self.keys):
+                pts = self.key_pts[i]
+                z0, z1 = z_range(it)
+                dd = np.maximum(np.hypot(*(pts - cam).T), 0.1)
+                vis = float((v.item_seen[i] & in_fov(pts) & in_frame_vertically(z0, z1, dd, eye, pitch, vfov)).mean())
+                keys += self.key_w[i] * vis / tot
+                if vis >= 0.6:
+                    kinds.append(it["kind"])
+        return floor, keys, kinds
+
+    def choose_pitch(self, v: View, heading: float, lens: float, eye: float | None = None) -> tuple[float, dict]:
+        """the smallest tilt down that brings the floor (and the main items) into a room too shallow for a level
+        camera: at eye height the floor only enters the frame beyond eye / tan(half the vertical angle)."""
+        options = PITCHES_OUTDOOR if self.outdoor else PITCHES
+        f0, k0, _ = self.framing(v, heading, lens, 0.0, eye)
+        if f0 >= FLOOR_TARGET:
+            return 0.0, {}
+        best = (0.0, f0, k0)
+        for p in options:
+            f, k, _ = self.framing(v, heading, lens, p, eye)
+            if k < k0 - 0.1:
+                continue  # tilting must not lose the main items off the top
+            if f > best[1] + 1e-9:
+                best = (p, f, k)
+            if f >= FLOOR_TARGET:
+                best = (p, f, k)
+                break
+        if best[0] == 0.0 or best[1] < f0 + 0.1:
+            return 0.0, {}
+        e = self.eye if eye is None else eye
+        sees_from = e / math.tan(math.radians(self._vhalf(lens)))
+        why = (
+            f"floor in frame {f0:.2f} -> {best[1]:.2f}: a level camera at {e} m sees the floor only beyond "
+            f"{sees_from:.1f} m"
         )
+        return best[0], {"pitch": best[0], "pitch_why": why}
+
+    @staticmethod
+    def _vhalf(lens: float) -> float:
+        return math.degrees(math.atan(SENSOR * RESOLUTION[1] / RESOLUTION[0] / 2 / lens))
 
     def spot_shots(self, spot: Spot, headings: list[float]) -> list[Shot]:
         """every way to shoot from one spot: each door state, heading and lens, scored."""
@@ -394,6 +501,14 @@ class RoomPlanner:
 
     def candidates(self) -> list[Shot]:
         return [shot for spot in self.spots() for shot in self.spot_shots(spot, self.headings(spot))]
+
+
+def in_frame_vertically(z0: float, z1: float, d: np.ndarray, eye: float, pitch: float, vfov: float) -> np.ndarray:
+    """is any part of something spanning heights z0..z1 at horizontal distance d inside the frame? pitch is in degrees,
+    negative = looking down."""
+    top = np.degrees(np.arctan2(z1 - eye, d))
+    base = np.degrees(np.arctan2(z0 - eye, d))
+    return (top >= pitch - vfov / 2 + 3) & (base <= pitch + vfov / 2)
 
 
 def _weight(item: dict) -> float:
@@ -439,6 +554,8 @@ def intent(shot: Shot, where: str, room: dict) -> str:
 def plan_room(scene: Scene, room_id: str, count: int) -> list[tuple[Shot, str]]:
     p = RoomPlanner(scene, room_id)
     cands = p.candidates()
+    clear = [c for c in cands if c.clear >= CLEAR]
+    cands = clear or cands  # a room where nothing keeps clear still gets its best camera, with a warning
     chosen: list[Shot] = []
     for _ in range(count):
         best, best_v = None, -math.inf
@@ -462,6 +579,11 @@ def plan_room(scene: Scene, room_id: str, count: int) -> list[tuple[Shot, str]]:
         chosen.append(best)
     out = []
     for c in chosen:
+        assert c.view is not None
+        c.pitch, why = p.choose_pitch(c.view, c.heading, c.lens)
+        if why:
+            c.score.update(why)
+            c.in_frame = p.framing(c.view, c.heading, c.lens, c.pitch)[2] or c.in_frame
         where = {"doorway": "the doorway", "corner": "the corner", "grid": "inside the room"}[c.spot.kind]
         out.append((c, where))
     return out
@@ -491,6 +613,36 @@ def warnings_for(scene: Scene, shot: dict) -> list[str]:
     for it in scene.solid:
         if footprint(it).contains(at) and shot["eye"] < z_range(it)[1]:
             out.append(f"camera is inside {it['id']}")
+    out += framing_warnings(scene, shot)
+    return out
+
+
+def framing_warnings(scene: Scene, shot: dict) -> list[str]:
+    """clearance of the lens inside its horizontal view, and a floor that falls below the frame (a camera we never
+    move: the person gets the numbers and a suggested tilt)."""
+    out: list[str] = []
+    p = RoomPlanner(scene, shot["room"])
+    lens = shot["lens"]
+    half = math.degrees(math.atan(SENSOR / 2 / lens))
+    heading = shot["heading"]
+    variant = scene.variant({**scene.default_doors, **shot["doors"]})
+    view = p.view(Spot(tuple(shot["at"]), "user"), variant)
+    a = (view.bearings - heading + 180) % 360 - 180
+    m = np.abs(a) <= half
+    clear = float(np.where(np.isfinite(view.clear_t), view.clear_t, 30.0)[m].min()) if m.any() else math.inf
+    if clear < CLEAR:
+        out.append(
+            f"a wall, railing or tall item is {clear:.2f} m from the lens inside the view (keep {CLEAR} m): "
+            "it fills part of the frame"
+        )
+    floor, _, _ = p.framing(view, heading, lens, shot["pitch"], shot["eye"])
+    if floor < FLOOR_TARGET / 2:
+        tilt, _ = p.choose_pitch(view, heading, lens, shot["eye"]) if shot["pitch"] == 0 else (0.0, {})
+        hint = f"; pitching down about {abs(tilt):.0f} degrees would bring it in" if tilt else ""
+        out.append(
+            f"only {floor:.0%} of the floor in view falls inside the frame at pitch {shot['pitch']:g}: floor and low "
+            f"furniture sit below the frame{hint}"
+        )
     return out
 
 
@@ -542,12 +694,17 @@ def plan_shots(plan: dict, furnish: dict | None, given: list[dict] | None = None
             shot: dict[str, Any] = {
                 "id": sid, "room": rid, "at": [r3(c.spot.at[0]), r3(c.spot.at[1])],
                 "eye": geom.DEFAULT_EYE_OUTDOOR if outdoor else geom.DEFAULT_EYE,
-                "heading": r3(c.heading), "pitch": 0.0, "lens": c.lens, "kind": "outdoor" if outdoor else "interior",
+                "heading": r3(c.heading), "pitch": c.pitch, "lens": c.lens,
+                "kind": "outdoor" if outdoor else "interior",
                 "intent": intent(c, where, room), "doors": {k: v for k, v in c.doors.items()},
                 "user_directed": False, "score": c.score, "warnings": [],
             }  # fmt: skip
             if c.forced:
                 shot["score"]["closed_for_clearance"] = c.forced
+            if c.clear < CLEAR:
+                shot["warnings"].append(
+                    f"a wall, railing or tall item is {c.clear:.2f} m from the lens inside the view (wanted {CLEAR} m)"
+                )
             if c.total < 1.0:
                 shot["warnings"].append(f"weak view (score {c.total:.2f}): check the camera plan for this room")
             shots.append(shot)

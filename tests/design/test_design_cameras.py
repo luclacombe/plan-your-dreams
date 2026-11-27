@@ -4,6 +4,7 @@ hand-checked cases."""
 from __future__ import annotations
 
 import json
+import math
 from typing import Any
 
 import pytest
@@ -69,7 +70,9 @@ def test_shot_defaults_follow_the_contract(planned: dict, name: str) -> None:
     outdoor = {r["id"] for r in plan["rooms"] if r.get("outdoor") or r["kind"] in ("balcony", "terrace")}
     for s in shots:
         assert 16 <= s["lens"] <= 24
-        assert s["pitch"] == 0 and s["user_directed"] is False
+        assert s["user_directed"] is False
+        assert (-30 if s["room"] in outdoor else -12) <= s["pitch"] <= 0, "tilt down only, a little indoors"
+        assert (s["pitch"] != 0) == ("pitch_why" in s["score"])
         assert (s["kind"] == "outdoor") == (s["room"] in outdoor)
         assert s["eye"] == (1.5 if s["room"] in outdoor else 1.6)
         assert s["score"]["total"] == pytest.approx(s["score"]["total"]) and "coverage" in s["score"]
@@ -210,3 +213,97 @@ def test_a_user_shot_next_to_a_leaf_gets_the_door_closed_unless_the_user_chose(m
     shot = next(s for s in run.load("shots")["shots"] if s["id"] == "near")
     assert shot["doors"]["d_hall"] == 0
     assert checks.shots_errors(plan, run.load("shots"), run.load("furnish")) == []
+
+
+# ---- framing: clearance of the lens and tilt for shallow rooms -----------------------------------------------------
+def wall_faces(plan: dict[str, Any]) -> Any:
+    """every wall (railings included) as a polygon, built independently of the planner."""
+    from shapely.ops import unary_union
+
+    return unary_union(
+        [C.LineString([w["a"], w["b"]]).buffer(w.get("thickness", 0.1) / 2, cap_style="flat") for w in plan["walls"]]
+    )
+
+
+@pytest.mark.parametrize("name", ["sample", *PLAN_NAMES])
+def test_nothing_stands_within_half_a_metre_of_the_lens_inside_the_view(planned: dict, name: str) -> None:
+    plan, _, shots, _ = planned[name]
+    walls = wall_faces(geom.normalize(plan=plan)["plan"])
+    for s in shots:
+        if any("lens inside the view" in w for w in s["warnings"]):
+            continue  # a room where nothing keeps clear says so
+        half = math.degrees(math.atan(36 / 2 / s["lens"]))
+        for k in range(-int(half), int(half) + 1):  # a ray per degree across the horizontal field of view
+            a = math.radians(s["heading"] + k)
+            ray = C.LineString([s["at"], (s["at"][0] + 0.5 * math.cos(a), s["at"][1] + 0.5 * math.sin(a))])
+            hit = ray.intersection(walls)
+            # a doorway shot looks through its own opening: a ray ending in a wall is only a violation inside the room
+            assert hit.is_empty or (hit.length == 0 and ray.distance(walls) >= 0.5 - 1e-6), (s["id"], k)
+        assert s["score"]["clearance_m"] >= C.CLEAR - 1e-6
+
+
+def test_a_wall_behind_or_beside_the_camera_is_fine_so_corner_shots_survive() -> None:
+    _, _, scene = scene_for("studio")
+    p = C.RoomPlanner(scene, "main")
+    corners = [c for c in p.candidates() if c.spot.kind == "corner" and c.clear >= C.CLEAR]
+    assert corners, "a corner spot keeps 0.55 m from both walls and looks into the room"
+    c = max(corners, key=lambda c: c.total)
+    wall_d = scene.space.polys["main"].exterior.distance(C.Point(c.spot.at))
+    assert wall_d < 0.7 and c.clear >= C.CLEAR  # close to two walls, clear in the direction it looks
+
+
+def test_a_wall_in_the_view_is_rejected_a_wall_behind_is_not() -> None:
+    _, _, scene = scene_for("studio")
+    p = C.RoomPlanner(scene, "main")
+    x0, y0, _, _ = scene.space.polys["main"].bounds
+    spot = C.Spot((x0 + 2.0, y0 + 0.4), "grid")  # 0.4 m from the south wall
+    view = p.view(spot, scene.variant(dict(scene.default_doors)))
+    facing_wall = p.score(view, -90, 20)  # looks at the wall
+    facing_away = p.score(view, 90, 20)  # the wall is behind
+    assert facing_wall.clear < C.CLEAR
+    assert facing_away.clear >= C.CLEAR
+
+
+def test_a_shallow_outdoor_room_is_shot_tilted_down_with_the_floor_in_frame() -> None:
+    plan, furnish, scene = scene_for("sample")
+    (shot,) = [s for s in C.plan_shots(plan, furnish)[0] if s["room"] == "balcony"]
+    assert -30 <= shot["pitch"] <= -8 and "pitch_why" in shot["score"] and shot["score"]["clearance_m"] >= C.CLEAR
+    p = C.RoomPlanner(scene, "balcony")
+    view = p.view(C.Spot(tuple(shot["at"]), "grid"), scene.variant(dict(shot["doors"])))
+    level, _, _ = p.framing(view, shot["heading"], shot["lens"], 0.0)
+    tilted, _, _ = p.framing(view, shot["heading"], shot["lens"], shot["pitch"])
+    assert level < 0.2 and tilted >= C.FLOOR_TARGET - 0.05, (level, tilted)
+
+
+def test_a_roomy_view_stays_level(planned: dict) -> None:
+    shots = {s["id"]: s for s in planned["lshape"][2]}
+    assert shots["lk"]["pitch"] == 0 and "pitch_why" not in shots["lk"]["score"]
+
+
+def test_the_floor_is_only_reached_beyond_eye_over_tan_of_the_vertical_half_angle() -> None:
+    _, _, scene = scene_for("studio")
+    p = C.RoomPlanner(scene, "main")
+    half = p._vhalf(20)  # 27 degrees: a level camera at 1.6 m sees the floor from about 3.1 m on
+    assert 1.6 / math.tan(math.radians(half)) == pytest.approx(3.14, abs=0.05)
+    near = C.in_frame_vertically(0.0, 0.01, __import__("numpy").array([2.0, 4.0]), 1.6, 0.0, 2 * half)
+    assert list(near) == [False, True]
+
+
+def test_user_directed_shots_are_never_moved_or_tilted_only_warned(make_run: Any) -> None:
+    run = make_run("sample")
+    _, _, scene = scene_for("sample")
+    old = {
+        "id": "balcony_mine", "room": "balcony", "at": [5.3, -1.35], "heading": -90, "lens": 20, "pitch": 0,
+        "eye": 1.5,
+    }  # fmt: skip
+    level = {**old, "id": "balcony_level", "room": "balcony", "at": [5.3, -0.4], "heading": -170}
+    given = {"schema": spec.tag("shots"), "resolution": [1280, 720], "sensor_mm": 36, "shots": [old, level]}
+    (run.dir / "input").mkdir(exist_ok=True)
+    (run.dir / "input" / "shots.json").write_text(json.dumps(given))
+    shots = C.user_shots(run, scene)
+    mine, flat = shots
+    assert mine["at"] == [5.3, -1.35] and mine["pitch"] == 0 and mine["heading"] == -90 and mine["user_directed"]
+    text = " ".join(mine["warnings"])
+    assert "below the frame" in text and "lens inside the view" in text, mine["warnings"]  # a railing 0.2 m ahead
+    assert flat["pitch"] == 0 and flat["at"] == [5.3, -0.4]
+    assert any("pitching down about" in w for w in flat["warnings"]), flat["warnings"]
