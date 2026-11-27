@@ -143,7 +143,12 @@ Apply the brief to the layout with EDITS, never a new layout:
 Rules the code will check: every item inside its room; no overlaps; door swings and doorways clear (the leaf of a
 door that swings into a room sweeps a quarter circle of its width); tall items (taller than the window sill + 0.4 m)
 must not stand in front of a window; keep walkways at least 0.8 m wide; keep the free space in front of wardrobes,
-kitchens and appliances. An edit that breaks a rule is sent back to you with the reason.
+kitchens and appliances. Items you place a little off are nudged to the nearest valid spot by the code, and an edit
+that cannot be made valid is sent back to you with the reason.
+
+Be economical: only the edits the brief needs (a brief that only sets a mood needs none), no describe edits for items
+whose look the brief does not change (the code describes them from the style), desc under 15 words, reason under 8
+words. Moving existing furniture is allowed but rarely needed; prefer adding to free wall space.
 
 Also list in "wanted" every furniture kind (with room, when the brief names one) that the brief explicitly asks for,
 and in "unwanted" every kind it rules out ("no rug"). Code checks both lists against the result. If the brief asks
@@ -198,6 +203,9 @@ def combined_check(look: Any, furn: Any) -> Any:
     return lambda card, answer: (look if card["id"] == "design-look" else furn)(card, answer)
 
 
+ATTEMPTS = {"design-furniture": 2}  # a second furniture answer costs ~7 cents; a third rarely fixes what two did not
+
+
 def run_cards(run: Run, cards: list[dict], check: Any) -> list[Any | None]:
     """answer each card on its own: a card that still fails after its retries is reported (None), the others go on.
     Cards for the host are all written first, then one TaskPending lists them (a round per batch, not per card)."""
@@ -205,7 +213,7 @@ def run_cards(run: Run, cards: list[dict], check: Any) -> list[Any | None]:
     pending: list[str] = []
     for card in cards:
         try:
-            answers.append(tasks.run_task(run, card, check))
+            answers.append(tasks.run_task(run, card, check, max_attempts=ATTEMPTS.get(card["id"], 3)))
         except tasks.TaskPending as e:
             pending += e.cards
             answers.append(None)

@@ -331,7 +331,8 @@ def bedroom(p: RoomPlacer) -> None:
         _plant(p)
 
 
-def study(p: RoomPlacer) -> None:
+def desk_with_chair(p: RoomPlacer, reason: str = "a desk by the window") -> bool:
+    """a desk on the best free wall with its chair, all or nothing."""
     desk = size_of("desk")
     chair = size_of("desk_chair")
     cands = p.wall_cands(desk)
@@ -346,7 +347,11 @@ def study(p: RoomPlacer) -> None:
         at = geom.add(c.at, geom.mul(geom.heading_vec(f), desk[1] / 2 + chair[1] / 2 - 0.1))
         return [p.make("chair", "desk_chair", make_box(at, chair, f + 180), "seat for the desk")]
 
-    if not p.place("desk", "desk", cands, "a desk by the window", chair_for):
+    return p.place("desk", "desk", cands, reason, chair_for) is not None
+
+
+def study(p: RoomPlacer) -> None:
+    if not desk_with_chair(p):
         p.skip("desk", "no wall fits it with a chair")
     shelf = size_of("bookshelf")
     wc = p.wall_cands(shelf)

@@ -223,6 +223,26 @@ def apply_edits(
     return out, errs, notes
 
 
+def provide(space: Space, items: list[dict], kind: str, room: str, materials: dict[str, str]) -> list[dict] | None:
+    """items for a kind the brief asks for, placed by the rule-based engine in a room that has none: a desk (with its
+    chair) or one item of the kind on a free wall. None when nothing fits."""
+    p = layout.RoomPlacer(space, room)
+    p.items = [i for i in items if i["room"] == room]
+    n = len(p.items)
+    if kind == "desk":
+        ok = layout.desk_with_chair(p, "the brief asks for a desk")
+    else:
+        size = layout.size_of(kind)
+        ok = p.place(kind, kind, p.wall_cands(size), "the brief asks for it") is not None
+    if not ok:
+        return None
+    new = p.items[n:]
+    for it in new:
+        it["layer"] = "brief"
+        it["desc"] = layout.describe(it, materials)
+    return new
+
+
 class FurnitureCheck:
     """check(card, answer) for furniture cards: edits apply (nudged to valid spots), no new validator error, wanted and
     unwanted kinds hold. Remembers the last answer it saw, for salvage when the card ends up failing."""
@@ -249,6 +269,12 @@ class FurnitureCheck:
         if not self.last:
             return None
         items, _, notes = apply_edits(self.base, self.last["edits"], self.space, self.materials, keep_valid=True)
+        for w in self.last["wanted"]:  # a kind the brief asks for that did not survive: let the engine place it
+            if w.get("room") in self.space.rooms and wanted_errors(items, [w], []):
+                new = provide(self.space, items, w["kind"], w["room"], self.materials)
+                if new:
+                    items += new
+                    notes.append(f"placed the {w['kind']} for {w['room']} with the rule-based layout")
         notes += [f"validator: {e}" for e in wanted_errors(items, self.last["wanted"], self.last["unwanted"])]
         return items, notes
 

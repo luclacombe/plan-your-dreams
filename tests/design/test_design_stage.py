@@ -181,13 +181,26 @@ def test_when_the_card_fails_the_edits_that_can_stand_are_kept(make_run: Any, fa
     impossible = piano(id="piano_2", at=(2.65, 1.2), facing=0, size=[4.0, 2.0, 1.5])
     plant = {**piano(id="plant_1", kind="plant", at=(4.9, 3.9), size=[0.4, 0.4, 1.0]), "desc": "a leafy plant"}
     bad = json.dumps(edits(plant, impossible))
-    fake.replies += [json.dumps(look()), bad, bad, bad]
+    fake.replies += [json.dumps(look()), bad, bad]
     stages.run_stage(run, "design")
     furnish = run.load("furnish")
     ids = {i["id"] for i in furnish["items"]}
     assert "plant_1" in ids and "piano_2" not in ids
     assert any("salvaged" in n and "piano_2" in n and "dropped" in n for n in furnish["x_notes"])
     assert next(i for i in furnish["items"] if i["id"] == "plant_1")["prov"]["note"] == "from the brief"
+    validate_all(run)
+
+
+def test_a_wanted_kind_lost_in_salvage_is_placed_by_the_layout_engine(make_run: Any, fake: FakeOpenRouter) -> None:
+    run = make_run("sample", brief="A desk in the living room.")
+    impossible = piano(room="living", id="piano_2", at=(3.6, 2.2), facing=0, size=[6.0, 3.5, 1.5])
+    bad = json.dumps(edits(impossible, wanted=[{"kind": "desk", "room": "living"}]))
+    fake.replies += [json.dumps(look()), bad, bad]
+    stages.run_stage(run, "design")
+    furnish = run.load("furnish")
+    kinds = {i["kind"] for i in furnish["items"] if i["room"] == "living" and i["layer"] == "brief"}
+    assert kinds == {"desk", "desk_chair"}
+    assert any("placed the desk for living" in n for n in furnish["x_notes"])
     validate_all(run)
 
 
@@ -210,7 +223,7 @@ def test_edits_that_keep_failing_are_reported_not_dropped_silently(
 ) -> None:
     run = make_run("studio", brief=BRIEF)
     bad = json.dumps(edits(piano(room="nowhere")))
-    fake.replies += [json.dumps(look()), bad, bad, bad]
+    fake.replies += [json.dumps(look()), bad, bad]
     assert stages.run_stage(run, "design") == "ran"
     furnish = run.load("furnish")
     assert not any(i["id"] == "piano_1" for i in furnish["items"])
