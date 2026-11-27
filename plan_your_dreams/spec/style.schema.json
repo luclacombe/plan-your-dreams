@@ -1,0 +1,176 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "dreams.style/0.1",
+ "title": "StyleSpec",
+ "description": "Look, surfaces, materials and reference images.",
+ "type": "object",
+ "properties": {
+  "schema": {
+   "const": "dreams.style/0.1"
+  },
+  "name": {
+   "type": "string"
+  },
+  "look": {
+   "type": "string",
+   "description": "style paragraph that ends every paint prompt"
+  },
+  "daylight": {
+   "type": "string"
+  },
+  "palette": {
+   "type": "array",
+   "items": {
+    "type": "string"
+   }
+  },
+  "surfaces": {
+   "$ref": "#/$defs/surfaces"
+  },
+  "by_kind": {
+   "type": "object",
+   "additionalProperties": {
+    "$ref": "#/$defs/surfaces"
+   },
+   "description": "surfaces per room kind",
+   "propertyNames": {
+    "enum": [
+     "living",
+     "kitchen",
+     "living_kitchen",
+     "dining",
+     "bedroom",
+     "bathroom",
+     "toilet",
+     "hall",
+     "corridor",
+     "storage",
+     "utility",
+     "study",
+     "balcony",
+     "terrace",
+     "loggia",
+     "garden",
+     "other"
+    ]
+   }
+  },
+  "by_room": {
+   "type": "object",
+   "additionalProperties": {
+    "$ref": "#/$defs/surfaces"
+   },
+   "description": "surfaces per room id (wins over by_kind)"
+  },
+  "materials": {
+   "type": "object",
+   "additionalProperties": {
+    "type": "string"
+   },
+   "description": "material per object kind",
+   "propertyNames": {
+    "enum": [
+     "armchair",
+     "art",
+     "basin",
+     "bathtub",
+     "beam",
+     "bed",
+     "bedside_table",
+     "bench",
+     "boiler",
+     "bookshelf",
+     "built_in",
+     "coffee_table",
+     "column",
+     "curtain",
+     "desk",
+     "desk_chair",
+     "dining_chair",
+     "dining_table",
+     "dishwasher",
+     "dresser",
+     "dryer",
+     "extractor",
+     "fireplace",
+     "floor_lamp",
+     "fridge",
+     "hob",
+     "kitchen_island",
+     "kitchen_run",
+     "mirror",
+     "other",
+     "ottoman",
+     "outdoor_chair",
+     "outdoor_table",
+     "oven",
+     "pendant_lamp",
+     "plant",
+     "planter",
+     "radiator",
+     "rug",
+     "shaft",
+     "shower",
+     "side_table",
+     "sideboard",
+     "sink",
+     "sofa",
+     "stair",
+     "stool",
+     "table_lamp",
+     "tall_unit",
+     "toilet",
+     "tv_unit",
+     "wall_lamp",
+     "wardrobe",
+     "washer",
+     "door",
+     "window_frame",
+     "railing"
+    ]
+   }
+  },
+  "refs": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "$ref": "#/$defs/id"
+     },
+     "file": {
+      "type": "string"
+     },
+     "about": {
+      "type": "string"
+     },
+     "kinds": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     }
+    },
+    "required": [
+     "id",
+     "file",
+     "about"
+    ],
+    "additionalProperties": false,
+    "patternProperties": {
+     "^x_": {}
+    }
+   }
+  }
+ },
+ "required": [
+  "schema",
+  "name",
+  "look",
+  "surfaces"
+ ],
+ "additionalProperties": false,
+ "patternProperties": {
+  "^x_": {}
+ }
+}

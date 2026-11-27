@@ -1,5 +1,5 @@
 {
- "schema": "pyd.style/0.1",
+ "schema": "dreams.style/0.1",
  "name": "warm-modern",
  "look": "Look: warm, calm modern interior: light oak, soft white walls, linen and wool textiles, a few black metal accents and some plants; lived-in, not a show home. Photorealistic interior photography, natural, no people, no text.",
  "daylight": "It is daytime: soft natural daylight through the windows; ceiling lights are off; floor and table lamps in view glow softly warm.",
@@ -14,15 +14,15 @@
  "surfaces": {
   "wall": "smooth warm-white painted walls",
   "floor": "wide-plank light oak floor, matte",
-  "ceiling": "flat white plaster ceiling",
-  "by_room": {
-   "bath": {
-    "wall": "large pale grey matte wall tiles",
-    "floor": "dark grey matte floor tiles"
-   },
-   "balcony": {
-    "floor": "light grey concrete tiles"
-   }
+  "ceiling": "flat white plaster ceiling"
+ },
+ "by_kind": {
+  "bathroom": {
+   "wall": "large pale grey matte wall tiles",
+   "floor": "dark grey matte floor tiles"
+  },
+  "balcony": {
+   "floor": "light grey concrete tiles"
   }
  },
  "materials": {

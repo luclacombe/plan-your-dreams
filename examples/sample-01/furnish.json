@@ -1,5 +1,5 @@
 {
- "schema": "pyd.furnish/0.1",
+ "schema": "dreams.furnish/0.1",
  "items": [
   {
    "id": "tv_unit",
@@ -444,7 +444,7 @@
   },
   {
    "id": "balcony_table",
-   "kind": "side_table",
+   "kind": "outdoor_table",
    "room": "balcony",
    "box": {
     "at": [

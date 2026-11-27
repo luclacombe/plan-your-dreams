@@ -1,5 +1,5 @@
 {
- "schema": "pyd.plan/0.1",
+ "schema": "dreams.plan/0.1",
  "storey": {
   "ceiling_height": 2.6,
   "floor_level": 3,
@@ -131,7 +131,7 @@
     -1.6
    ],
    "b": [
-    6.0,
+    5.6,
     -1.6
    ],
    "thickness": 0.05,
@@ -141,11 +141,11 @@
   {
    "id": "w_rail_e",
    "a": [
-    6.0,
+    5.6,
     -1.6
    ],
    "b": [
-    6.0,
+    5.6,
     -0.15
    ],
    "thickness": 0.05,
@@ -164,22 +164,20 @@
    "sill": 0,
    "door": {
     "hinge": "a",
-    "swing": "hall",
-    "open_deg": 90
+    "swing": "hall"
    }
   },
   {
    "id": "d_living",
    "wall": "w_living_n",
    "kind": "door",
-   "at": 4.0,
+   "at": 4.3,
    "width": 0.93,
    "height": 2.3,
    "sill": 0,
    "door": {
     "hinge": "a",
-    "swing": "living",
-    "open_deg": 90
+    "swing": "hall"
    }
   },
   {
@@ -192,8 +190,7 @@
    "sill": 0,
    "door": {
     "hinge": "a",
-    "swing": "bath",
-    "open_deg": 90
+    "swing": "bath"
    }
   },
   {
@@ -206,8 +203,7 @@
    "sill": 0,
    "door": {
     "hinge": "a",
-    "swing": "bedroom",
-    "open_deg": 90
+    "swing": "bedroom"
    }
   },
   {
@@ -220,8 +216,7 @@
    "sill": 0,
    "door": {
     "hinge": "b",
-    "swing": "bedroom2",
-    "open_deg": 90
+    "swing": "bedroom2"
    }
   },
   {
@@ -294,10 +289,7 @@
     ]
    ],
    "printed_area": 29.4,
-   "ceiling": {
-    "height": 2.6,
-    "kind": "flat"
-   }
+   "ceiling_height": 2.6
   },
   {
    "id": "bath",
@@ -322,10 +314,7 @@
     ]
    ],
    "printed_area": 8.8,
-   "ceiling": {
-    "height": 2.6,
-    "kind": "flat"
-   }
+   "ceiling_height": 2.6
   },
   {
    "id": "hall",
@@ -350,10 +339,7 @@
     ]
    ],
    "printed_area": 9.1,
-   "ceiling": {
-    "height": 2.6,
-    "kind": "flat"
-   }
+   "ceiling_height": 2.6
   },
   {
    "id": "bedroom",
@@ -378,10 +364,7 @@
     ]
    ],
    "printed_area": 11.6,
-   "ceiling": {
-    "height": 2.6,
-    "kind": "flat"
-   }
+   "ceiling_height": 2.6
   },
   {
    "id": "bedroom2",
@@ -406,10 +389,7 @@
     ]
    ],
    "printed_area": 11.6,
-   "ceiling": {
-    "height": 2.6,
-    "kind": "flat"
-   }
+   "ceiling_height": 2.6
   },
   {
    "id": "balcony",
@@ -422,11 +402,11 @@
      -1.575
     ],
     [
-     5.975,
+     5.575,
      -1.575
     ],
     [
-     5.975,
+     5.575,
      -0.15
     ],
     [
@@ -434,7 +414,7 @@
      -0.15
     ]
    ],
-   "printed_area": 4.5
+   "printed_area": 3.9
   }
  ],
  "fixtures": [
@@ -454,10 +434,50 @@
     ],
     "facing": -90
    },
-   "parts": {
-    "sink": "an undermount sink with a black tap",
-    "hob": "a flush black induction hob"
+   "prov": {
+    "src": "hand"
+   }
+  },
+  {
+   "id": "sink",
+   "kind": "sink",
+   "room": "living",
+   "box": {
+    "at": [
+     6.4,
+     4.06
+    ],
+    "size": [
+     0.8,
+     0.45,
+     0.2
+    ],
+    "facing": -90,
+    "z": 0.7
    },
+   "desc": "an undermount sink with a black tap",
+   "prov": {
+    "src": "hand"
+   }
+  },
+  {
+   "id": "hob",
+   "kind": "hob",
+   "room": "living",
+   "box": {
+    "at": [
+     5.2,
+     4.06
+    ],
+    "size": [
+     0.6,
+     0.5,
+     0.02
+    ],
+    "facing": -90,
+    "z": 0.9
+   },
+   "desc": "a flush black induction hob",
    "prov": {
     "src": "hand"
    }

@@ -1,0 +1,251 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "dreams.result/0.1",
+ "title": "Render result of one shot",
+ "description": "render/<shot>/result.json; read by report.",
+ "type": "object",
+ "properties": {
+  "schema": {
+   "const": "dreams.result/0.1"
+  },
+  "shot": {
+   "$ref": "#/$defs/id"
+  },
+  "outcome": {
+   "enum": [
+    "pass",
+    "needs_look",
+    "failed"
+   ]
+  },
+  "chosen": {
+   "anyOf": [
+    {
+     "type": "string",
+     "description": "paints/<file>.png"
+    },
+    {
+     "type": "null"
+    }
+   ]
+  },
+  "chosen_sha256": {
+   "anyOf": [
+    {
+     "$ref": "#/$defs/sha256"
+    },
+    {
+     "type": "null"
+    }
+   ]
+  },
+  "problems": {
+   "type": "array",
+   "items": {
+    "$ref": "#/$defs/problem"
+   },
+   "description": "open problems of the chosen image"
+  },
+  "left_out": {
+   "type": "array",
+   "items": {
+    "type": "string"
+   },
+   "description": "barely visible items left out of later prompt versions"
+  },
+  "repeated": {
+   "type": "array",
+   "items": {
+    "type": "string"
+   },
+   "description": "majors seen in several paints: likely pipeline causes"
+  },
+  "judge": {
+   "type": "object",
+   "properties": {
+    "model": {
+     "type": "string"
+    },
+    "prompt_sha256": {
+     "$ref": "#/$defs/sha256"
+    },
+    "calibration": {
+     "anyOf": [
+      {
+       "type": "string",
+       "description": "calibration entry id, or null = uncalibrated"
+      },
+      {
+       "type": "null"
+      }
+     ]
+    }
+   },
+   "required": [
+    "model",
+    "prompt_sha256",
+    "calibration"
+   ],
+   "additionalProperties": false,
+   "patternProperties": {
+    "^x_": {}
+   }
+  },
+  "painter": {
+   "type": "object",
+   "properties": {
+    "model": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "model"
+   ],
+   "additionalProperties": false,
+   "patternProperties": {
+    "^x_": {}
+   }
+  },
+  "attempts": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "properties": {
+     "n": {
+      "type": "integer",
+      "minimum": 1
+     },
+     "kind": {
+      "enum": [
+       "paint",
+       "edit"
+      ]
+     },
+     "of": {
+      "anyOf": [
+       {
+        "type": "integer",
+        "minimum": 1
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "prompt_version": {
+      "type": "integer",
+      "minimum": 0
+     },
+     "prompt_sha256": {
+      "$ref": "#/$defs/sha256"
+     },
+     "file": {
+      "type": "string"
+     },
+     "sha256": {
+      "$ref": "#/$defs/sha256"
+     },
+     "calls": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "description": "call record ids (paint, judge)"
+     },
+     "framing": {
+      "type": "object",
+      "properties": {
+       "zoom": {
+        "type": "number"
+       },
+       "dx": {
+        "type": "number"
+       },
+       "dy": {
+        "type": "number"
+       },
+       "ok": {
+        "type": "boolean"
+       }
+      },
+      "required": [
+       "zoom",
+       "dx",
+       "dy",
+       "ok"
+      ],
+      "additionalProperties": false,
+      "patternProperties": {
+       "^x_": {}
+      }
+     },
+     "verdict": {
+      "anyOf": [
+       {
+        "$ref": "#/$defs/verdict_inline"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "majors": {
+      "type": "integer",
+      "minimum": 0
+     },
+     "cost_usd": {
+      "type": "number",
+      "minimum": 0
+     }
+    },
+    "required": [
+     "n",
+     "kind",
+     "prompt_version",
+     "file",
+     "sha256",
+     "calls",
+     "framing",
+     "verdict",
+     "cost_usd"
+    ],
+    "additionalProperties": false,
+    "patternProperties": {
+     "^x_": {}
+    }
+   }
+  },
+  "cost_usd": {
+   "type": "number",
+   "minimum": 0
+  },
+  "stopped_by": {
+   "anyOf": [
+    {
+     "enum": [
+      "cap",
+      "budget"
+     ]
+    },
+    {
+     "type": "null"
+    }
+   ]
+  }
+ },
+ "required": [
+  "schema",
+  "shot",
+  "outcome",
+  "chosen",
+  "problems",
+  "judge",
+  "painter",
+  "attempts",
+  "cost_usd"
+ ],
+ "additionalProperties": false,
+ "patternProperties": {
+  "^x_": {}
+ }
+}

@@ -1,0 +1,110 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "dreams.run/0.1",
+ "title": "Run",
+ "description": "run.json at the root of a run folder.",
+ "type": "object",
+ "properties": {
+  "schema": {
+   "const": "dreams.run/0.1"
+  },
+  "id": {
+   "type": "string"
+  },
+  "created": {
+   "type": "string"
+  },
+  "mode": {
+   "enum": [
+    "auto",
+    "guided"
+   ]
+  },
+  "executor": {
+   "enum": [
+    "openrouter",
+    "host"
+   ]
+  },
+  "budget_usd": {
+   "type": "number",
+   "minimum": 0
+  },
+  "inputs": {
+   "type": "object",
+   "properties": {
+    "plan": {
+     "type": "string"
+    },
+    "plan_name": {
+     "type": "string"
+    },
+    "brief": {
+     "type": "string"
+    },
+    "refs": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    }
+   },
+   "required": [],
+   "additionalProperties": false,
+   "patternProperties": {
+    "^x_": {}
+   }
+  },
+  "stages": {
+   "type": "object",
+   "additionalProperties": {
+    "type": "object",
+    "properties": {
+     "status": {
+      "enum": [
+       "pending",
+       "running",
+       "done",
+       "failed"
+      ]
+     },
+     "at": {
+      "type": "string"
+     },
+     "note": {
+      "type": "string"
+     },
+     "inputs": {
+      "type": "object",
+      "additionalProperties": {
+       "$ref": "#/$defs/sha256"
+      }
+     },
+     "outputs": {
+      "type": "object",
+      "additionalProperties": {
+       "$ref": "#/$defs/sha256"
+      }
+     }
+    },
+    "required": [
+     "status"
+    ],
+    "additionalProperties": false,
+    "patternProperties": {
+     "^x_": {}
+    }
+   }
+  }
+ },
+ "required": [
+  "schema",
+  "id",
+  "mode",
+  "executor"
+ ],
+ "additionalProperties": false,
+ "patternProperties": {
+  "^x_": {}
+ }
+}

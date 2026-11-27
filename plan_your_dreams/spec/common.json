@@ -1,0 +1,220 @@
+{
+ "$defs": {
+  "id": {
+   "type": "string",
+   "pattern": "^[a-z0-9][a-z0-9_-]*$"
+  },
+  "sha256": {
+   "type": "string",
+   "pattern": "^[0-9a-f]{64}$"
+  },
+  "xy": {
+   "type": "array",
+   "items": {
+    "type": "number"
+   },
+   "minItems": 2,
+   "maxItems": 2
+  },
+  "xyz": {
+   "type": "array",
+   "items": {
+    "type": "number"
+   },
+   "minItems": 3,
+   "maxItems": 3
+  },
+  "polygon": {
+   "type": "array",
+   "items": {
+    "$ref": "#/$defs/xy"
+   },
+   "minItems": 3
+  },
+  "prov": {
+   "type": "object",
+   "properties": {
+    "src": {
+     "enum": [
+      "vector",
+      "raster",
+      "ocr",
+      "vision",
+      "legend",
+      "default",
+      "user",
+      "hand",
+      "derived"
+     ]
+    },
+    "conf": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 1
+    },
+    "note": {
+     "type": "string"
+    },
+    "call": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "src"
+   ],
+   "additionalProperties": false,
+   "patternProperties": {
+    "^x_": {}
+   },
+   "description": "Where a fact came from; call = the model call record id when a model produced it."
+  },
+  "box": {
+   "type": "object",
+   "properties": {
+    "at": {
+     "$ref": "#/$defs/xy"
+    },
+    "size": {
+     "type": "array",
+     "items": {
+      "type": "number",
+      "exclusiveMinimum": 0
+     },
+     "minItems": 3,
+     "maxItems": 3
+    },
+    "facing": {
+     "type": "number"
+    },
+    "z": {
+     "type": "number"
+    }
+   },
+   "required": [
+    "at",
+    "size",
+    "facing"
+   ],
+   "additionalProperties": false,
+   "patternProperties": {
+    "^x_": {}
+   },
+   "description": "at = footprint centre (m); size = [width across the front, depth front-to-back, height]; facing = heading (deg) the front faces (kinds.json says what the front is); z = base height above the floor, default 0."
+  },
+  "texts": {
+   "type": "object",
+   "additionalProperties": {
+    "type": "string"
+   }
+  },
+  "surfaces": {
+   "type": "object",
+   "properties": {
+    "wall": {
+     "type": "string"
+    },
+    "floor": {
+     "type": "string"
+    },
+    "ceiling": {
+     "type": "string"
+    }
+   },
+   "required": [],
+   "additionalProperties": false,
+   "patternProperties": {
+    "^x_": {}
+   }
+  },
+  "problem": {
+   "type": "object",
+   "properties": {
+    "severity": {
+     "enum": [
+      "major",
+      "minor"
+     ]
+    },
+    "part": {
+     "enum": [
+      "building",
+      "object",
+      "view"
+     ]
+    },
+    "type": {
+     "enum": [
+      "missing",
+      "added",
+      "moved",
+      "resized",
+      "changed",
+      "duplicated",
+      "framing",
+      "style",
+      "other"
+     ]
+    },
+    "item": {
+     "type": "string",
+     "description": "checklist label, or empty"
+    },
+    "text": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "severity",
+    "part",
+    "type",
+    "text"
+   ],
+   "additionalProperties": false,
+   "patternProperties": {
+    "^x_": {}
+   }
+  },
+  "verdict_inline": {
+   "type": "object",
+   "properties": {
+    "verdict": {
+     "enum": [
+      "pass",
+      "fail"
+     ]
+    },
+    "score": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 10
+    },
+    "problems": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/problem"
+     }
+    },
+    "faint_items_wrong": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     },
+     "description": "barely visible checklist items painted bigger, clearer, moved or more than once"
+    },
+    "notes": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "verdict",
+    "score",
+    "problems",
+    "faint_items_wrong"
+   ],
+   "additionalProperties": false,
+   "patternProperties": {
+    "^x_": {}
+   }
+  }
+ }
+}

@@ -1,0 +1,768 @@
+{
+ "about": "Shared vocabulary of fixture and furniture kinds. design places them, build makes them, render describes them. size = default [width across the front, depth, height] in m; front = what the box's facing points at; parts = the only legal part names; against_wall = the back stands against a wall; clearance = free space needed in front (m); solid = blocks walking and cameras.",
+ "kinds": {
+  "kitchen_run": {
+   "category": "fixture",
+   "size": [
+    2.4,
+    0.62,
+    0.9
+   ],
+   "front": "the doors and the cook's side",
+   "parts": [],
+   "against_wall": true,
+   "clearance": 1.0,
+   "solid": true,
+   "note": "base cabinets and worktop; sinks, hobs and appliances on it are their own fixtures"
+  },
+  "kitchen_island": {
+   "category": "fixture",
+   "size": [
+    1.8,
+    0.9,
+    0.9
+   ],
+   "front": "the cook's side",
+   "parts": [],
+   "against_wall": false,
+   "clearance": 0.9,
+   "solid": true
+  },
+  "tall_unit": {
+   "category": "fixture",
+   "size": [
+    0.6,
+    0.62,
+    2.3
+   ],
+   "front": "the doors",
+   "parts": [
+    "fridge",
+    "oven",
+    "microwave",
+    "doors"
+   ],
+   "against_wall": true,
+   "clearance": 1.0,
+   "solid": true
+  },
+  "sink": {
+   "category": "fixture",
+   "size": [
+    0.8,
+    0.5,
+    0.2
+   ],
+   "front": "the user's side",
+   "parts": [
+    "basin",
+    "tap"
+   ],
+   "against_wall": false,
+   "clearance": 0.0,
+   "solid": false
+  },
+  "hob": {
+   "category": "fixture",
+   "size": [
+    0.6,
+    0.52,
+    0.02
+   ],
+   "front": "the user's side",
+   "parts": [],
+   "against_wall": false,
+   "clearance": 0.0,
+   "solid": false
+  },
+  "oven": {
+   "category": "fixture",
+   "size": [
+    0.6,
+    0.6,
+    0.6
+   ],
+   "front": "the door",
+   "parts": [],
+   "against_wall": true,
+   "clearance": 0.9,
+   "solid": true
+  },
+  "fridge": {
+   "category": "fixture",
+   "size": [
+    0.6,
+    0.65,
+    1.8
+   ],
+   "front": "the door",
+   "parts": [],
+   "against_wall": true,
+   "clearance": 0.9,
+   "solid": true
+  },
+  "dishwasher": {
+   "category": "fixture",
+   "size": [
+    0.6,
+    0.6,
+    0.85
+   ],
+   "front": "the door",
+   "parts": [],
+   "against_wall": true,
+   "clearance": 0.9,
+   "solid": true
+  },
+  "extractor": {
+   "category": "fixture",
+   "size": [
+    0.6,
+    0.5,
+    0.6
+   ],
+   "front": "the user's side",
+   "parts": [],
+   "against_wall": true,
+   "clearance": 0.0,
+   "solid": false
+  },
+  "shower": {
+   "category": "fixture",
+   "size": [
+    0.9,
+    0.9,
+    2.1
+   ],
+   "front": "the entry side",
+   "parts": [
+    "tray",
+    "glass",
+    "head"
+   ],
+   "against_wall": false,
+   "clearance": 0.6,
+   "solid": true
+  },
+  "bathtub": {
+   "category": "fixture",
+   "size": [
+    1.7,
+    0.75,
+    0.55
+   ],
+   "front": "the side you step in from",
+   "parts": [
+    "tub",
+    "tap"
+   ],
+   "against_wall": true,
+   "clearance": 0.6,
+   "solid": true
+  },
+  "toilet": {
+   "category": "fixture",
+   "size": [
+    0.38,
+    0.55,
+    0.4
+   ],
+   "front": "the seat side",
+   "parts": [
+    "bowl",
+    "cistern"
+   ],
+   "against_wall": true,
+   "clearance": 0.6,
+   "solid": true
+  },
+  "basin": {
+   "category": "fixture",
+   "size": [
+    0.6,
+    0.45,
+    0.85
+   ],
+   "front": "the user's side",
+   "parts": [
+    "basin",
+    "vanity",
+    "mirror",
+    "tap"
+   ],
+   "against_wall": true,
+   "clearance": 0.7,
+   "solid": true
+  },
+  "washer": {
+   "category": "fixture",
+   "size": [
+    0.6,
+    0.6,
+    0.85
+   ],
+   "front": "the door",
+   "parts": [],
+   "against_wall": true,
+   "clearance": 0.9,
+   "solid": true
+  },
+  "dryer": {
+   "category": "fixture",
+   "size": [
+    0.6,
+    0.6,
+    0.85
+   ],
+   "front": "the door",
+   "parts": [],
+   "against_wall": true,
+   "clearance": 0.9,
+   "solid": true
+  },
+  "boiler": {
+   "category": "fixture",
+   "size": [
+    0.45,
+    0.35,
+    0.75
+   ],
+   "front": "the panel",
+   "parts": [],
+   "against_wall": true,
+   "clearance": 0.0,
+   "solid": true
+  },
+  "radiator": {
+   "category": "fixture",
+   "size": [
+    1.0,
+    0.1,
+    0.6
+   ],
+   "front": "the room side",
+   "parts": [],
+   "against_wall": true,
+   "clearance": 0.0,
+   "solid": false
+  },
+  "column": {
+   "category": "fixture",
+   "size": [
+    0.3,
+    0.3,
+    2.6
+   ],
+   "front": "any side",
+   "parts": [],
+   "against_wall": false,
+   "clearance": 0.0,
+   "solid": true
+  },
+  "beam": {
+   "category": "fixture",
+   "size": [
+    3.0,
+    0.3,
+    0.3
+   ],
+   "front": "any side",
+   "parts": [],
+   "against_wall": false,
+   "clearance": 0.0,
+   "solid": false,
+   "note": "z = underside height"
+  },
+  "shaft": {
+   "category": "fixture",
+   "size": [
+    0.4,
+    0.4,
+    2.6
+   ],
+   "front": "any side",
+   "parts": [],
+   "against_wall": true,
+   "clearance": 0.0,
+   "solid": true
+  },
+  "stair": {
+   "category": "fixture",
+   "size": [
+    1.0,
+    3.0,
+    2.6
+   ],
+   "front": "the bottom step",
+   "parts": [],
+   "against_wall": false,
+   "clearance": 0.0,
+   "solid": true
+  },
+  "fireplace": {
+   "category": "fixture",
+   "size": [
+    1.2,
+    0.5,
+    1.0
+   ],
+   "front": "the fire opening",
+   "parts": [],
+   "against_wall": true,
+   "clearance": 0.8,
+   "solid": true
+  },
+  "built_in": {
+   "category": "fixture",
+   "size": [
+    1.2,
+    0.6,
+    2.4
+   ],
+   "front": "the doors",
+   "parts": [
+    "doors"
+   ],
+   "against_wall": true,
+   "clearance": 0.8,
+   "solid": true,
+   "note": "built-in wardrobe or storage wall"
+  },
+  "sofa": {
+   "category": "furniture",
+   "size": [
+    2.2,
+    0.95,
+    0.8
+   ],
+   "front": "the seats",
+   "parts": [
+    "frame",
+    "cushions"
+   ],
+   "against_wall": false,
+   "clearance": 0.5,
+   "solid": true
+  },
+  "armchair": {
+   "category": "furniture",
+   "size": [
+    0.85,
+    0.85,
+    0.8
+   ],
+   "front": "the seat",
+   "parts": [],
+   "against_wall": false,
+   "clearance": 0.5,
+   "solid": true
+  },
+  "coffee_table": {
+   "category": "furniture",
+   "size": [
+    1.0,
+    0.6,
+    0.4
+   ],
+   "front": "any side",
+   "parts": [],
+   "against_wall": false,
+   "clearance": 0.0,
+   "solid": true
+  },
+  "side_table": {
+   "category": "furniture",
+   "size": [
+    0.5,
+    0.5,
+    0.5
+   ],
+   "front": "any side",
+   "parts": [],
+   "against_wall": false,
+   "clearance": 0.0,
+   "solid": true
+  },
+  "tv_unit": {
+   "category": "furniture",
+   "size": [
+    1.8,
+    0.45,
+    0.5
+   ],
+   "front": "the doors",
+   "parts": [
+    "tv"
+   ],
+   "against_wall": true,
+   "clearance": 0.6,
+   "solid": true
+  },
+  "bookshelf": {
+   "category": "furniture",
+   "size": [
+    1.0,
+    0.35,
+    2.0
+   ],
+   "front": "the shelves",
+   "parts": [],
+   "against_wall": true,
+   "clearance": 0.6,
+   "solid": true
+  },
+  "sideboard": {
+   "category": "furniture",
+   "size": [
+    1.6,
+    0.45,
+    0.8
+   ],
+   "front": "the doors",
+   "parts": [],
+   "against_wall": true,
+   "clearance": 0.6,
+   "solid": true
+  },
+  "dining_table": {
+   "category": "furniture",
+   "size": [
+    1.6,
+    0.9,
+    0.75
+   ],
+   "front": "a long side",
+   "parts": [],
+   "against_wall": false,
+   "clearance": 0.6,
+   "solid": true
+  },
+  "dining_chair": {
+   "category": "furniture",
+   "size": [
+    0.45,
+    0.5,
+    0.8
+   ],
+   "front": "the seat",
+   "parts": [],
+   "against_wall": false,
+   "clearance": 0.0,
+   "solid": false
+  },
+  "bed": {
+   "category": "furniture",
+   "size": [
+    1.6,
+    2.1,
+    0.5
+   ],
+   "front": "the foot end",
+   "parts": [
+    "frame",
+    "mattress",
+    "headboard"
+   ],
+   "against_wall": true,
+   "clearance": 0.6,
+   "solid": true,
+   "note": "the head end is against the wall"
+  },
+  "bedside_table": {
+   "category": "furniture",
+   "size": [
+    0.45,
+    0.4,
+    0.5
+   ],
+   "front": "the drawer",
+   "parts": [
+    "lamp"
+   ],
+   "against_wall": true,
+   "clearance": 0.0,
+   "solid": true
+  },
+  "wardrobe": {
+   "category": "furniture",
+   "size": [
+    1.0,
+    0.6,
+    2.2
+   ],
+   "front": "the doors",
+   "parts": [
+    "doors"
+   ],
+   "against_wall": true,
+   "clearance": 0.8,
+   "solid": true
+  },
+  "dresser": {
+   "category": "furniture",
+   "size": [
+    1.0,
+    0.45,
+    0.8
+   ],
+   "front": "the drawers",
+   "parts": [],
+   "against_wall": true,
+   "clearance": 0.7,
+   "solid": true
+  },
+  "desk": {
+   "category": "furniture",
+   "size": [
+    1.4,
+    0.7,
+    0.75
+   ],
+   "front": "the user's side",
+   "parts": [],
+   "against_wall": true,
+   "clearance": 0.8,
+   "solid": true
+  },
+  "desk_chair": {
+   "category": "furniture",
+   "size": [
+    0.55,
+    0.55,
+    0.9
+   ],
+   "front": "the seat",
+   "parts": [],
+   "against_wall": false,
+   "clearance": 0.0,
+   "solid": false
+  },
+  "stool": {
+   "category": "furniture",
+   "size": [
+    0.35,
+    0.35,
+    0.65
+   ],
+   "front": "any side",
+   "parts": [],
+   "against_wall": false,
+   "clearance": 0.0,
+   "solid": false
+  },
+  "bench": {
+   "category": "furniture",
+   "size": [
+    1.2,
+    0.4,
+    0.45
+   ],
+   "front": "the seat side",
+   "parts": [],
+   "against_wall": false,
+   "clearance": 0.0,
+   "solid": true
+  },
+  "ottoman": {
+   "category": "furniture",
+   "size": [
+    0.6,
+    0.6,
+    0.4
+   ],
+   "front": "any side",
+   "parts": [],
+   "against_wall": false,
+   "clearance": 0.0,
+   "solid": true
+  },
+  "rug": {
+   "category": "decor",
+   "size": [
+    2.4,
+    1.7,
+    0.01
+   ],
+   "front": "any side",
+   "parts": [],
+   "against_wall": false,
+   "clearance": 0.0,
+   "solid": false
+  },
+  "plant": {
+   "category": "decor",
+   "size": [
+    0.5,
+    0.5,
+    1.2
+   ],
+   "front": "any side",
+   "parts": [
+    "pot",
+    "leaves"
+   ],
+   "against_wall": false,
+   "clearance": 0.0,
+   "solid": true
+  },
+  "art": {
+   "category": "decor",
+   "size": [
+    0.8,
+    0.03,
+    0.6
+   ],
+   "front": "the picture",
+   "parts": [],
+   "against_wall": true,
+   "clearance": 0.0,
+   "solid": false,
+   "note": "z = bottom edge height"
+  },
+  "mirror": {
+   "category": "decor",
+   "size": [
+    0.6,
+    0.03,
+    1.0
+   ],
+   "front": "the glass",
+   "parts": [],
+   "against_wall": true,
+   "clearance": 0.0,
+   "solid": false,
+   "note": "z = bottom edge height"
+  },
+  "curtain": {
+   "category": "decor",
+   "size": [
+    2.0,
+    0.1,
+    2.5
+   ],
+   "front": "the room side",
+   "parts": [],
+   "against_wall": true,
+   "clearance": 0.0,
+   "solid": false
+  },
+  "floor_lamp": {
+   "category": "light",
+   "size": [
+    0.4,
+    0.4,
+    1.6
+   ],
+   "front": "any side",
+   "parts": [
+    "base",
+    "shade"
+   ],
+   "against_wall": false,
+   "clearance": 0.0,
+   "solid": false
+  },
+  "table_lamp": {
+   "category": "light",
+   "size": [
+    0.3,
+    0.3,
+    0.5
+   ],
+   "front": "any side",
+   "parts": [
+    "base",
+    "shade"
+   ],
+   "against_wall": false,
+   "clearance": 0.0,
+   "solid": false
+  },
+  "pendant_lamp": {
+   "category": "light",
+   "size": [
+    0.45,
+    0.45,
+    0.3
+   ],
+   "front": "any side",
+   "parts": [
+    "cord",
+    "shade"
+   ],
+   "against_wall": false,
+   "clearance": 0.0,
+   "solid": false,
+   "note": "z = bottom height"
+  },
+  "wall_lamp": {
+   "category": "light",
+   "size": [
+    0.2,
+    0.2,
+    0.25
+   ],
+   "front": "the room side",
+   "parts": [],
+   "against_wall": true,
+   "clearance": 0.0,
+   "solid": false
+  },
+  "outdoor_chair": {
+   "category": "outdoor",
+   "size": [
+    0.55,
+    0.55,
+    0.8
+   ],
+   "front": "the seat",
+   "parts": [],
+   "against_wall": false,
+   "clearance": 0.0,
+   "solid": false
+  },
+  "outdoor_table": {
+   "category": "outdoor",
+   "size": [
+    0.7,
+    0.7,
+    0.72
+   ],
+   "front": "any side",
+   "parts": [],
+   "against_wall": false,
+   "clearance": 0.0,
+   "solid": false
+  },
+  "planter": {
+   "category": "outdoor",
+   "size": [
+    0.6,
+    0.6,
+    0.8
+   ],
+   "front": "any side",
+   "parts": [
+    "pot",
+    "plant"
+   ],
+   "against_wall": false,
+   "clearance": 0.0,
+   "solid": true
+  },
+  "other": {
+   "category": "furniture",
+   "size": [
+    0.5,
+    0.5,
+    0.5
+   ],
+   "front": "any side",
+   "parts": [],
+   "against_wall": false,
+   "clearance": 0.0,
+   "solid": true,
+   "note": "anything not listed; built as a plain box with a warning"
+  }
+ }
+}

@@ -1,0 +1,104 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "dreams.eval/0.1",
+ "title": "Eval result",
+ "description": "evals/results/<name>/<file>.json: one measured run of an eval.",
+ "type": "object",
+ "properties": {
+  "schema": {
+   "const": "dreams.eval/0.1"
+  },
+  "name": {
+   "type": "string"
+  },
+  "created": {
+   "type": "string"
+  },
+  "git": {
+   "type": "object",
+   "properties": {
+    "sha": {
+     "type": "string"
+    },
+    "dirty": {
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "sha",
+    "dirty"
+   ],
+   "additionalProperties": false,
+   "patternProperties": {
+    "^x_": {}
+   }
+  },
+  "dataset": {
+   "type": "object",
+   "properties": {
+    "name": {
+     "type": "string"
+    },
+    "sha256": {
+     "$ref": "#/$defs/sha256"
+    },
+    "n": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "public": {
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "name",
+    "sha256",
+    "n",
+    "public"
+   ],
+   "additionalProperties": false,
+   "patternProperties": {
+    "^x_": {}
+   }
+  },
+  "models": {
+   "type": "object",
+   "additionalProperties": {
+    "type": "string"
+   },
+   "description": "role -> model"
+  },
+  "prompts": {
+   "type": "object",
+   "additionalProperties": {
+    "type": "string"
+   },
+   "description": "name -> sha256"
+  },
+  "metrics": {
+   "type": "object"
+  },
+  "cost_usd": {
+   "type": "number",
+   "minimum": 0
+  },
+  "notes": {
+   "type": "string"
+  }
+ },
+ "required": [
+  "schema",
+  "name",
+  "created",
+  "git",
+  "dataset",
+  "models",
+  "prompts",
+  "metrics",
+  "cost_usd"
+ ],
+ "additionalProperties": false,
+ "patternProperties": {
+  "^x_": {}
+ }
+}

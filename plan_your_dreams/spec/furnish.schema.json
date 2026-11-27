@@ -1,0 +1,111 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "dreams.furnish/0.1",
+ "title": "FurnishSpec",
+ "description": "Movable furniture, decor and lights.",
+ "type": "object",
+ "properties": {
+  "schema": {
+   "const": "dreams.furnish/0.1"
+  },
+  "items": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "$ref": "#/$defs/id"
+     },
+     "kind": {
+      "enum": [
+       "armchair",
+       "art",
+       "bed",
+       "bedside_table",
+       "bench",
+       "bookshelf",
+       "coffee_table",
+       "curtain",
+       "desk",
+       "desk_chair",
+       "dining_chair",
+       "dining_table",
+       "dresser",
+       "floor_lamp",
+       "mirror",
+       "other",
+       "ottoman",
+       "outdoor_chair",
+       "outdoor_table",
+       "pendant_lamp",
+       "plant",
+       "planter",
+       "rug",
+       "side_table",
+       "sideboard",
+       "sofa",
+       "stool",
+       "table_lamp",
+       "tv_unit",
+       "wall_lamp",
+       "wardrobe"
+      ]
+     },
+     "room": {
+      "$ref": "#/$defs/id"
+     },
+     "box": {
+      "$ref": "#/$defs/box"
+     },
+     "desc": {
+      "type": "string"
+     },
+     "parts": {
+      "$ref": "#/$defs/texts"
+     },
+     "params": {
+      "type": "object"
+     },
+     "refs": {
+      "type": "array",
+      "items": {
+       "$ref": "#/$defs/id"
+      }
+     },
+     "layer": {
+      "enum": [
+       "shell",
+       "style",
+       "brief"
+      ],
+      "description": "which design pass added it"
+     },
+     "reason": {
+      "type": "string"
+     },
+     "prov": {
+      "$ref": "#/$defs/prov"
+     }
+    },
+    "required": [
+     "id",
+     "kind",
+     "room",
+     "box"
+    ],
+    "additionalProperties": false,
+    "patternProperties": {
+     "^x_": {}
+    }
+   }
+  }
+ },
+ "required": [
+  "schema",
+  "items"
+ ],
+ "additionalProperties": false,
+ "patternProperties": {
+  "^x_": {}
+ }
+}

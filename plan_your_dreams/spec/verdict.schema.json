@@ -1,0 +1,50 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "dreams.verdict/0.1",
+ "title": "Judge verdict",
+ "description": "The judge's answer for one painted image (the judge task's output schema).",
+ "type": "object",
+ "properties": {
+  "schema": {
+   "const": "dreams.verdict/0.1"
+  },
+  "verdict": {
+   "enum": [
+    "pass",
+    "fail"
+   ]
+  },
+  "score": {
+   "type": "integer",
+   "minimum": 0,
+   "maximum": 10
+  },
+  "problems": {
+   "type": "array",
+   "items": {
+    "$ref": "#/$defs/problem"
+   }
+  },
+  "faint_items_wrong": {
+   "type": "array",
+   "items": {
+    "type": "string"
+   },
+   "description": "barely visible checklist items painted bigger, clearer, moved or more than once"
+  },
+  "notes": {
+   "type": "string"
+  }
+ },
+ "required": [
+  "schema",
+  "verdict",
+  "score",
+  "problems",
+  "faint_items_wrong"
+ ],
+ "additionalProperties": false,
+ "patternProperties": {
+  "^x_": {}
+ }
+}

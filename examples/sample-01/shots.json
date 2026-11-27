@@ -1,5 +1,5 @@
 {
- "schema": "pyd.shots/0.1",
+ "schema": "dreams.shots/0.1",
  "resolution": [
   1280,
   720
@@ -64,7 +64,10 @@
    "lens": 18,
    "kind": "interior",
    "intent": "bathroom from the door: shower, toilet, basin",
-   "user_directed": false
+   "user_directed": false,
+   "doors": {
+    "d_bath": 0
+   }
   },
   {
    "id": "bedroom",
@@ -79,14 +82,17 @@
    "lens": 20,
    "kind": "interior",
    "intent": "bed and window",
-   "user_directed": false
+   "user_directed": false,
+   "doors": {
+    "d_bed": 0
+   }
   },
   {
    "id": "bedroom2",
    "room": "bedroom2",
    "at": [
-    8.4,
-    3.3
+    8.6,
+    3.2
    ],
    "eye": 1.6,
    "heading": -50,
@@ -100,7 +106,7 @@
    "id": "balcony",
    "room": "balcony",
    "at": [
-    5.7,
+    5.3,
     -1.35
    ],
    "eye": 1.5,

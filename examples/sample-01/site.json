@@ -1,7 +1,6 @@
 {
- "schema": "pyd.site/0.1",
+ "schema": "dreams.site/0.1",
  "dwelling": "apartment",
- "floor_level": 3,
  "storeys_above": 2,
  "north_deg": 90,
  "context": {
@@ -17,10 +16,11 @@
     ],
     "size": [
      40.0,
-     12.0
-    ]
-   },
-   "height": 14.0
+     12.0,
+     14.0
+    ],
+    "facing": 90
+   }
   }
  ]
 }

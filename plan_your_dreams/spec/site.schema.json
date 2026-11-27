@@ -1,0 +1,76 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "dreams.site/0.1",
+ "title": "SiteSpec",
+ "description": "What is around the dwelling. The storey level is in plan.json.",
+ "type": "object",
+ "properties": {
+  "schema": {
+   "const": "dreams.site/0.1"
+  },
+  "dwelling": {
+   "enum": [
+    "apartment",
+    "house",
+    "other"
+   ]
+  },
+  "storeys_above": {
+   "type": "integer",
+   "minimum": 0
+  },
+  "north_deg": {
+   "type": "number",
+   "description": "plan heading of north"
+  },
+  "context": {
+   "type": "object",
+   "properties": {
+    "kind": {
+     "enum": [
+      "city",
+      "suburb",
+      "rural",
+      "waterfront",
+      "other"
+     ]
+    },
+    "view": {
+     "type": "string"
+    }
+   },
+   "required": [],
+   "additionalProperties": false,
+   "patternProperties": {
+    "^x_": {}
+   }
+  },
+  "neighbours": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "properties": {
+     "box": {
+      "$ref": "#/$defs/box"
+     }
+    },
+    "required": [
+     "box"
+    ],
+    "additionalProperties": false,
+    "patternProperties": {
+     "^x_": {}
+    }
+   },
+   "description": "box height = building height"
+  }
+ },
+ "required": [
+  "schema",
+  "dwelling"
+ ],
+ "additionalProperties": false,
+ "patternProperties": {
+  "^x_": {}
+ }
+}

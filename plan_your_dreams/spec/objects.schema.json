@@ -1,0 +1,309 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "dreams.objects/0.1",
+ "title": "Passes of one shot",
+ "description": "Written by build next to the passes of one shot; read by render.",
+ "type": "object",
+ "properties": {
+  "schema": {
+   "const": "dreams.objects/0.1"
+  },
+  "shot": {
+   "$ref": "#/$defs/id"
+  },
+  "camera": {
+   "type": "object",
+   "properties": {
+    "at": {
+     "$ref": "#/$defs/xy"
+    },
+    "z": {
+     "type": "number",
+     "description": "world height of the lens"
+    },
+    "heading": {
+     "type": "number"
+    },
+    "pitch": {
+     "type": "number"
+    },
+    "lens": {
+     "type": "number",
+     "exclusiveMinimum": 0
+    },
+    "sensor_mm": {
+     "type": "number",
+     "exclusiveMinimum": 0
+    }
+   },
+   "required": [
+    "at",
+    "z",
+    "heading",
+    "pitch",
+    "lens",
+    "sensor_mm"
+   ],
+   "additionalProperties": false,
+   "patternProperties": {
+    "^x_": {}
+   }
+  },
+  "resolution": {
+   "type": "array",
+   "items": {
+    "type": "integer",
+    "minimum": 16
+   },
+   "minItems": 2,
+   "maxItems": 2
+  },
+  "files": {
+   "type": "object",
+   "properties": {
+    "clay": {
+     "type": "string"
+    },
+    "id": {
+     "type": "string"
+    },
+    "id_glass": {
+     "type": "string"
+    },
+    "depth": {
+     "type": "string"
+    },
+    "lines": {
+     "type": "string"
+    },
+    "normal": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "clay",
+    "id",
+    "id_glass",
+    "depth",
+    "lines"
+   ],
+   "additionalProperties": false,
+   "patternProperties": {
+    "^x_": {}
+   }
+  },
+  "depth": {
+   "type": "object",
+   "properties": {
+    "near": {
+     "type": "number",
+     "exclusiveMinimum": 0
+    },
+    "far": {
+     "type": "number",
+     "exclusiveMinimum": 0
+    },
+    "encoding": {
+     "const": "ray-distance-linear-16bit"
+    }
+   },
+   "required": [
+    "near",
+    "far",
+    "encoding"
+   ],
+   "additionalProperties": false,
+   "patternProperties": {
+    "^x_": {}
+   },
+   "description": "16-bit grey: value = (far - d) / (far - near) clamped to 0..1, d = distance from the lens along the ray (not planar z)"
+  },
+  "objects": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "properties": {
+     "key": {
+      "type": "integer",
+      "minimum": 1
+     },
+     "color": {
+      "type": "array",
+      "items": {
+       "type": "integer",
+       "minimum": 0,
+       "maximum": 255
+      },
+      "minItems": 3,
+      "maxItems": 3
+     },
+     "name": {
+      "type": "string"
+     },
+     "spec": {
+      "enum": [
+       "plan",
+       "furnish",
+       "site",
+       "context"
+      ]
+     },
+     "ref": {
+      "anyOf": [
+       {
+        "type": "string",
+        "description": "id of the plan / furnish entry this object builds; site neighbours are neighbour_<index>"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "part": {
+      "anyOf": [
+       {
+        "type": "string",
+        "description": "seg, lintel, sill, leaf, frame, glass, or a kinds.json part name"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "side": {
+      "anyOf": [
+       {
+        "enum": [
+         "left",
+         "right"
+        ],
+        "description": "wall skins: side of the a->b centreline"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "seg": {
+      "anyOf": [
+       {
+        "type": "integer",
+        "minimum": 0,
+        "description": "wall skins: index along the wall from a, per side"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "opening": {
+      "anyOf": [
+       {
+        "type": "string",
+        "description": "opening id for lintels, sills, leaves, frames and glass"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "kind": {
+      "enum": [
+       "wall",
+       "floor",
+       "ceiling",
+       "door_leaf",
+       "door_frame",
+       "window_frame",
+       "glass",
+       "railing",
+       "fixture",
+       "furniture",
+       "decor",
+       "light",
+       "outdoor",
+       "context",
+       "other"
+      ]
+     },
+     "room": {
+      "anyOf": [
+       {
+        "type": "string",
+        "description": "room id, or outside"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "glass": {
+      "type": "boolean"
+     },
+     "dist": {
+      "type": "number",
+      "minimum": 0
+     },
+     "bbox": {
+      "anyOf": [
+       {
+        "type": "array",
+        "items": {
+         "type": "number"
+        },
+        "minItems": 4,
+        "maxItems": 4,
+        "description": "projected box [x0, y0, x1, y1] in frame units (0..1, y down), NOT clipped to the frame; null when wholly behind the camera"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "behind": {
+      "type": "boolean",
+      "description": "part of the box is behind the camera"
+     },
+     "center": {
+      "$ref": "#/$defs/xyz"
+     }
+    },
+    "required": [
+     "key",
+     "color",
+     "name",
+     "spec",
+     "ref",
+     "part",
+     "side",
+     "seg",
+     "opening",
+     "kind",
+     "room",
+     "glass",
+     "dist",
+     "bbox",
+     "behind",
+     "center"
+    ],
+    "additionalProperties": false,
+    "patternProperties": {
+     "^x_": {}
+    }
+   }
+  }
+ },
+ "required": [
+  "schema",
+  "shot",
+  "camera",
+  "resolution",
+  "files",
+  "depth",
+  "objects"
+ ],
+ "additionalProperties": false,
+ "patternProperties": {
+  "^x_": {}
+ }
+}

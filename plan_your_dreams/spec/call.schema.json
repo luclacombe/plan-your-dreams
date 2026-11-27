@@ -1,0 +1,214 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "dreams.call/0.1",
+ "title": "Model call record",
+ "description": "calls/<id>.json: one record per model call, written by core.openrouter.",
+ "type": "object",
+ "properties": {
+  "schema": {
+   "const": "dreams.call/0.1"
+  },
+  "id": {
+   "type": "string"
+  },
+  "ts": {
+   "type": "string"
+  },
+  "role": {
+   "enum": [
+    "plan_triage",
+    "plan_reader",
+    "designer",
+    "judge",
+    "painter"
+   ]
+  },
+  "stage": {
+   "type": "string"
+  },
+  "ref": {
+   "type": "string",
+   "description": "task id or shot id"
+  },
+  "kind": {
+   "enum": [
+    "chat",
+    "image"
+   ]
+  },
+  "model": {
+   "type": "string",
+   "description": "requested"
+  },
+  "served": {
+   "anyOf": [
+    {
+     "type": "string"
+    },
+    {
+     "type": "null"
+    }
+   ]
+  },
+  "generation": {
+   "anyOf": [
+    {
+     "type": "string",
+     "description": "OpenRouter generation id"
+    },
+    {
+     "type": "null"
+    }
+   ]
+  },
+  "params": {
+   "type": "object"
+  },
+  "prompt_sha256": {
+   "$ref": "#/$defs/sha256"
+  },
+  "system_sha256": {
+   "anyOf": [
+    {
+     "$ref": "#/$defs/sha256"
+    },
+    {
+     "type": "null"
+    }
+   ]
+  },
+  "inputs": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "properties": {
+     "path": {
+      "type": "string"
+     },
+     "sha256": {
+      "$ref": "#/$defs/sha256"
+     }
+    },
+    "required": [
+     "path",
+     "sha256"
+    ],
+    "additionalProperties": false,
+    "patternProperties": {
+     "^x_": {}
+    }
+   }
+  },
+  "request_text": {
+   "type": "string"
+  },
+  "reply_text": {
+   "anyOf": [
+    {
+     "type": "string"
+    },
+    {
+     "type": "null"
+    }
+   ]
+  },
+  "reply_image": {
+   "anyOf": [
+    {
+     "type": "object",
+     "properties": {
+      "sha256": {
+       "$ref": "#/$defs/sha256"
+      },
+      "size": {
+       "type": "array",
+       "items": {
+        "type": "integer"
+       },
+       "minItems": 2,
+       "maxItems": 2
+      }
+     },
+     "required": [
+      "sha256",
+      "size"
+     ],
+     "additionalProperties": false,
+     "patternProperties": {
+      "^x_": {}
+     }
+    },
+    {
+     "type": "null"
+    }
+   ]
+  },
+  "finish_reason": {
+   "anyOf": [
+    {
+     "type": "string"
+    },
+    {
+     "type": "null"
+    }
+   ]
+  },
+  "usage": {
+   "type": "object"
+  },
+  "usd": {
+   "anyOf": [
+    {
+     "type": "number",
+     "minimum": 0
+    },
+    {
+     "type": "null"
+    }
+   ]
+  },
+  "usd_estimate": {
+   "type": "number",
+   "minimum": 0
+  },
+  "latency_s": {
+   "type": "number",
+   "minimum": 0
+  },
+  "attempt": {
+   "type": "integer",
+   "minimum": 1
+  },
+  "error": {
+   "anyOf": [
+    {
+     "type": "string"
+    },
+    {
+     "type": "null"
+    }
+   ]
+  }
+ },
+ "required": [
+  "schema",
+  "id",
+  "ts",
+  "role",
+  "stage",
+  "kind",
+  "model",
+  "prompt_sha256",
+  "inputs",
+  "request_text",
+  "usd",
+  "usd_estimate",
+  "latency_s",
+  "attempt",
+  "error"
+ ],
+ "additionalProperties": false,
+ "patternProperties": {
+  "^x_": {}
+ }
+}

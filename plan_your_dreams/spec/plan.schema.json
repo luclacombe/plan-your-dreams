@@ -1,0 +1,415 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "dreams.plan/0.1",
+ "title": "PlanSpec",
+ "description": "Everything the floor plan says, in metres.",
+ "type": "object",
+ "properties": {
+  "schema": {
+   "const": "dreams.plan/0.1"
+  },
+  "source": {
+   "type": "object",
+   "properties": {
+    "file": {
+     "type": "string"
+    },
+    "page": {
+     "type": "integer",
+     "minimum": 1
+    },
+    "px_per_m": {
+     "type": "number",
+     "exclusiveMinimum": 0
+    },
+    "origin_px": {
+     "$ref": "#/$defs/xy"
+    }
+   },
+   "required": [],
+   "additionalProperties": false,
+   "patternProperties": {
+    "^x_": {}
+   },
+   "description": "Plan image px -> metres: x = (px - ox) / px_per_m, y = (oy - py) / px_per_m."
+  },
+  "storey": {
+   "type": "object",
+   "properties": {
+    "ceiling_height": {
+     "type": "number",
+     "exclusiveMinimum": 0
+    },
+    "floor_level": {
+     "type": "integer"
+    },
+    "slab": {
+     "type": "number",
+     "minimum": 0
+    }
+   },
+   "required": [
+    "ceiling_height"
+   ],
+   "additionalProperties": false,
+   "patternProperties": {
+    "^x_": {}
+   }
+  },
+  "walls": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "$ref": "#/$defs/id"
+     },
+     "a": {
+      "$ref": "#/$defs/xy"
+     },
+     "b": {
+      "$ref": "#/$defs/xy"
+     },
+     "thickness": {
+      "type": "number",
+      "exclusiveMinimum": 0
+     },
+     "kind": {
+      "enum": [
+       "exterior",
+       "facade",
+       "party",
+       "interior",
+       "railing",
+       "parapet",
+       "low"
+      ]
+     },
+     "height": {
+      "anyOf": [
+       {
+        "type": "number",
+        "exclusiveMinimum": 0
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "prov": {
+      "$ref": "#/$defs/prov"
+     }
+    },
+    "required": [
+     "id",
+     "a",
+     "b",
+     "thickness",
+     "kind"
+    ],
+    "additionalProperties": false,
+    "patternProperties": {
+     "^x_": {}
+    }
+   }
+  },
+  "openings": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "$ref": "#/$defs/id"
+     },
+     "wall": {
+      "$ref": "#/$defs/id"
+     },
+     "kind": {
+      "enum": [
+       "door",
+       "front_door",
+       "double_door",
+       "sliding_door",
+       "glass_door",
+       "window",
+       "opening"
+      ]
+     },
+     "at": {
+      "type": "number",
+      "description": "distance from wall.a to the opening centre along the wall (m)"
+     },
+     "width": {
+      "type": "number",
+      "exclusiveMinimum": 0
+     },
+     "height": {
+      "type": "number",
+      "exclusiveMinimum": 0
+     },
+     "sill": {
+      "type": "number",
+      "minimum": 0
+     },
+     "door": {
+      "type": "object",
+      "properties": {
+       "hinge": {
+        "enum": [
+         "a",
+         "b"
+        ]
+       },
+       "swing": {
+        "type": "string",
+        "description": "room id the leaf opens into, or outside"
+       }
+      },
+      "required": [
+       "hinge",
+       "swing"
+      ],
+      "additionalProperties": false,
+      "patternProperties": {
+       "^x_": {}
+      },
+      "description": "hinge = the end of the opening nearer wall.a or wall.b"
+     },
+     "prov": {
+      "$ref": "#/$defs/prov"
+     }
+    },
+    "required": [
+     "id",
+     "wall",
+     "kind",
+     "at",
+     "width",
+     "height"
+    ],
+    "additionalProperties": false,
+    "patternProperties": {
+     "^x_": {}
+    }
+   }
+  },
+  "rooms": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "$ref": "#/$defs/id"
+     },
+     "name": {
+      "type": "string"
+     },
+     "kind": {
+      "enum": [
+       "living",
+       "kitchen",
+       "living_kitchen",
+       "dining",
+       "bedroom",
+       "bathroom",
+       "toilet",
+       "hall",
+       "corridor",
+       "storage",
+       "utility",
+       "study",
+       "balcony",
+       "terrace",
+       "loggia",
+       "garden",
+       "other"
+      ]
+     },
+     "polygon": {
+      "$ref": "#/$defs/polygon"
+     },
+     "outdoor": {
+      "type": "boolean"
+     },
+     "printed_area": {
+      "anyOf": [
+       {
+        "type": "number",
+        "exclusiveMinimum": 0
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "ceiling_height": {
+      "type": "number",
+      "exclusiveMinimum": 0
+     },
+     "prov": {
+      "$ref": "#/$defs/prov"
+     }
+    },
+    "required": [
+     "id",
+     "kind",
+     "polygon"
+    ],
+    "additionalProperties": false,
+    "patternProperties": {
+     "^x_": {}
+    },
+    "description": "polygon = clear interior (inside faces of the walls), counter-clockwise"
+   }
+  },
+  "fixtures": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "$ref": "#/$defs/id"
+     },
+     "kind": {
+      "enum": [
+       "basin",
+       "bathtub",
+       "beam",
+       "boiler",
+       "built_in",
+       "column",
+       "dishwasher",
+       "dryer",
+       "extractor",
+       "fireplace",
+       "fridge",
+       "hob",
+       "kitchen_island",
+       "kitchen_run",
+       "oven",
+       "radiator",
+       "shaft",
+       "shower",
+       "sink",
+       "stair",
+       "tall_unit",
+       "toilet",
+       "washer"
+      ]
+     },
+     "room": {
+      "$ref": "#/$defs/id"
+     },
+     "box": {
+      "$ref": "#/$defs/box"
+     },
+     "desc": {
+      "type": "string"
+     },
+     "parts": {
+      "$ref": "#/$defs/texts"
+     },
+     "prov": {
+      "$ref": "#/$defs/prov"
+     }
+    },
+    "required": [
+     "id",
+     "kind",
+     "room",
+     "box"
+    ],
+    "additionalProperties": false,
+    "patternProperties": {
+     "^x_": {}
+    }
+   }
+  },
+  "points": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "$ref": "#/$defs/id"
+     },
+     "kind": {
+      "enum": [
+       "ceiling_light",
+       "wall_light",
+       "socket",
+       "switch",
+       "data",
+       "tv",
+       "thermostat",
+       "other"
+      ]
+     },
+     "at": {
+      "$ref": "#/$defs/xy"
+     },
+     "height": {
+      "anyOf": [
+       {
+        "type": "number",
+        "minimum": 0
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "room": {
+      "$ref": "#/$defs/id"
+     },
+     "prov": {
+      "$ref": "#/$defs/prov"
+     }
+    },
+    "required": [
+     "id",
+     "kind",
+     "at"
+    ],
+    "additionalProperties": false,
+    "patternProperties": {
+     "^x_": {}
+    }
+   }
+  },
+  "unknowns": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "properties": {
+     "field": {
+      "type": "string"
+     },
+     "value": {},
+     "reason": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "field",
+     "reason"
+    ],
+    "additionalProperties": false,
+    "patternProperties": {
+     "^x_": {}
+    }
+   }
+  }
+ },
+ "required": [
+  "schema",
+  "storey",
+  "walls",
+  "openings",
+  "rooms"
+ ],
+ "additionalProperties": false,
+ "patternProperties": {
+  "^x_": {}
+ }
+}

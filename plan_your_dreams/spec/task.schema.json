@@ -1,0 +1,131 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "dreams.task/0.1",
+ "title": "Task card",
+ "description": "tasks/<id>.json: one judgement step, answered by OpenRouter or by the host agent.",
+ "type": "object",
+ "properties": {
+  "schema": {
+   "const": "dreams.task/0.1"
+  },
+  "id": {
+   "$ref": "#/$defs/id"
+  },
+  "role": {
+   "enum": [
+    "plan_triage",
+    "plan_reader",
+    "designer",
+    "judge",
+    "painter"
+   ]
+  },
+  "stage": {
+   "type": "string"
+  },
+  "prompt": {
+   "type": "string",
+   "description": "markdown, or @path in the run"
+  },
+  "inputs": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "properties": {
+     "path": {
+      "type": "string"
+     },
+     "about": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "path"
+    ],
+    "additionalProperties": false,
+    "patternProperties": {
+     "^x_": {}
+    }
+   }
+  },
+  "output_schema": {
+   "type": "object"
+  },
+  "output": {
+   "type": "string",
+   "description": "result path in the run folder"
+  },
+  "input_hash": {
+   "$ref": "#/$defs/sha256"
+  },
+  "status": {
+   "enum": [
+    "pending",
+    "done",
+    "failed"
+   ]
+  },
+  "attempts": {
+   "type": "integer",
+   "minimum": 0
+  },
+  "errors": {
+   "type": "array",
+   "items": {
+    "type": "string"
+   }
+  },
+  "answered_by": {
+   "anyOf": [
+    {
+     "type": "object",
+     "properties": {
+      "executor": {
+       "enum": [
+        "openrouter",
+        "host"
+       ]
+      },
+      "model": {
+       "type": "string"
+      },
+      "calls": {
+       "type": "array",
+       "items": {
+        "type": "string"
+       }
+      }
+     },
+     "required": [
+      "executor",
+      "model",
+      "calls"
+     ],
+     "additionalProperties": false,
+     "patternProperties": {
+      "^x_": {}
+     }
+    },
+    {
+     "type": "null"
+    }
+   ]
+  }
+ },
+ "required": [
+  "schema",
+  "id",
+  "role",
+  "stage",
+  "prompt",
+  "output_schema",
+  "output",
+  "input_hash",
+  "status",
+  "attempts"
+ ],
+ "additionalProperties": false,
+ "patternProperties": {
+  "^x_": {}
+ }
+}

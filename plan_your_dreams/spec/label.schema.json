@@ -1,0 +1,49 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "dreams.label/0.1",
+ "title": "Human label",
+ "description": "One line of labels.jsonl: a person's verdict on one image, keyed by its content hash.",
+ "type": "object",
+ "properties": {
+  "schema": {
+   "const": "dreams.label/0.1"
+  },
+  "image_sha256": {
+   "$ref": "#/$defs/sha256"
+  },
+  "image": {
+   "type": "string",
+   "description": "path when labelled, informative only"
+  },
+  "shot": {
+   "type": "string"
+  },
+  "run": {
+   "type": "string"
+  },
+  "verdict": {
+   "enum": [
+    "good",
+    "bad"
+   ]
+  },
+  "notes": {
+   "type": "string"
+  },
+  "labeller": {
+   "type": "string"
+  },
+  "ts": {
+   "type": "string"
+  }
+ },
+ "required": [
+  "schema",
+  "image_sha256",
+  "verdict"
+ ],
+ "additionalProperties": false,
+ "patternProperties": {
+  "^x_": {}
+ }
+}
