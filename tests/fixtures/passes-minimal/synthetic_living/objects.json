@@ -1,0 +1,684 @@
+{
+ "schema": "dreams.objects/0.1",
+ "shot": "synthetic_living",
+ "camera": {
+  "at": [
+   3.0,
+   2.4
+  ],
+  "z": 1.6,
+  "heading": -90.0,
+  "pitch": 0.0,
+  "lens": 18.0,
+  "sensor_mm": 36.0
+ },
+ "resolution": [
+  320,
+  180
+ ],
+ "files": {
+  "clay": "clay.png",
+  "id": "id.png",
+  "id_glass": "id_glass.png",
+  "depth": "depth.png",
+  "lines": "lines.png"
+ },
+ "depth": {
+  "near": 0.3,
+  "far": 12.0,
+  "encoding": "ray-distance-linear-16bit"
+ },
+ "objects": [
+  {
+   "key": 1,
+   "color": [
+    12,
+    4,
+    4
+   ],
+   "name": "neighbour 0",
+   "spec": "site",
+   "ref": "neighbour_0",
+   "part": null,
+   "side": null,
+   "seg": null,
+   "opening": null,
+   "kind": "context",
+   "room": "outside",
+   "glass": false,
+   "dist": 30.0,
+   "bbox": [
+    0,
+    0.35,
+    1,
+    0.78
+   ],
+   "behind": false,
+   "center": [
+    3.0,
+    -26.0,
+    7.0
+   ]
+  },
+  {
+   "key": 2,
+   "color": [
+    20,
+    4,
+    4
+   ],
+   "name": "railing w_rail_s",
+   "spec": "plan",
+   "ref": "w_rail_s",
+   "part": null,
+   "side": null,
+   "seg": null,
+   "opening": null,
+   "kind": "railing",
+   "room": "balcony",
+   "glass": false,
+   "dist": 4.4,
+   "bbox": [
+    0.5,
+    0.56,
+    0.72,
+    0.7
+   ],
+   "behind": false,
+   "center": [
+    4.2,
+    -1.6,
+    0.5
+   ]
+  },
+  {
+   "key": 3,
+   "color": [
+    28,
+    4,
+    4
+   ],
+   "name": "ceiling living",
+   "spec": "plan",
+   "ref": "living",
+   "part": null,
+   "side": null,
+   "seg": null,
+   "opening": null,
+   "kind": "ceiling",
+   "room": "living",
+   "glass": false,
+   "dist": 2.6,
+   "bbox": [
+    0,
+    0,
+    1,
+    0.12
+   ],
+   "behind": false,
+   "center": [
+    3.0,
+    1.2,
+    2.6
+   ]
+  },
+  {
+   "key": 4,
+   "color": [
+    36,
+    4,
+    4
+   ],
+   "name": "floor living",
+   "spec": "plan",
+   "ref": "living",
+   "part": null,
+   "side": null,
+   "seg": null,
+   "opening": null,
+   "kind": "floor",
+   "room": "living",
+   "glass": false,
+   "dist": 2.4,
+   "bbox": [
+    0,
+    0.78,
+    1,
+    1
+   ],
+   "behind": false,
+   "center": [
+    3.0,
+    1.2,
+    0.0
+   ]
+  },
+  {
+   "key": 5,
+   "color": [
+    44,
+    4,
+    4
+   ],
+   "name": "w_south left seg 0",
+   "spec": "plan",
+   "ref": "w_south",
+   "part": "seg",
+   "side": "left",
+   "seg": 0,
+   "opening": null,
+   "kind": "wall",
+   "room": "living",
+   "glass": false,
+   "dist": 3.0,
+   "bbox": [
+    0,
+    0.12,
+    0.08,
+    0.78
+   ],
+   "behind": false,
+   "center": [
+    0.3,
+    0.1,
+    1.3
+   ]
+  },
+  {
+   "key": 6,
+   "color": [
+    52,
+    4,
+    4
+   ],
+   "name": "w_south left lintel win_living_w",
+   "spec": "plan",
+   "ref": "w_south",
+   "part": "lintel",
+   "side": "left",
+   "seg": null,
+   "opening": "win_living_w",
+   "kind": "wall",
+   "room": "living",
+   "glass": false,
+   "dist": 3.1,
+   "bbox": [
+    0.08,
+    0.12,
+    0.4,
+    0.28
+   ],
+   "behind": false,
+   "center": [
+    1.6,
+    0.1,
+    2.4
+   ]
+  },
+  {
+   "key": 7,
+   "color": [
+    60,
+    4,
+    4
+   ],
+   "name": "w_south left sill win_living_w",
+   "spec": "plan",
+   "ref": "w_south",
+   "part": "sill",
+   "side": "left",
+   "seg": null,
+   "opening": "win_living_w",
+   "kind": "wall",
+   "room": "living",
+   "glass": false,
+   "dist": 3.0,
+   "bbox": [
+    0.08,
+    0.62,
+    0.4,
+    0.78
+   ],
+   "behind": false,
+   "center": [
+    1.6,
+    0.1,
+    0.45
+   ]
+  },
+  {
+   "key": 8,
+   "color": [
+    68,
+    4,
+    4
+   ],
+   "name": "w_south left seg 1",
+   "spec": "plan",
+   "ref": "w_south",
+   "part": "seg",
+   "side": "left",
+   "seg": 1,
+   "opening": null,
+   "kind": "wall",
+   "room": "living",
+   "glass": false,
+   "dist": 2.9,
+   "bbox": [
+    0.4,
+    0.12,
+    0.5,
+    0.78
+   ],
+   "behind": false,
+   "center": [
+    3.0,
+    0.1,
+    1.3
+   ]
+  },
+  {
+   "key": 9,
+   "color": [
+    76,
+    4,
+    4
+   ],
+   "name": "w_south left lintel gd_balcony",
+   "spec": "plan",
+   "ref": "w_south",
+   "part": "lintel",
+   "side": "left",
+   "seg": null,
+   "opening": "gd_balcony",
+   "kind": "wall",
+   "room": "living",
+   "glass": false,
+   "dist": 2.9,
+   "bbox": [
+    0.5,
+    0.12,
+    0.72,
+    0.2
+   ],
+   "behind": false,
+   "center": [
+    4.4,
+    0.1,
+    2.4
+   ]
+  },
+  {
+   "key": 10,
+   "color": [
+    84,
+    4,
+    4
+   ],
+   "name": "w_south left seg 2",
+   "spec": "plan",
+   "ref": "w_south",
+   "part": "seg",
+   "side": "left",
+   "seg": 2,
+   "opening": null,
+   "kind": "wall",
+   "room": "living",
+   "glass": false,
+   "dist": 3.1,
+   "bbox": [
+    0.72,
+    0.12,
+    0.8,
+    0.78
+   ],
+   "behind": false,
+   "center": [
+    5.5,
+    0.1,
+    1.3
+   ]
+  },
+  {
+   "key": 11,
+   "color": [
+    92,
+    4,
+    4
+   ],
+   "name": "window frame win_living_w",
+   "spec": "plan",
+   "ref": "win_living_w",
+   "part": "frame",
+   "side": null,
+   "seg": null,
+   "opening": "win_living_w",
+   "kind": "window_frame",
+   "room": "living",
+   "glass": false,
+   "dist": 3.05,
+   "bbox": [
+    0.08,
+    0.28,
+    0.4,
+    0.62
+   ],
+   "behind": false,
+   "center": [
+    1.6,
+    0.0,
+    1.5
+   ]
+  },
+  {
+   "key": 12,
+   "color": [
+    100,
+    4,
+    4
+   ],
+   "name": "door frame gd_balcony",
+   "spec": "plan",
+   "ref": "gd_balcony",
+   "part": "frame",
+   "side": null,
+   "seg": null,
+   "opening": "gd_balcony",
+   "kind": "window_frame",
+   "room": "living",
+   "glass": false,
+   "dist": 2.95,
+   "bbox": [
+    0.5,
+    0.2,
+    0.72,
+    0.78
+   ],
+   "behind": false,
+   "center": [
+    4.4,
+    0.0,
+    1.1
+   ]
+  },
+  {
+   "key": 13,
+   "color": [
+    108,
+    4,
+    4
+   ],
+   "name": "glass win_living_w",
+   "spec": "plan",
+   "ref": "win_living_w",
+   "part": "glass",
+   "side": null,
+   "seg": null,
+   "opening": "win_living_w",
+   "kind": "glass",
+   "room": "living",
+   "glass": true,
+   "dist": 3.05,
+   "bbox": [
+    0.095,
+    0.3,
+    0.385,
+    0.6
+   ],
+   "behind": false,
+   "center": [
+    1.6,
+    0.0,
+    1.5
+   ]
+  },
+  {
+   "key": 14,
+   "color": [
+    116,
+    4,
+    4
+   ],
+   "name": "glass gd_balcony",
+   "spec": "plan",
+   "ref": "gd_balcony",
+   "part": "glass",
+   "side": null,
+   "seg": null,
+   "opening": "gd_balcony",
+   "kind": "glass",
+   "room": "living",
+   "glass": true,
+   "dist": 2.95,
+   "bbox": [
+    0.515,
+    0.22,
+    0.705,
+    0.78
+   ],
+   "behind": false,
+   "center": [
+    4.4,
+    0.0,
+    1.1
+   ]
+  },
+  {
+   "key": 15,
+   "color": [
+    124,
+    4,
+    4
+   ],
+   "name": "kitchen_tall",
+   "spec": "plan",
+   "ref": "kitchen_tall",
+   "part": null,
+   "side": null,
+   "seg": null,
+   "opening": null,
+   "kind": "fixture",
+   "room": "living",
+   "glass": false,
+   "dist": 3.0,
+   "bbox": [
+    0.8,
+    0.12,
+    1.0,
+    0.78
+   ],
+   "behind": false,
+   "center": [
+    6.4,
+    0.3,
+    1.1
+   ]
+  },
+  {
+   "key": 16,
+   "color": [
+    132,
+    4,
+    4
+   ],
+   "name": "kitchen_tall fridge",
+   "spec": "plan",
+   "ref": "kitchen_tall",
+   "part": "fridge",
+   "side": null,
+   "seg": null,
+   "opening": null,
+   "kind": "fixture",
+   "room": "living",
+   "glass": false,
+   "dist": 2.95,
+   "bbox": [
+    0.82,
+    0.15,
+    0.98,
+    0.52
+   ],
+   "behind": false,
+   "center": [
+    6.4,
+    0.35,
+    1.5
+   ]
+  },
+  {
+   "key": 17,
+   "color": [
+    140,
+    4,
+    4
+   ],
+   "name": "kitchen_tall oven",
+   "spec": "plan",
+   "ref": "kitchen_tall",
+   "part": "oven",
+   "side": null,
+   "seg": null,
+   "opening": null,
+   "kind": "fixture",
+   "room": "living",
+   "glass": false,
+   "dist": 2.95,
+   "bbox": [
+    0.84,
+    0.56,
+    0.96,
+    0.7
+   ],
+   "behind": false,
+   "center": [
+    6.4,
+    0.35,
+    0.9
+   ]
+  },
+  {
+   "key": 18,
+   "color": [
+    148,
+    4,
+    4
+   ],
+   "name": "sofa",
+   "spec": "furnish",
+   "ref": "sofa",
+   "part": null,
+   "side": null,
+   "seg": null,
+   "opening": null,
+   "kind": "furniture",
+   "room": "living",
+   "glass": false,
+   "dist": 2.2,
+   "bbox": [
+    0.15,
+    0.55,
+    0.55,
+    0.92
+   ],
+   "behind": false,
+   "center": [
+    2.4,
+    0.9,
+    0.4
+   ]
+  },
+  {
+   "key": 19,
+   "color": [
+    156,
+    4,
+    4
+   ],
+   "name": "plant",
+   "spec": "furnish",
+   "ref": "plant",
+   "part": null,
+   "side": null,
+   "seg": null,
+   "opening": null,
+   "kind": "decor",
+   "room": "living",
+   "glass": false,
+   "dist": 2.0,
+   "bbox": [
+    0.78,
+    0.5,
+    1.0,
+    0.95
+   ],
+   "behind": false,
+   "center": [
+    5.9,
+    0.9,
+    0.6
+   ]
+  },
+  {
+   "key": 20,
+   "color": [
+    164,
+    4,
+    4
+   ],
+   "name": "door frame d_living",
+   "spec": "plan",
+   "ref": "d_living",
+   "part": "frame",
+   "side": null,
+   "seg": null,
+   "opening": "d_living",
+   "kind": "door_frame",
+   "room": "living",
+   "glass": false,
+   "dist": 1.3,
+   "bbox": [
+    0.06,
+    0.2,
+    0.08,
+    0.85
+   ],
+   "behind": false,
+   "center": [
+    3.8,
+    1.9,
+    1.0
+   ]
+  },
+  {
+   "key": 21,
+   "color": [
+    172,
+    4,
+    4
+   ],
+   "name": "door leaf d_living",
+   "spec": "plan",
+   "ref": "d_living",
+   "part": "leaf",
+   "side": null,
+   "seg": null,
+   "opening": "d_living",
+   "kind": "door_leaf",
+   "room": "living",
+   "glass": false,
+   "dist": 1.2,
+   "bbox": [
+    -0.05,
+    0.2,
+    0.06,
+    0.85
+   ],
+   "behind": false,
+   "center": [
+    3.8,
+    2.0,
+    1.0
+   ]
+  }
+ ]
+}

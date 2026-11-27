@@ -1,0 +1,65 @@
+{
+ "schema": "dreams.result/0.1",
+ "shot": "synthetic_living",
+ "outcome": "pass",
+ "chosen": "paints/v1-1.png",
+ "chosen_sha256": "10788b49a725e7366411141ab55a224796747a656c52386960f4b5ae97c68682",
+ "problems": [
+  {
+   "severity": "minor",
+   "part": "object",
+   "type": "changed",
+   "item": "plant",
+   "text": "the plant is a different species than described"
+  }
+ ],
+ "left_out": [
+  "kitchen_tall oven"
+ ],
+ "repeated": [],
+ "judge": {
+  "model": "judge/model",
+  "prompt_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+  "calibration": null
+ },
+ "painter": {
+  "model": "painter/model"
+ },
+ "attempts": [
+  {
+   "n": 1,
+   "kind": "paint",
+   "of": null,
+   "prompt_version": 1,
+   "prompt_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+   "file": "paints/v1-1.png",
+   "sha256": "10788b49a725e7366411141ab55a224796747a656c52386960f4b5ae97c68682",
+   "calls": [],
+   "framing": {
+    "zoom": 1.0,
+    "dx": 0.0,
+    "dy": 0.0,
+    "ok": true
+   },
+   "verdict": {
+    "verdict": "pass",
+    "score": 8,
+    "notes": "placeholder",
+    "faint_items_wrong": [],
+    "problems": [
+     {
+      "severity": "minor",
+      "part": "object",
+      "type": "changed",
+      "item": "plant",
+      "text": "the plant is a different species than described"
+     }
+    ]
+   },
+   "majors": 0,
+   "cost_usd": 0.0
+  }
+ ],
+ "cost_usd": 0.0,
+ "stopped_by": null
+}
