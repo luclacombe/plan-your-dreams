@@ -11,7 +11,8 @@ Dataset layout (what `make_dataset` writes from render folders):
 
 Each labelled paint is judged with the same card the stage uses (same prompt, so the same prompt hash). A paint counts
 as kept when the judge finds no major problem after the loop's own waivers (a missing barely visible item). Metrics:
-`core.evals.binary_metrics` (keeps good, passes bad, accuracy), the score's AUC, and failed calls.
+`core.evals.binary_metrics` (keeps good, passes bad, accuracy), the same two rates when a paint the loop would edit
+(up to two fixable object majors) also counts as kept, the score's AUC, and failed calls.
 """
 
 from __future__ import annotations
@@ -48,7 +49,26 @@ def auc(scores: list[tuple[float, bool]]) -> float | None:
     return round(wins / (len(good) * len(bad)), 3)
 
 
+def _reuse(run: Run) -> int:
+    """seed this run with the verdicts of earlier runs of this eval next to it. The task cache only answers from
+    them when the input hash matches (same paint, clay, checklist, prompt, schema and model), so a rerun after adding
+    labels pays only for the new ones."""
+    n = 0
+    for prev in sorted(run.dir.parent.glob("judge-calibration-*")):
+        if prev == run.dir:
+            continue
+        for sub in ("tasks", "verdicts"):
+            for f in (prev / sub).glob("*.json"):
+                dst = run.path(sub, f.name)
+                if not dst.exists():
+                    dst.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(f, dst)
+                    n += sub == "tasks"
+    return n
+
+
 def run_calibration(run: Run, dataset: Path) -> tuple[dict[str, Any], dict[str, str]]:
+    seeded = _reuse(run)
     labels = load_labels(dataset / "labels.jsonl")
     paints = _paints(dataset)
     todo = [(sha, lab, *paints[sha]) for sha, lab in labels.items() if sha in paints]
@@ -85,13 +105,27 @@ def run_calibration(run: Run, dataset: Path) -> tuple[dict[str, Any], dict[str, 
             meta = read_json(dataset / shot / "checklist.json")
             good = labels[sha]["verdict"] == "good"
             keep = v is not None and not judge.majors(v, [], meta["faint"])
-            rows.append({"sha256": sha, "shot": shot, "label": "good" if good else "bad", "judge": v, "keep": keep})
+            status = judge.classify(True, v, [], meta["faint"])  # pass | small (the loop edits it) | big
+            rows.append(
+                {
+                    "sha256": sha,
+                    "shot": shot,
+                    "label": "good" if good else "bad",
+                    "judge": v,
+                    "keep": keep,
+                    "status": status,
+                }
+            )
     judged = [r for r in rows if r["judge"] is not None]
     metrics = binary_metrics([(r["keep"], r["label"] == "good") for r in judged])
+    fix = binary_metrics([(r["status"] != "big", r["label"] == "good") for r in judged])
     metrics.update(
+        keeps_good_or_edits=fix["keeps_good"],
+        passes_bad_or_edits=fix["passes_bad"],
         auc_score=auc([(float(r["judge"]["score"]), r["label"] == "good") for r in judged]),
         failed=len(rows) - len(judged),
         unmatched_labels=missing,
+        seeded_verdicts=seeded,
         usd_per_image=round(run.spent() / max(1, len(rows)), 4),
     )
     if stopped:

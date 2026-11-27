@@ -35,6 +35,12 @@ def test_judge_calibration_on_a_tiny_dataset(
     assert result["prompts"] == {"judge": judge.prompt_sha256()} and result["dataset"]["public"] is False
     assert read_json(path)["models"] == {"judge": "google/gemini-4-argon"}
     assert read_json(folder / "result.json")["judge"]["prompt_sha256"] == judge.prompt_sha256()
+    # a rerun reuses the earlier run's verdicts (same inputs, same hash): no new calls, same numbers
+    first = next((tmp_path / "evals" / "runs").iterdir())
+    first.rename(first.with_name("judge-calibration-earlier"))
+    models.verdicts = []
+    again, _ = core_evals.run_eval("judge-calibration", data, root=tmp_path / "evals")
+    assert again["cost_usd"] == 0 and again["metrics"]["auc_score"] == 1.0 and again["metrics"]["seeded_verdicts"] == 2
 
 
 def test_auc() -> None:
