@@ -218,7 +218,7 @@ def _pieces_one_way(cand: np.ndarray, horizontal: bool, min_len: float) -> list[
                 continue
             x0, x1 = float(cols[a]), float(cols[b - 1]) + 1.0
             t = float(np.median(thick[a:b]))
-            if x1 - x0 < max(min_len, 1.2 * t):
+            if x1 - x0 < max(min_len, 0.8 * t):  # a stub beside a door can be shorter than it is thick
                 continue
             if b - a >= 4:
                 slope, icpt = np.polyfit(cols[a:b] + 0.5, centre[a:b] + 0.5, 1)
@@ -232,7 +232,7 @@ def _pieces_one_way(cand: np.ndarray, horizontal: bool, min_len: float) -> list[
     return out
 
 
-def pieces(walls: np.ndarray, min_len: float) -> list[Seg]:
+def pieces(walls: np.ndarray, min_len: float, straighten: bool = True) -> list[Seg]:
     rh = run_lengths(walls)
     rv = run_lengths(walls.T).T
     horiz = walls & (rh > rv)
@@ -255,6 +255,20 @@ def pieces(walls: np.ndarray, min_len: float) -> list[Seg]:
         a = math.radians(ang if w >= h else ang + 90)
         ux, uy = math.cos(a), math.sin(a)
         segs.append(Seg((cx - ux * L / 2, cy - uy * L / 2), (cx + ux * L / 2, cy + uy * L / 2), t, "a"))
+    # the page is deskewed, so an h or v piece is axis-aligned: a slope fitted across a junction or a symbol is
+    # noise, and it would keep the piece from joining the rest of its wall. A steep one is part of an angled wall.
+    for sg in segs if straighten else []:
+        if sg.kind == "a":
+            continue
+        across = abs(sg.u[1]) if sg.kind == "h" else abs(sg.u[0])
+        if across > 0.2:  # about 11 degrees
+            sg.kind = "a"
+        elif sg.kind == "h":
+            y = (sg.p[1] + sg.q[1]) / 2
+            sg.p, sg.q = (sg.p[0], y), (sg.q[0], y)
+        else:
+            x = (sg.p[0] + sg.q[0]) / 2
+            sg.p, sg.q = (x, sg.p[1]), (x, sg.q[1])
     return segs
 
 

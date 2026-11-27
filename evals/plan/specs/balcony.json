@@ -130,14 +130,14 @@
  "openings": [
   {
    "id": "d_front",
-   "wall": "e2",
+   "wall": "e3",
    "kind": "front_door",
-   "at": 6.6,
+   "at": 5.0,
    "width": 0.93,
    "height": 2.3,
    "sill": 0,
    "door": {
-    "hinge": "a",
+    "hinge": "b",
     "swing": "living"
    }
   },

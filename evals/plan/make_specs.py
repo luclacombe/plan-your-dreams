@@ -183,7 +183,7 @@ def balcony() -> dict:
         wall("r_e", (4.0, -1.5), (4.0, -0.15), "railing"),
     ]
     o = [
-        opening(w, "d_front", "e2", "front_door", 1.2, 0.93, hinge="a", swing="living"),
+        opening(w, "d_front", "e3", "front_door", 1.0, 0.93, hinge="b", swing="living"),
         opening(w, "gd_balcony", "e0", "glass_door", 2.5, 1.6),
         opening(w, "d_bed", "w_a", "door", 2.6, 0.83, hinge="b", swing="bedroom"),
         opening(w, "d_bath", "w_a", "door", 4.6, 0.8, hinge="a", swing="bath"),

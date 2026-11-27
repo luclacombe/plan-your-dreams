@@ -504,13 +504,14 @@ def draw_sheet_parts(cv: Canvas, panel: tuple[int, int, int, int], rng: random.R
     if st.scale_bar:
         bx, by = x0 + 16, y + 10
         seg = cv.s
-        for i in range(6):
+        n_m = max(1, min(3, int((x1 - bx - 30) // seg)))  # whole metres that fit the panel
+        for i in range(2 * n_m):
             x_a, x_b = round(bx + i * seg / 2), round(bx + (i + 1) * seg / 2)
             cv2.rectangle(cv.img, (x_a, by), (x_b, by + 6), 0, -1 if i % 2 == 0 else 1)
-        for i in (0, 1, 2, 3):
+        for i in range(n_m + 1):
             put_text(cv, str(i), (bx + i * seg, by + 18), 9)
-        put_text(cv, "m", (bx + 3 * seg + 14, by + 4), 9)
-        cv.regions["scale_bar"] = [bx - 4, by - 4, bx + 3 * seg + 24, by + 26]
+        put_text(cv, "m", (bx + n_m * seg + 14, by + 4), 9)
+        cv.regions["scale_bar"] = [bx - 4, by - 4, bx + n_m * seg + 24, by + 26]
         y += 46
     if st.title:
         ty = max(y + 10, y1 - 120)

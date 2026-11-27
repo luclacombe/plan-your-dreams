@@ -68,7 +68,7 @@ class Reading:
 def skew_deg(walls: np.ndarray, min_len: float) -> float:
     """the drawing's rotation (counter-clockwise, degrees) from the slopes of its long straight walls."""
     angs, wts = [], []
-    for s in V.pieces(walls, min_len * 2):
+    for s in V.pieces(walls, min_len * 2, straighten=False):
         dx, dy = s.q[0] - s.p[0], s.q[1] - s.p[1]
         if s.kind == "h":
             a = -math.degrees(math.atan2(dy, dx))
