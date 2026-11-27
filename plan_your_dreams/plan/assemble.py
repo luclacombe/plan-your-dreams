@@ -268,6 +268,8 @@ def read_geometry(gray: np.ndarray, region: tuple[int, int, int, int], text: Tex
     closed = [(ln, g["s0"], g["s1"]) for ln, g, kind in decided if kind]
     solid = solid_raster(gray.shape, lines, closed) | walls
     raw = free_spaces(solid, region, min_room_px)
+    # snapping to the wall faces can collapse a sliver to a line: such a space is not a room
+    raw = [c for c in raw if len({tuple(map(float, p)) for p in snap_ring(c, lines)}) >= 3]
     contours = [np.array(snap_ring(c, lines)) for c in raw]
 
     # labels -> spaces
@@ -304,6 +306,7 @@ def read_geometry(gray: np.ndarray, region: tuple[int, int, int, int], text: Tex
         for ln in lines:
             ln.t = max(1.0, ln.t - 2 * spread)
         contours = [np.array(snap_ring(c, lines)) for c in raw]
+        contours = [c if len({tuple(p) for p in c.tolist()}) >= 3 else np.array(raw[i]) for i, c in enumerate(contours)]
         polys = [Polygon(c).buffer(0) for c in contours]
         rd.note("info", "walls", f"line weight correction: wall faces moved {spread:+.1f} px (from printed areas)")
     if sc.px_per_m is None and door_gaps:
