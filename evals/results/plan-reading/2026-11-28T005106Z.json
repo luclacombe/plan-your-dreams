@@ -1,0 +1,1030 @@
+{
+ "schema": "dreams.eval/0.1",
+ "name": "plan-reading",
+ "created": "2026-11-28T00:55:29+00:00",
+ "git": {
+  "sha": "f13dff4c65c6d3ec567152967035b28ab804f8d0",
+  "dirty": false
+ },
+ "dataset": {
+  "name": "devset",
+  "sha256": "1d55f584c8f11f9e11dd994816d7c7ee05aedee698870106b940bc4f55be5865",
+  "n": 24,
+  "public": true
+ },
+ "models": {
+  "plan_triage": "anthropic/claude-haiku-5.5",
+  "plan_reader": "google/gemini-4-argon"
+ },
+ "prompts": {
+  "plan_triage": "be07cd707e916311160be62e27ba5844b118f431aba8eb938bc54685ffe7cfb9",
+  "plan_text": "4109de3041092104d576283380a946a6ab7396126be5057efea57471f0701e4d",
+  "plan_symbols": "f8c42e27ddff110f6463101a3848164a5ae469d7dc473eaa22069a818fd95436"
+ },
+ "metrics": {
+  "n": 24,
+  "sheets": 24,
+  "failed": 0,
+  "wall_iou": 0.9188,
+  "opening_precision": 0.9423,
+  "opening_recall": 0.9532,
+  "opening_kind_accuracy": 0.9468,
+  "door_swing_accuracy": 0.9896,
+  "scale_error": 0.0021,
+  "room_recall": 0.9132,
+  "room_area_error": 0.0115,
+  "room_kind_accuracy": 0.9768,
+  "scale_error_median": 0.0004,
+  "scale_error_max": 0.022,
+  "scale_within_2pct": 0.9583,
+  "openings_pooled": {
+   "true": 208,
+   "found": 213,
+   "matched": 197,
+   "precision": 0.9249,
+   "recall": 0.9471
+  },
+  "recall_by_kind": {
+   "doors": 0.9458,
+   "passages": 0.5833,
+   "windows": 0.9792
+  },
+  "text": {
+   "label_recall": 1.0,
+   "label_kind_accuracy": 0.9818,
+   "extra_labels": 0,
+   "dim_recall": 0.9786
+  },
+  "sheets_answered_from_cache": 8,
+  "per_sheet": {
+   "angled-hatched-rotate": {
+    "wall_iou": 0.9295,
+    "shift": [
+     -0.002,
+     0.009
+    ],
+    "scale_error": 0.0003,
+    "openings": {
+     "true": 8,
+     "found": 10,
+     "matched": 7
+    },
+    "opening_precision": 0.7,
+    "opening_recall": 0.875,
+    "recall_by_kind": {
+     "doors": 1.0,
+     "windows": 0.75
+    },
+    "opening_kind_accuracy": 1.0,
+    "door_swing_accuracy": 1.0,
+    "doors_scored": 4,
+    "rooms": {
+     "true": 4,
+     "found": 4,
+     "matched": 4
+    },
+    "room_recall": 1.0,
+    "room_area_error": 0.0038,
+    "room_kind_accuracy": 1.0,
+    "plan_errors": 0,
+    "scale_method": "dimensions",
+    "removed_by_repair": 0,
+    "labels_true": 4,
+    "labels_read": 4,
+    "labels_kind_right": 4,
+    "labels_extra": 0,
+    "dims_true": 8,
+    "dims_read": 8,
+    "cost_usd": 0
+   },
+   "angled-solid-none": {
+    "wall_iou": 0.9158,
+    "shift": [
+     -0.006,
+     -0.01
+    ],
+    "scale_error": 0.0001,
+    "openings": {
+     "true": 8,
+     "found": 7,
+     "matched": 7
+    },
+    "opening_precision": 1.0,
+    "opening_recall": 0.875,
+    "recall_by_kind": {
+     "doors": 1.0,
+     "windows": 0.75
+    },
+    "opening_kind_accuracy": 0.8571,
+    "door_swing_accuracy": 1.0,
+    "doors_scored": 4,
+    "rooms": {
+     "true": 4,
+     "found": 3,
+     "matched": 3
+    },
+    "room_recall": 0.75,
+    "room_area_error": 0.0007,
+    "room_kind_accuracy": 1.0,
+    "plan_errors": 0,
+    "scale_method": "dimensions",
+    "removed_by_repair": 0,
+    "labels_true": 4,
+    "labels_read": 4,
+    "labels_kind_right": 4,
+    "labels_extra": 0,
+    "dims_true": 8,
+    "dims_read": 8,
+    "cost_usd": 0
+   },
+   "balcony-grey-lowres": {
+    "wall_iou": 0.784,
+    "shift": [
+     0.026,
+     -1.469
+    ],
+    "scale_error": 0.0076,
+    "openings": {
+     "true": 5,
+     "found": 5,
+     "matched": 5
+    },
+    "opening_precision": 1.0,
+    "opening_recall": 1.0,
+    "recall_by_kind": {
+     "doors": 1.0,
+     "windows": 1.0
+    },
+    "opening_kind_accuracy": 1.0,
+    "door_swing_accuracy": 1.0,
+    "doors_scored": 3,
+    "rooms": {
+     "true": 4,
+     "found": 4,
+     "matched": 4
+    },
+    "room_recall": 1.0,
+    "room_area_error": 0.0189,
+    "room_kind_accuracy": 1.0,
+    "plan_errors": 0,
+    "scale_method": "areas",
+    "removed_by_repair": 0,
+    "labels_true": 4,
+    "labels_read": 4,
+    "labels_kind_right": 4,
+    "labels_extra": 0,
+    "dims_true": 0,
+    "dims_read": 0,
+    "cost_usd": 0
+   },
+   "balcony-hatched-scan": {
+    "wall_iou": 0.9848,
+    "shift": [
+     -0.0,
+     -1.504
+    ],
+    "scale_error": 0.0,
+    "openings": {
+     "true": 5,
+     "found": 5,
+     "matched": 5
+    },
+    "opening_precision": 1.0,
+    "opening_recall": 1.0,
+    "recall_by_kind": {
+     "doors": 1.0,
+     "windows": 1.0
+    },
+    "opening_kind_accuracy": 1.0,
+    "door_swing_accuracy": 1.0,
+    "doors_scored": 3,
+    "rooms": {
+     "true": 4,
+     "found": 4,
+     "matched": 4
+    },
+    "room_recall": 1.0,
+    "room_area_error": 0.0042,
+    "room_kind_accuracy": 1.0,
+    "plan_errors": 0,
+    "scale_method": "dimensions",
+    "removed_by_repair": 0,
+    "labels_true": 4,
+    "labels_read": 4,
+    "labels_kind_right": 4,
+    "labels_extra": 0,
+    "dims_true": 6,
+    "dims_read": 3,
+    "cost_usd": 0
+   },
+   "corridor-bold-none": {
+    "wall_iou": 0.984,
+    "shift": [
+     -0.003,
+     -0.001
+    ],
+    "scale_error": 0.0005,
+    "openings": {
+     "true": 8,
+     "found": 8,
+     "matched": 8
+    },
+    "opening_precision": 1.0,
+    "opening_recall": 1.0,
+    "recall_by_kind": {
+     "doors": 1.0,
+     "windows": 1.0
+    },
+    "opening_kind_accuracy": 1.0,
+    "door_swing_accuracy": 1.0,
+    "doors_scored": 5,
+    "rooms": {
+     "true": 5,
+     "found": 5,
+     "matched": 5
+    },
+    "room_recall": 1.0,
+    "room_area_error": 0.0035,
+    "room_kind_accuracy": 1.0,
+    "plan_errors": 0,
+    "scale_method": "dimensions",
+    "removed_by_repair": 0,
+    "labels_true": 5,
+    "labels_read": 5,
+    "labels_kind_right": 5,
+    "labels_extra": 0,
+    "dims_true": 8,
+    "dims_read": 8,
+    "cost_usd": 0.01059
+   },
+   "corridor-grey-clutter": {
+    "wall_iou": 0.9086,
+    "shift": [
+     0.019,
+     0.011
+    ],
+    "scale_error": 0.0038,
+    "openings": {
+     "true": 8,
+     "found": 8,
+     "matched": 8
+    },
+    "opening_precision": 1.0,
+    "opening_recall": 1.0,
+    "recall_by_kind": {
+     "doors": 1.0,
+     "windows": 1.0
+    },
+    "opening_kind_accuracy": 1.0,
+    "door_swing_accuracy": 1.0,
+    "doors_scored": 5,
+    "rooms": {
+     "true": 5,
+     "found": 5,
+     "matched": 5
+    },
+    "room_recall": 1.0,
+    "room_area_error": 0.0039,
+    "room_kind_accuracy": 0.8,
+    "plan_errors": 0,
+    "scale_method": "areas",
+    "removed_by_repair": 0,
+    "labels_true": 5,
+    "labels_read": 5,
+    "labels_kind_right": 4,
+    "labels_extra": 0,
+    "dims_true": 0,
+    "dims_read": 0,
+    "cost_usd": 0.00742
+   },
+   "loft-bold-rotate": {
+    "wall_iou": 0.9728,
+    "shift": [
+     0.001,
+     0.002
+    ],
+    "scale_error": 0.0004,
+    "openings": {
+     "true": 8,
+     "found": 7,
+     "matched": 7
+    },
+    "opening_precision": 1.0,
+    "opening_recall": 0.875,
+    "recall_by_kind": {
+     "doors": 1.0,
+     "passages": 0.5,
+     "windows": 1.0
+    },
+    "opening_kind_accuracy": 1.0,
+    "door_swing_accuracy": 1.0,
+    "doors_scored": 1,
+    "rooms": {
+     "true": 4,
+     "found": 4,
+     "matched": 4
+    },
+    "room_recall": 1.0,
+    "room_area_error": 0.0071,
+    "room_kind_accuracy": 1.0,
+    "plan_errors": 0,
+    "scale_method": "dimensions",
+    "removed_by_repair": 0,
+    "labels_true": 4,
+    "labels_read": 4,
+    "labels_kind_right": 4,
+    "labels_extra": 0,
+    "dims_true": 8,
+    "dims_read": 8,
+    "cost_usd": 0.01001
+   },
+   "loft-solid-scan": {
+    "wall_iou": 1.0,
+    "shift": [
+     -0.0,
+     -0.0
+    ],
+    "scale_error": 0.0,
+    "openings": {
+     "true": 8,
+     "found": 8,
+     "matched": 8
+    },
+    "opening_precision": 1.0,
+    "opening_recall": 1.0,
+    "recall_by_kind": {
+     "doors": 1.0,
+     "passages": 1.0,
+     "windows": 1.0
+    },
+    "opening_kind_accuracy": 0.875,
+    "door_swing_accuracy": 1.0,
+    "doors_scored": 1,
+    "rooms": {
+     "true": 4,
+     "found": 4,
+     "matched": 4
+    },
+    "room_recall": 1.0,
+    "room_area_error": 0.0007,
+    "room_kind_accuracy": 1.0,
+    "plan_errors": 0,
+    "scale_method": "dimensions",
+    "removed_by_repair": 0,
+    "labels_true": 4,
+    "labels_read": 4,
+    "labels_kind_right": 4,
+    "labels_extra": 0,
+    "dims_true": 8,
+    "dims_read": 8,
+    "cost_usd": 0.01381
+   },
+   "lshape-hatched-clutter": {
+    "wall_iou": 0.99,
+    "shift": [
+     0.002,
+     -0.0
+    ],
+    "scale_error": 0.0003,
+    "openings": {
+     "true": 9,
+     "found": 12,
+     "matched": 9
+    },
+    "opening_precision": 0.75,
+    "opening_recall": 1.0,
+    "recall_by_kind": {
+     "doors": 1.0,
+     "windows": 1.0
+    },
+    "opening_kind_accuracy": 1.0,
+    "door_swing_accuracy": 1.0,
+    "doors_scored": 4,
+    "rooms": {
+     "true": 4,
+     "found": 4,
+     "matched": 4
+    },
+    "room_recall": 1.0,
+    "room_area_error": 0.0017,
+    "room_kind_accuracy": 1.0,
+    "plan_errors": 0,
+    "scale_method": "dimensions",
+    "removed_by_repair": 0,
+    "labels_true": 4,
+    "labels_read": 4,
+    "labels_kind_right": 4,
+    "labels_extra": 0,
+    "dims_true": 8,
+    "dims_read": 8,
+    "cost_usd": 0.01006
+   },
+   "lshape-solid-lowres": {
+    "wall_iou": 0.9424,
+    "shift": [
+     -0.009,
+     -0.0
+    ],
+    "scale_error": 0.0001,
+    "openings": {
+     "true": 9,
+     "found": 9,
+     "matched": 9
+    },
+    "opening_precision": 1.0,
+    "opening_recall": 1.0,
+    "recall_by_kind": {
+     "doors": 1.0,
+     "windows": 1.0
+    },
+    "opening_kind_accuracy": 1.0,
+    "door_swing_accuracy": 1.0,
+    "doors_scored": 4,
+    "rooms": {
+     "true": 4,
+     "found": 4,
+     "matched": 4
+    },
+    "room_recall": 1.0,
+    "room_area_error": 0.0026,
+    "room_kind_accuracy": 1.0,
+    "plan_errors": 0,
+    "scale_method": "dimensions",
+    "removed_by_repair": 0,
+    "labels_true": 4,
+    "labels_read": 4,
+    "labels_kind_right": 4,
+    "labels_extra": 0,
+    "dims_true": 8,
+    "dims_read": 8,
+    "cost_usd": 0.01001
+   },
+   "onebed-grey-rotate": {
+    "wall_iou": 0.9629,
+    "shift": [
+     -0.005,
+     -0.001
+    ],
+    "scale_error": 0.0012,
+    "openings": {
+     "true": 7,
+     "found": 7,
+     "matched": 7
+    },
+    "opening_precision": 1.0,
+    "opening_recall": 1.0,
+    "recall_by_kind": {
+     "doors": 1.0,
+     "windows": 1.0
+    },
+    "opening_kind_accuracy": 0.8571,
+    "door_swing_accuracy": 0.75,
+    "doors_scored": 4,
+    "rooms": {
+     "true": 4,
+     "found": 4,
+     "matched": 4
+    },
+    "room_recall": 1.0,
+    "room_area_error": 0.0046,
+    "room_kind_accuracy": 1.0,
+    "plan_errors": 0,
+    "scale_method": "areas",
+    "removed_by_repair": 0,
+    "labels_true": 4,
+    "labels_read": 4,
+    "labels_kind_right": 4,
+    "labels_extra": 0,
+    "dims_true": 0,
+    "dims_read": 0,
+    "cost_usd": 0.00695
+   },
+   "onebed-hatched-none": {
+    "wall_iou": 0.9886,
+    "shift": [
+     -0.003,
+     0.001
+    ],
+    "scale_error": 0.0006,
+    "openings": {
+     "true": 7,
+     "found": 7,
+     "matched": 7
+    },
+    "opening_precision": 1.0,
+    "opening_recall": 1.0,
+    "recall_by_kind": {
+     "doors": 1.0,
+     "windows": 1.0
+    },
+    "opening_kind_accuracy": 1.0,
+    "door_swing_accuracy": 1.0,
+    "doors_scored": 4,
+    "rooms": {
+     "true": 4,
+     "found": 4,
+     "matched": 4
+    },
+    "room_recall": 1.0,
+    "room_area_error": 0.0026,
+    "room_kind_accuracy": 1.0,
+    "plan_errors": 0,
+    "scale_method": "dimensions",
+    "removed_by_repair": 0,
+    "labels_true": 4,
+    "labels_read": 4,
+    "labels_kind_right": 4,
+    "labels_extra": 0,
+    "dims_true": 8,
+    "dims_read": 8,
+    "cost_usd": 0.01009
+   },
+   "sample01-bold-lowres": {
+    "wall_iou": 0.8879,
+    "shift": [
+     0.004,
+     -1.585
+    ],
+    "scale_error": 0.0009,
+    "openings": {
+     "true": 10,
+     "found": 11,
+     "matched": 10
+    },
+    "opening_precision": 0.9091,
+    "opening_recall": 1.0,
+    "recall_by_kind": {
+     "doors": 1.0,
+     "windows": 1.0
+    },
+    "opening_kind_accuracy": 0.9,
+    "door_swing_accuracy": 1.0,
+    "doors_scored": 5,
+    "rooms": {
+     "true": 6,
+     "found": 6,
+     "matched": 6
+    },
+    "room_recall": 1.0,
+    "room_area_error": 0.0104,
+    "room_kind_accuracy": 1.0,
+    "plan_errors": 0,
+    "scale_method": "dimensions",
+    "removed_by_repair": 0,
+    "labels_true": 6,
+    "labels_read": 6,
+    "labels_kind_right": 6,
+    "labels_extra": 0,
+    "dims_true": 8,
+    "dims_read": 8,
+    "cost_usd": 0.01075
+   },
+   "sample01-grey-scan": {
+    "wall_iou": 0.8094,
+    "shift": [
+     0.02,
+     -0.24
+    ],
+    "scale_error": 0.0034,
+    "openings": {
+     "true": 10,
+     "found": 12,
+     "matched": 10
+    },
+    "opening_precision": 0.8333,
+    "opening_recall": 1.0,
+    "recall_by_kind": {
+     "doors": 1.0,
+     "windows": 1.0
+    },
+    "opening_kind_accuracy": 0.9,
+    "door_swing_accuracy": 1.0,
+    "doors_scored": 5,
+    "rooms": {
+     "true": 6,
+     "found": 5,
+     "matched": 5
+    },
+    "room_recall": 0.8333,
+    "room_area_error": 0.008,
+    "room_kind_accuracy": 1.0,
+    "plan_errors": 0,
+    "scale_method": "areas",
+    "removed_by_repair": 1,
+    "labels_true": 6,
+    "labels_read": 6,
+    "labels_kind_right": 6,
+    "labels_extra": 0,
+    "dims_true": 0,
+    "dims_read": 0,
+    "cost_usd": 0.00783
+   },
+   "studio-bold-clutter": {
+    "wall_iou": 0.9859,
+    "shift": [
+     -0.0,
+     -0.001
+    ],
+    "scale_error": 0.0006,
+    "openings": {
+     "true": 4,
+     "found": 4,
+     "matched": 4
+    },
+    "opening_precision": 1.0,
+    "opening_recall": 1.0,
+    "recall_by_kind": {
+     "doors": 1.0,
+     "windows": 1.0
+    },
+    "opening_kind_accuracy": 1.0,
+    "door_swing_accuracy": 1.0,
+    "doors_scored": 2,
+    "rooms": {
+     "true": 2,
+     "found": 2,
+     "matched": 2
+    },
+    "room_recall": 1.0,
+    "room_area_error": 0.0056,
+    "room_kind_accuracy": 1.0,
+    "plan_errors": 0,
+    "scale_method": "dimensions",
+    "removed_by_repair": 0,
+    "labels_true": 2,
+    "labels_read": 2,
+    "labels_kind_right": 2,
+    "labels_extra": 0,
+    "dims_true": 6,
+    "dims_read": 6,
+    "cost_usd": 0.00847
+   },
+   "studio-solid-none": {
+    "wall_iou": 0.9919,
+    "shift": [
+     -0.0,
+     -0.0
+    ],
+    "scale_error": 0.0,
+    "openings": {
+     "true": 4,
+     "found": 4,
+     "matched": 4
+    },
+    "opening_precision": 1.0,
+    "opening_recall": 1.0,
+    "recall_by_kind": {
+     "doors": 1.0,
+     "windows": 1.0
+    },
+    "opening_kind_accuracy": 1.0,
+    "door_swing_accuracy": 1.0,
+    "doors_scored": 2,
+    "rooms": {
+     "true": 2,
+     "found": 2,
+     "matched": 2
+    },
+    "room_recall": 1.0,
+    "room_area_error": 0.0008,
+    "room_kind_accuracy": 1.0,
+    "plan_errors": 0,
+    "scale_method": "dimensions",
+    "removed_by_repair": 0,
+    "labels_true": 2,
+    "labels_read": 2,
+    "labels_kind_right": 2,
+    "labels_extra": 0,
+    "dims_true": 6,
+    "dims_read": 6,
+    "cost_usd": 0.00843
+   },
+   "terrace-hatched-scan": {
+    "wall_iou": 0.8901,
+    "shift": [
+     0.004,
+     -0.013
+    ],
+    "scale_error": 0.0001,
+    "openings": {
+     "true": 7,
+     "found": 12,
+     "matched": 6
+    },
+    "opening_precision": 0.5,
+    "opening_recall": 0.8571,
+    "recall_by_kind": {
+     "doors": 0.75,
+     "windows": 1.0
+    },
+    "opening_kind_accuracy": 0.6667,
+    "door_swing_accuracy": 1.0,
+    "doors_scored": 3,
+    "rooms": {
+     "true": 4,
+     "found": 3,
+     "matched": 3
+    },
+    "room_recall": 0.75,
+    "room_area_error": 0.016,
+    "room_kind_accuracy": 1.0,
+    "plan_errors": 0,
+    "scale_method": "dimensions",
+    "removed_by_repair": 0,
+    "labels_true": 4,
+    "labels_read": 4,
+    "labels_kind_right": 4,
+    "labels_extra": 0,
+    "dims_true": 7,
+    "dims_read": 7,
+    "cost_usd": 0.00973
+   },
+   "terrace-solid-rotate": {
+    "wall_iou": 0.9633,
+    "shift": [
+     -0.0,
+     -0.005
+    ],
+    "scale_error": 0.0,
+    "openings": {
+     "true": 7,
+     "found": 6,
+     "matched": 6
+    },
+    "opening_precision": 1.0,
+    "opening_recall": 0.8571,
+    "recall_by_kind": {
+     "doors": 0.75,
+     "windows": 1.0
+    },
+    "opening_kind_accuracy": 0.6667,
+    "door_swing_accuracy": 1.0,
+    "doors_scored": 3,
+    "rooms": {
+     "true": 4,
+     "found": 3,
+     "matched": 3
+    },
+    "room_recall": 0.75,
+    "room_area_error": 0.0061,
+    "room_kind_accuracy": 0.6667,
+    "plan_errors": 0,
+    "scale_method": "dimensions",
+    "removed_by_repair": 0,
+    "labels_true": 4,
+    "labels_read": 4,
+    "labels_kind_right": 3,
+    "labels_extra": 0,
+    "dims_true": 7,
+    "dims_read": 7,
+    "cost_usd": 0.00975
+   },
+   "threebay-grey-clutter": {
+    "wall_iou": 0.7995,
+    "shift": [
+     0.035,
+     0.022
+    ],
+    "scale_error": 0.0061,
+    "openings": {
+     "true": 13,
+     "found": 12,
+     "matched": 12
+    },
+    "opening_precision": 1.0,
+    "opening_recall": 0.9231,
+    "recall_by_kind": {
+     "doors": 1.0,
+     "passages": 0.0,
+     "windows": 1.0
+    },
+    "opening_kind_accuracy": 1.0,
+    "door_swing_accuracy": 1.0,
+    "doors_scored": 5,
+    "rooms": {
+     "true": 6,
+     "found": 5,
+     "matched": 5
+    },
+    "room_recall": 0.8333,
+    "room_area_error": 0.1269,
+    "room_kind_accuracy": 1.0,
+    "plan_errors": 0,
+    "scale_method": "areas",
+    "removed_by_repair": 0,
+    "labels_true": 6,
+    "labels_read": 6,
+    "labels_kind_right": 6,
+    "labels_extra": 0,
+    "dims_true": 0,
+    "dims_read": 0,
+    "cost_usd": 0.00788
+   },
+   "threebay-hatched-lowres": {
+    "wall_iou": 0.4572,
+    "shift": [
+     0.017,
+     0.082
+    ],
+    "scale_error": 0.022,
+    "openings": {
+     "true": 13,
+     "found": 8,
+     "matched": 8
+    },
+    "opening_precision": 1.0,
+    "opening_recall": 0.6154,
+    "recall_by_kind": {
+     "doors": 0.2,
+     "passages": 0.0,
+     "windows": 1.0
+    },
+    "opening_kind_accuracy": 1.0,
+    "door_swing_accuracy": 1.0,
+    "doors_scored": 1,
+    "rooms": {
+     "true": 6,
+     "found": 1,
+     "matched": 0
+    },
+    "room_recall": 0.0,
+    "room_area_error": null,
+    "room_kind_accuracy": null,
+    "plan_errors": 0,
+    "scale_method": "doors",
+    "removed_by_repair": 0,
+    "labels_true": 6,
+    "labels_read": 6,
+    "labels_kind_right": 6,
+    "labels_extra": 0,
+    "dims_true": 7,
+    "dims_read": 7,
+    "cost_usd": 0.01051
+   },
+   "threebed-bold-rotate": {
+    "wall_iou": 0.9744,
+    "shift": [
+     -0.001,
+     0.001
+    ],
+    "scale_error": 0.0,
+    "openings": {
+     "true": 13,
+     "found": 13,
+     "matched": 13
+    },
+    "opening_precision": 1.0,
+    "opening_recall": 1.0,
+    "recall_by_kind": {
+     "doors": 1.0,
+     "windows": 1.0
+    },
+    "opening_kind_accuracy": 1.0,
+    "door_swing_accuracy": 1.0,
+    "doors_scored": 6,
+    "rooms": {
+     "true": 6,
+     "found": 6,
+     "matched": 6
+    },
+    "room_recall": 1.0,
+    "room_area_error": 0.0034,
+    "room_kind_accuracy": 1.0,
+    "plan_errors": 0,
+    "scale_method": "dimensions",
+    "removed_by_repair": 0,
+    "labels_true": 6,
+    "labels_read": 6,
+    "labels_kind_right": 6,
+    "labels_extra": 0,
+    "dims_true": 9,
+    "dims_read": 9,
+    "cost_usd": 0.0
+   },
+   "threebed-grey-none": {
+    "wall_iou": 0.9615,
+    "shift": [
+     -0.007,
+     0.002
+    ],
+    "scale_error": 0.0011,
+    "openings": {
+     "true": 13,
+     "found": 13,
+     "matched": 13
+    },
+    "opening_precision": 1.0,
+    "opening_recall": 1.0,
+    "recall_by_kind": {
+     "doors": 1.0,
+     "windows": 1.0
+    },
+    "opening_kind_accuracy": 1.0,
+    "door_swing_accuracy": 1.0,
+    "doors_scored": 6,
+    "rooms": {
+     "true": 6,
+     "found": 6,
+     "matched": 6
+    },
+    "room_recall": 1.0,
+    "room_area_error": 0.002,
+    "room_kind_accuracy": 1.0,
+    "plan_errors": 0,
+    "scale_method": "areas",
+    "removed_by_repair": 0,
+    "labels_true": 6,
+    "labels_read": 6,
+    "labels_kind_right": 6,
+    "labels_extra": 0,
+    "dims_true": 0,
+    "dims_read": 0,
+    "cost_usd": 0.0
+   },
+   "twobed-bold-scan": {
+    "wall_iou": 0.9719,
+    "shift": [
+     0.003,
+     -0.0
+    ],
+    "scale_error": 0.0003,
+    "openings": {
+     "true": 12,
+     "found": 13,
+     "matched": 12
+    },
+    "opening_precision": 0.9231,
+    "opening_recall": 1.0,
+    "recall_by_kind": {
+     "doors": 1.0,
+     "passages": 1.0,
+     "windows": 1.0
+    },
+    "opening_kind_accuracy": 1.0,
+    "door_swing_accuracy": 1.0,
+    "doors_scored": 5,
+    "rooms": {
+     "true": 6,
+     "found": 6,
+     "matched": 6
+    },
+    "room_recall": 1.0,
+    "room_area_error": 0.0274,
+    "room_kind_accuracy": 1.0,
+    "plan_errors": 0,
+    "scale_method": "dimensions",
+    "removed_by_repair": 0,
+    "labels_true": 6,
+    "labels_read": 6,
+    "labels_kind_right": 6,
+    "labels_extra": 0,
+    "dims_true": 10,
+    "dims_read": 10,
+    "cost_usd": 0.0
+   },
+   "twobed-solid-lowres": {
+    "wall_iou": 0.9944,
+    "shift": [
+     -0.002,
+     0.002
+    ],
+    "scale_error": 0.0006,
+    "openings": {
+     "true": 12,
+     "found": 12,
+     "matched": 12
+    },
+    "opening_precision": 1.0,
+    "opening_recall": 1.0,
+    "recall_by_kind": {
+     "doors": 1.0,
+     "passages": 1.0,
+     "windows": 1.0
+    },
+    "opening_kind_accuracy": 1.0,
+    "door_swing_accuracy": 1.0,
+    "doors_scored": 5,
+    "rooms": {
+     "true": 6,
+     "found": 6,
+     "matched": 6
+    },
+    "room_recall": 1.0,
+    "room_area_error": 0.0027,
+    "room_kind_accuracy": 1.0,
+    "plan_errors": 0,
+    "scale_method": "dimensions",
+    "removed_by_repair": 0,
+    "labels_true": 6,
+    "labels_read": 6,
+    "labels_kind_right": 6,
+    "labels_extra": 0,
+    "dims_true": 10,
+    "dims_read": 10,
+    "cost_usd": 0.0
+   }
+  }
+ },
+ "cost_usd": 0.1523,
+ "notes": "dev set with threebay in place of corner; per-card max_tokens; unchanged cards from cache"
+}
