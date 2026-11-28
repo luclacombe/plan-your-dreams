@@ -10,6 +10,7 @@ from conftest import SHOT, FakeModels, make_run, verdict
 
 from plan_your_dreams import spec
 from plan_your_dreams.core import stages
+from plan_your_dreams.core.models import calibration
 from plan_your_dreams.core.runfolder import Run, read_json, write_json
 from plan_your_dreams.render import cli, loop
 from plan_your_dreams.render import stage as render_stage
@@ -33,7 +34,8 @@ def test_first_paint_passes_and_the_better_pass_is_chosen(frun: Run, models: Fak
     r = result(frun)
     assert r["outcome"] == "pass" and r["chosen"] == "paints/v1-2.png" and r["stopped_by"] is None
     assert models.n_paints() == 2 and models.n_judge() == 2
-    assert r["judge"]["calibration"] is None and len(r["judge"]["prompt_sha256"]) == 64
+    entry = calibration("judge", r["judge"]["model"], r["judge"]["prompt_sha256"])
+    assert r["judge"]["calibration"] == (entry["id"] if entry else None) and len(r["judge"]["prompt_sha256"]) == 64
     assert r["cost_usd"] == pytest.approx(2 * 0.04 + 2 * 0.002)
     assert all(len(a["calls"]) == 2 for a in r["attempts"])
     assert frun.info["stages"]["render"]["status"] == "done"
