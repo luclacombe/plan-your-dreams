@@ -26,7 +26,6 @@ from shapely.geometry import LineString, Polygon, box
 from shapely.ops import polylabel, unary_union
 
 from plan_your_dreams.core import geom
-from plan_your_dreams.synth.layout import wall_shapes
 
 TRUTH_SCHEMA = "dreams-synth.truth/0.1"  # not a pipeline contract: an eval dataset file
 
@@ -226,7 +225,7 @@ def _outline(cv: Canvas, shape: Any, w: int) -> None:
 def draw_walls(cv: Canvas, plan: dict) -> None:
     walls = geom.walls_by_id(plan)
     solid_walls = [w for w in plan["walls"] if w["kind"] != "railing"]
-    shapes = wall_shapes({"walls": solid_walls})
+    shapes = geom.wall_shapes({"walls": solid_walls})
     cuts = [_cut(o, walls[o["wall"]]) for o in plan["openings"] if walls[o["wall"]]["kind"] != "railing"]
     body = unary_union(shapes).difference(unary_union(cuts)) if cuts else unary_union(shapes)
     st = cv.style
@@ -409,9 +408,9 @@ def draw_dims(cv: Canvas, plan: dict) -> None:
     unit = cv.style.dims
     if unit == "none":
         return
-    shapes = wall_shapes({"walls": [w for w in plan["walls"] if w["kind"] != "railing"]})
+    shapes = geom.wall_shapes({"walls": [w for w in plan["walls"] if w["kind"] != "railing"]})
     minx, miny, maxx, maxy = unary_union(shapes).bounds
-    full = unary_union(wall_shapes(plan)).bounds
+    full = unary_union(geom.wall_shapes(plan)).bounds
     h = max(8, round(0.16 * cv.s))
     for horizontal in (True, False):
         axis = 0 if horizontal else 1
@@ -533,7 +532,7 @@ def draw_sheet(
     st = STYLES[style] if isinstance(style, str) else style
     pt = PERTURBS[perturb] if isinstance(perturb, str) else perturb
     rng = random.Random(f"{seed}-{st.name}-{pt.name}")
-    shapes = wall_shapes(plan)
+    shapes = geom.wall_shapes(plan)
     room_polys = [Polygon(r["polygon"]) for r in plan["rooms"]]
     minx, miny, maxx, maxy = unary_union(shapes + room_polys).bounds
     s = st.px_per_m
@@ -641,7 +640,7 @@ def with_style(name: str, **kw: Any) -> Style:
 
 
 def bbox_of(plan: dict) -> tuple[float, float, float, float]:
-    return unary_union(wall_shapes(plan)).bounds
+    return unary_union(geom.wall_shapes(plan)).bounds
 
 
 __all__ = ["PERTURBS", "STYLES", "LineString", "Perturb", "Style", "box", "draw_sheet", "metres_to_px"]

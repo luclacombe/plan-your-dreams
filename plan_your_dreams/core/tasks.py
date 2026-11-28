@@ -135,6 +135,7 @@ def _ask(run: Run, card: dict, previous: Any, errors: list[str]) -> tuple[Any, s
         stage=card["stage"],
         ref=card["id"],
         attempt=card["attempts"],
+        max_tokens=card.get("max_tokens", 8000),
     )
     return openrouter.parse_json(reply.text), reply.call_id
 

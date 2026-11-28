@@ -55,6 +55,11 @@
    "type": "string",
    "description": "result path in the run folder"
   },
+  "max_tokens": {
+   "type": "integer",
+   "minimum": 1,
+   "description": "longest reply allowed, in tokens (default 8000)"
+  },
   "input_hash": {
    "$ref": "#/$defs/sha256"
   },

@@ -170,6 +170,11 @@ def write_view(run: Run, gray: np.ndarray, box: tuple[int, int, int, int], rel: 
     return View(rel, box)
 
 
+# longest reply per card kind, in tokens: about twice the largest normal reply measured on the dev and held-out
+# sets (triage 1056, text 1532, symbols about 1850); one symbols reply ran away to 8000 before this cap.
+MAX_TOKENS = {"triage": 2000, "text": 3000, "symbols": 4000}
+
+
 def card(cid: str, kind: str, role: str, view: View, out: str, schema: dict) -> dict:
     return {
         "id": cid,
@@ -179,6 +184,7 @@ def card(cid: str, kind: str, role: str, view: View, out: str, schema: dict) -> 
         "inputs": [{"path": view.path, "about": "the image to read"}],
         "output_schema": schema,
         "output": out,
+        "max_tokens": MAX_TOKENS[kind],
     }
 
 

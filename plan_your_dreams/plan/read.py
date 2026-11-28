@@ -47,7 +47,7 @@ def read_page(gray: np.ndarray, region: Region, text: A.Text) -> tuple[A.Reading
     rd = A.read_geometry(gray, (x0, y0, x1, y1), text)
     rd.deskew_deg = ang
     if ang:
-        rd.plan["source"]["x_deskew_deg"] = round(ang, 3)
+        rd.plan["source"]["skew_deg"] = round(ang, 3)
     return rd, gray, m
 
 

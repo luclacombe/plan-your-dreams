@@ -29,27 +29,9 @@ OPENING_HEIGHT = {
 }
 
 
-def wall_shapes(plan: dict) -> list[Polygon]:
-    """footprint of every wall as drawn: flat ends where a wall ends free, square ends where it meets another
-    wall (so corners and T-junctions close). The same shapes are used to draw sheets and to score readings."""
-    flat = [geom.wall_footprint(w) for w in plan["walls"]]
-    out = []
-    for i, w in enumerate(plan["walls"]):
-        a, b = map(tuple, (w["a"], w["b"]))
-        d = geom.wall_dir(w)
-        ext = []
-        for end, _sign in ((a, -1.0), (b, 1.0)):
-            meets = any(j != i and f.distance(Point(end)) < 0.01 for j, f in enumerate(flat))
-            ext.append(w["thickness"] / 2 if meets else 0.0)
-        a2 = geom.add(a, geom.mul(d, -ext[0]))
-        b2 = geom.add(b, geom.mul(d, ext[1]))
-        out.append(geom.wall_footprint({**w, "a": a2, "b": b2}))
-    return out
-
-
 def rooms_from_walls(walls: list[dict], seeds: list[dict]) -> list[dict]:
     """room polygons: the free face of the plan that contains each seed, simplified, counter-clockwise."""
-    solid = unary_union(wall_shapes({"walls": walls}))
+    solid = unary_union(geom.wall_shapes({"walls": walls}))
     minx, miny, maxx, maxy = solid.bounds
     free = box(minx - 1, miny - 1, maxx + 1, maxy + 1).difference(solid)
     faces = list(free.geoms) if hasattr(free, "geoms") else [free]

@@ -37,9 +37,7 @@ GROUPS = {
 
 
 def _wall_shapes(plan: dict) -> list[Polygon]:
-    from plan_your_dreams.synth.layout import wall_shapes
-
-    return [p for p in wall_shapes(plan) if not p.is_empty]
+    return [p for p in geom.wall_shapes(plan) if not p.is_empty]
 
 
 def _raster(
@@ -171,7 +169,7 @@ SUMMARY = (
 def summarize(per_sheet: dict[str, dict[str, Any]]) -> dict[str, Any]:
     """means over sheets (scale error also as median and max), counts pooled for openings."""
     rows = [r for r in per_sheet.values() if "error" not in r]
-    out: dict[str, Any] = {"sheets": len(per_sheet), "failed": len(per_sheet) - len(rows)}
+    out: dict[str, Any] = {"n": len(per_sheet), "sheets": len(per_sheet), "failed": len(per_sheet) - len(rows)}
     for k in SUMMARY:
         vals = [r[k] for r in rows if r.get(k) is not None]
         out[k] = round(float(np.mean(vals)), 4) if vals else None

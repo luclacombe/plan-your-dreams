@@ -336,7 +336,7 @@ def chat(
             retry_timeouts=True,
         )
     if rec["finish_reason"] == "length":
-        raise BadReply(f"reply cut off at {max_tokens} tokens (call {rec['id']})")
+        raise BadReply(f"reply cut off at {max_tokens} tokens (call {rec['id']}): answer more briefly")
     return ChatReply(rec["reply_text"] or "", rec["finish_reason"], rec["usd"], rec["id"], rec["served"])
 
 

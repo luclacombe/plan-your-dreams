@@ -176,8 +176,17 @@ S["plan"] = schema(
     "Everything the floor plan says, in metres.",
     {
         "source": obj(
-            {"file": s(), "page": integer(minimum=1), "px_per_m": pos(), "origin_px": ref("xy")},
-            description="Plan image px -> metres: x = (px - ox) / px_per_m, y = (oy - py) / px_per_m.",
+            {
+                "file": s(),
+                "page": integer(minimum=1),
+                "px_per_m": pos(),
+                "origin_px": ref("xy"),
+                "skew_deg": {"type": "number", "description": "drawing turned counter-clockwise on the page"},
+            },
+            description=(
+                "Plan image px -> metres: turn the page clockwise by skew_deg about its centre (canvas size kept), "
+                "then x = (px - ox) / px_per_m, y = (oy - py) / px_per_m."
+            ),
         ),
         "storey": obj({"ceiling_height": pos(), "floor_level": integer(), "slab": nonneg()}, ["ceiling_height"]),
         "walls": arr(
@@ -595,6 +604,7 @@ S["task"] = schema(
         "inputs": arr(obj({"path": s(), "about": s()}, ["path"])),
         "output_schema": {"type": "object"},
         "output": s(description="result path in the run folder"),
+        "max_tokens": integer(minimum=1, description="longest reply allowed, in tokens (default 8000)"),
         "input_hash": ref("sha256"),
         "status": enum(["pending", "done", "failed"]),
         "attempts": integer(minimum=0),

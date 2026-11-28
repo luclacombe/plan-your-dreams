@@ -107,8 +107,9 @@ a calibration entry (at least 100 human labels, at least 30 of them good); other
 Human labels are keyed by image content hash, so they cannot attach to the wrong image.
 
 **Money is bounded.** Each call reserves its estimated cost against the run budget before it is sent (thread-safe,
-so parallel paints cannot overshoot together) and settles the real cost after. Render spreads the budget breadth
-first: every shot gets a first paint before any shot gets a retry.
+so parallel paints cannot overshoot together) and settles the real cost after. A call can still cost more than its
+estimate, so a run can end above its cap by that difference; each card's `max_tokens` (set from measured reply
+lengths) keeps it to cents. Render spreads the budget breadth first: every shot gets a first paint before any shot gets a retry.
 
 ## 6. Decisions
 

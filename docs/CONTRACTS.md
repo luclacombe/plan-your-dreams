@@ -69,7 +69,7 @@ its inputs and outputs in `run.json` when it finishes, so:
 ## Specs
 
 **plan.json (PlanSpec).** What the floor plan says.
-- `storey`: `ceiling_height` (default room height), `floor_level`, `slab`. `source` maps plan pixels to metres.
+- `storey`: `ceiling_height` (default room height), `floor_level`, `slab`. `source` maps plan pixels to metres (after turning the page back by `skew_deg`, when the drawing sat tilted).
 - `walls`: centreline `a -> b`, `thickness`, `kind`, `height` (null = default). "Left" of a wall is the side to the
   left when walking from `a` to `b`.
 - `openings`: on one wall; `at` = distance from `wall.a` to the opening centre, `width`, `height`, `sill`. Doors have
@@ -155,7 +155,7 @@ model, generation id, usage, real cost, latency, error) even when the call fails
 `ledger.jsonl`. A call refused with an HTTP error costs nothing; a timeout keeps its estimate.
 
 **Task cards** (`tasks/<id>.json`, `core/tasks.py`). One judgement step: `role`, `prompt`, `inputs` (images attached,
-text inlined), `output_schema` (for a contract, `spec.output_schema(name)`: self-contained, untagged), `output` path. `run_tasks(run, cards, check=..., workers=n)`:
+text inlined), `output_schema` (for a contract, `spec.output_schema(name)`: self-contained, untagged), `output` path, optional `max_tokens` (longest reply, default 8000). `run_tasks(run, cards, check=..., workers=n)`:
 - An answer must pass the schema and the stage's own `check(card, answer)` (the card is passed so one check can
   serve a batch of different cards); a rejected answer goes back to the model with the reasons (3 attempts). Unparseable or cut-off replies are retried; budget, credit and key errors are raised at once.
 - Answers are cached by a hash of the prompt, the input files' contents, the schema, the role and its model.

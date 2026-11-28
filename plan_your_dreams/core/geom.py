@@ -98,6 +98,25 @@ def wall_footprint(w: dict) -> Polygon:
     return LineString([w["a"], w["b"]]).buffer(w["thickness"] / 2, cap_style="flat")
 
 
+def wall_shapes(plan: dict) -> list[Polygon]:
+    """footprint of every wall as drawn: flat ends where a wall ends free, square ends where it meets another
+    wall (so corners and T-junctions close). Used to draw sheets, to score plan readings, and wherever a plan's
+    walls are needed as solid shapes."""
+    flat = [wall_footprint(w) for w in plan["walls"]]
+    out = []
+    for i, w in enumerate(plan["walls"]):
+        a, b = map(tuple, (w["a"], w["b"]))
+        d = wall_dir(w)
+        ext = []
+        for end in (a, b):
+            meets = any(j != i and f.distance(Point(end)) < 0.01 for j, f in enumerate(flat))
+            ext.append(w["thickness"] / 2 if meets else 0.0)
+        a2 = add(a, mul(d, -ext[0]))
+        b2 = add(b, mul(d, ext[1]))
+        out.append(wall_footprint({**w, "a": a2, "b": b2}))
+    return out
+
+
 def rooms_along(plan: dict, w: dict, side: str, step: float = 0.05) -> list[tuple[str, float, float]]:
     """[(room, t0, t1)] intervals along wall w where each room touches the given side, in order from a.
 

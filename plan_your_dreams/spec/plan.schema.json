@@ -24,6 +24,10 @@
     },
     "origin_px": {
      "$ref": "#/$defs/xy"
+    },
+    "skew_deg": {
+     "type": "number",
+     "description": "drawing turned counter-clockwise on the page"
     }
    },
    "required": [],
@@ -31,7 +35,7 @@
    "patternProperties": {
     "^x_": {}
    },
-   "description": "Plan image px -> metres: x = (px - ox) / px_per_m, y = (oy - py) / px_per_m."
+   "description": "Plan image px -> metres: turn the page clockwise by skew_deg about its centre (canvas size kept), then x = (px - ox) / px_per_m, y = (oy - py) / px_per_m."
   },
   "storey": {
    "type": "object",
