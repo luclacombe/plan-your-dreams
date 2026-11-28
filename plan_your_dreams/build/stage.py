@@ -1,16 +1,34 @@
 """Builder: the five spec files -> build/scene.blend and passes/<shot>/ (Blender).
 
-Stage interface (core/stages.py): NAME, inputs(run), outputs(run), run(run, **opts).
-Spec: docs/specs/03-builder.md.
+Stage interface (core/stages.py): NAME, inputs(run), outputs(run), run(run, **opts). Spec: docs/specs/03-builder.md.
+
+Three layers: geometry in normal Python (scene.py -> build/scene.json), a thin Blender script that instantiates it
+and renders clay, id, id_glass, depth and normal (blender/scene_script.py, run through core.tools.run_blender), and
+post-processing in numpy (post.py: lines.png and objects.json).
 """
 
 from __future__ import annotations
 
+import json
+import shutil
+import time
+from pathlib import Path
 from typing import Any
 
-from plan_your_dreams.core.runfolder import Run
+import numpy as np
+from PIL import Image
+
+from plan_your_dreams import spec
+from plan_your_dreams.build import post
+from plan_your_dreams.build.scene import build_scene
+from plan_your_dreams.core import tools
+from plan_your_dreams.core.runfolder import Run, write_json
+from plan_your_dreams.spec import checks
 
 NAME = "build"
+DEFAULT_SAMPLES = 32  # Cycles samples of the clay pass (denoised): about 25 s a shot on a recent 8-core laptop
+SCRIPT = Path(__file__).parent / "blender" / "scene_script.py"
+SPEC_NAMES = ("plan", "site", "style", "furnish", "shots")
 
 
 def inputs(run: Run) -> list[str]:
@@ -21,5 +39,68 @@ def outputs(run: Run) -> list[str]:
     return ["build/scene.blend", "passes"]
 
 
-def run(run: Run, **opts: Any) -> None:
-    raise NotImplementedError("stage 'build' is not built yet (docs/specs/03-builder.md)")
+def load_specs(run: Run) -> dict[str, Any]:
+    specs = {n: run.load(n) for n in SPEC_NAMES}
+    errs = (
+        checks.plan_errors(specs["plan"])
+        + checks.furnish_errors(specs["plan"], specs["furnish"])
+        + checks.shots_errors(specs["plan"], specs["shots"], specs["furnish"])
+    )
+    if errs:
+        raise spec.SpecError("specs do not pass the cross checks", errs)
+    return specs
+
+
+def run(run: Run, shots: list[str] | None = None, gpu: bool = False, samples: int | None = None, **opts: Any) -> None:
+    t0 = time.time()
+    specs = load_specs(run)
+    scene = build_scene(specs)
+    known = list(scene.shots)
+    unknown = [s for s in shots or [] if s not in known]
+    if unknown:
+        raise ValueError(f"unknown shot(s) {', '.join(unknown)}; the run has {', '.join(known)}")
+    todo = shots or known
+    for w in scene.warnings:
+        print(f"warning: {w}")
+    write_json(run.path("build", "scene.json"), scene.to_json())
+    job = {
+        "scene": str(run.path("build", "scene.json")),
+        "blend": str(run.path("build", "scene.blend")),
+        "out": str(run.path("passes")),
+        "shots": todo,
+        "gpu": gpu,
+        "samples": samples or DEFAULT_SAMPLES,
+    }
+    write_json(run.path("build", "job.json"), job)
+    t_geom = time.time() - t0
+    tools.run_blender(SCRIPT, [run.path("build", "job.json")], log=run.path("build", "blender.log"))
+    t_blender = time.time() - t0 - t_geom
+
+    for sid in todo:
+        d = run.path("passes", sid)
+        s = scene.shots[sid]
+        edges = post.lines_for_shot(d, s["near"], s["far"])
+        Image.fromarray(edges).save(d / "lines.png", optimize=True)
+        doc = post.objects_doc(sid, s, scene.shot_objects(sid))
+        spec.validate(doc, "objects", what=f"{sid}/objects.json")
+        errs = checks.objects_errors(doc)
+        if errs:
+            raise spec.SpecError(f"{sid}/objects.json", errs)
+        write_json(d / "objects.json", doc)
+        lines_share = float((edges == 0).mean())
+        print(f"{sid}: {len(doc['objects'])} objects, lines cover {lines_share:.1%}")
+
+    if not shots:  # a full run: drop passes of shots that no longer exist
+        for old in run.path("passes").iterdir():
+            if old.is_dir() and old.name not in known:
+                shutil.rmtree(old)
+    post.contact_sheet(run.path("passes"), todo, run.path("work", "build", "contact.png"))
+    timing = {
+        "geometry_s": round(t_geom, 1),
+        "blender_s": round(t_blender, 1),
+        "shots": todo,
+        "objects": len(scene.objects),
+    }
+    write_json(run.path("work", "build", "timing.json"), timing)
+    print(f"build: {json.dumps(timing)}")
+    _ = np  # numpy is used by post; imported here so a missing install fails at import, not mid-run
