@@ -1,0 +1,14 @@
+{
+ "angled": [["solid", "none"], ["hatched", "rotate"]],
+ "balcony": [["hatched", "scan"], ["grey", "lowres"]],
+ "corridor": [["grey", "clutter"], ["bold", "none"]],
+ "loft": [["bold", "rotate"], ["solid", "scan"]],
+ "lshape": [["solid", "lowres"], ["hatched", "clutter"]],
+ "onebed": [["hatched", "none"], ["grey", "rotate"]],
+ "sample01": [["grey", "scan"], ["bold", "lowres"]],
+ "studio": [["bold", "clutter"], ["solid", "none"]],
+ "terrace": [["solid", "rotate"], ["hatched", "scan"]],
+ "threebay": [["hatched", "lowres"], ["grey", "clutter"]],
+ "threebed": [["grey", "none"], ["bold", "rotate"]],
+ "twobed": [["bold", "scan"], ["solid", "lowres"]]
+}

@@ -18,11 +18,12 @@ Nothing here is committed except the hand-made specs; the sheets live in a cache
 
 - **Dev set** (24 sheets, 12 specs x 2 styles): hand-made PlanSpecs in `specs/` (made by `make_specs.py`, which
   also copies the sample) drawn by `synth` in four drafting styles (solid, hatched, grey, bold) with one perturbation
-  each (none, rotate, scan, lowres, clutter).
+  each (none, rotate, scan, lowres, clutter). `devset.json` pins each spec's two sheets, so adding a layout never
+  redraws the others (a redrawn sheet changes the dataset hash and misses the card cache).
 
   ```bash
   uv run python evals/plan/make_specs.py
-  uv run dreams synth devset evals/plan/specs -o ~/.cache/plan-your-dreams/devset
+  uv run dreams synth devset evals/plan/specs -o ~/.cache/plan-your-dreams/devset   # styles from devset.json
   ```
 
 - **Held-out set** (10 sheets): the first 10 plans of CubiCasa5K's own test split in `high_quality_architectural`

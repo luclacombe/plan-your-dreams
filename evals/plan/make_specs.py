@@ -362,7 +362,8 @@ def threebay() -> dict:
 
 
 LAYOUTS = {
-    f.__name__: f for f in (studio, onebed, corridor, twobed, lshape, balcony, angled, threebed, loft, terrace, threebay)
+    f.__name__: f
+    for f in (studio, onebed, corridor, twobed, lshape, balcony, angled, threebed, loft, terrace, threebay)
 }
 
 

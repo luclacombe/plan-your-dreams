@@ -31,20 +31,37 @@ def write_sheet(plan: dict, out: Path, style: str = "solid", perturb: str = "non
     return truth
 
 
-def dev_manifest(specs: list[Path]) -> list[tuple[Path, str, str]]:
-    """(spec, style, perturbation) per dev sheet: 2 sheets per spec, styles and perturbations rotating."""
+def dev_manifest(specs: list[Path], fixed: dict[str, list[list[str]]] | None = None) -> list[tuple[Path, str, str]]:
+    """(spec, style, perturbation) per dev sheet, 2 sheets per spec. A spec in `fixed` keeps its sheets; the others
+    take the next styles and perturbations in the rotation, so adding a layout never redraws the existing sheets
+    (which would change the dataset and miss the eval's card cache)."""
+    fixed = fixed or {}
     out = []
-    k = 0
-    for i, sp in enumerate(sorted(specs)):
+    for sp in sorted(specs):
+        out += [(sp, style, perturb) for style, perturb in fixed.get(sp.stem, [])]
+    new = [sp for sp in sorted(specs) if sp.stem not in fixed]
+    i, k = len(fixed), 2 * len(fixed)
+    for sp in new:
         for j in range(2):
             out.append((sp, DEV_STYLES[(i + j) % len(DEV_STYLES)], DEV_PERTURBS[k % len(DEV_PERTURBS)]))
             k += 1
+        i += 1
     return out
 
 
-def write_devset(specs_dir: Path, out_dir: Path) -> list[Path]:
+def write_devset(specs_dir: Path, out_dir: Path, manifest: Path | None = None) -> list[Path]:
+    """draws the dev set. With a manifest (json: spec name -> [[style, perturbation], ...]), listed specs keep their
+    sheets and the manifest is rewritten to list every spec drawn."""
+    fixed = json.loads(manifest.read_text(encoding="utf-8")) if manifest and manifest.exists() else {}
+    sheets = dev_manifest(list(Path(specs_dir).glob("*.json")), fixed)
+    if manifest:
+        listing: dict[str, list[list[str]]] = {}
+        for sp, style, perturb in sheets:
+            listing.setdefault(sp.stem, []).append([style, perturb])
+        rows = ",\n".join(f" {json.dumps(name)}: {json.dumps(pairs)}" for name, pairs in sorted(listing.items()))
+        manifest.write_text("{\n" + rows + "\n}\n", encoding="utf-8")
     paths = []
-    for sp, style, perturb in dev_manifest(list(Path(specs_dir).glob("*.json"))):
+    for sp, style, perturb in sheets:
         plan = json.loads(sp.read_text(encoding="utf-8"))
         p = Path(out_dir) / f"{sp.stem}-{style}-{perturb}.png"
         write_sheet(plan, p, style, perturb)

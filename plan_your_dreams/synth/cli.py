@@ -22,7 +22,7 @@ def cmd_sheet(a: argparse.Namespace) -> int:
 def cmd_devset(a: argparse.Namespace) -> int:
     from plan_your_dreams.synth.sheets import write_devset
 
-    paths = write_devset(Path(a.specs), Path(a.out))
+    paths = write_devset(Path(a.specs), Path(a.out), Path(a.manifest) if a.manifest else None)
     print(f"{len(paths)} sheets -> {a.out}")
     return 0
 
@@ -52,6 +52,7 @@ def register(sub: argparse._SubParsersAction) -> None:
     d = ss.add_parser("devset", help="draw the plan-reading dev set (every spec in two styles, with perturbations)")
     d.add_argument("specs", nargs="?", default="evals/plan/specs", help="folder of PlanSpecs")
     d.add_argument("-o", "--out", required=True, help="output folder (keep it out of the repo)")
+    d.add_argument("--manifest", default="evals/plan/devset.json", help="which styles each spec keeps ('' for none)")
     d.set_defaults(func=cmd_devset)
     h = ss.add_parser("heldout", help="fetch a fixed CubiCasa5K subset and convert it (never committed)")
     h.add_argument("-o", "--out", required=True, help="output folder (keep it out of the repo)")
