@@ -322,9 +322,47 @@ def terrace() -> dict:
     return make_plan(w, o, r, fx)
 
 
+def threebay() -> dict:
+    """three bays side by side: bedrooms open off the living room, a wide doorway to the hall, windows on two
+    facades (a corner window in the east bedroom) and a high bathroom window."""
+    w = outline("e", [(0, 0), (11.4, 0), (11.4, 7.2), (0, 7.2)], [F, F, X, P])
+    w += [
+        wall("w_mid", (0, 4.4), (11.4, 4.4)),
+        wall("w_w", (3.6, 0), (3.6, 7.2)),
+        wall("w_e", (8.4, 0), (8.4, 7.2)),
+    ]
+    o = [
+        opening(w, "d_front", "e2", "front_door", 6.0, 0.93, hinge="b", swing="hall"),
+        opening(w, "o_living", "w_mid", "opening", 6.0, 1.6),
+        opening(w, "d_study", "w_w", "door", 5.8, 0.8, hinge="a", swing="study"),
+        opening(w, "d_bath", "w_e", "door", 5.6, 0.8, hinge="a", swing="bath"),
+        opening(w, "d_bed1", "w_w", "door", 3.4, 0.83, hinge="b", swing="bedroom1"),
+        opening(w, "d_bed2", "w_e", "door", 3.4, 0.83, hinge="b", swing="bedroom2"),
+        opening(w, "win_bed1", "e0", "window", 1.8, 1.6),
+        opening(w, "win_l1", "e0", "window", 4.8, 1.6),
+        opening(w, "win_l2", "e0", "window", 7.2, 1.6),
+        opening(w, "win_bed2", "e0", "window", 9.9, 1.6),
+        opening(w, "win_bed2_e", "e1", "window", 2.2, 1.2),
+        opening(w, "win_bath", "e1", "window", 5.8, 0.8, sill=1.4),
+        opening(w, "win_study", "e2", "window", 1.8, 1.2),
+    ]
+    r = [
+        room("living", "Living / kitchen", "living_kitchen", 6, 2.2),
+        room("hall", "Hall", "hall", 6, 5.8),
+        room("bedroom1", "Bedroom", "bedroom", 1.8, 2.2),
+        room("study", "Study", "study", 1.8, 5.8),
+        room("bedroom2", "Bedroom 2", "bedroom", 9.9, 2.2),
+        room("bath", "Bathroom", "bathroom", 9.9, 5.8),
+    ]
+    fx = [
+        fixture("shower", "shower", "bath", (10.8, 6.6), 0),
+        fixture("toilet", "toilet", "bath", (9.4, 6.775), -90),
+    ]
+    return make_plan(w, o, r, fx)
+
 
 LAYOUTS = {
-    f.__name__: f for f in (studio, onebed, corridor, twobed, lshape, balcony, angled, threebed, loft, terrace)
+    f.__name__: f for f in (studio, onebed, corridor, twobed, lshape, balcony, angled, threebed, loft, terrace, threebay)
 }
 
 
