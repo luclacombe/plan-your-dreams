@@ -1,0 +1,396 @@
+{
+ "schema": "dreams.eval/0.1",
+ "name": "plan-reading",
+ "created": "2026-11-27T10:40:40+00:00",
+ "git": {
+  "sha": "e695610bc19e421927862b8d3af3f64b08d4bbfd",
+  "dirty": false
+ },
+ "dataset": {
+  "name": "heldout",
+  "sha256": "296aa13906a68f6884452b68c0b258d3ade833b91d41c069751a332e3e032bf5",
+  "n": 20,
+  "public": true
+ },
+ "models": {
+  "plan_triage": "anthropic/claude-haiku-5.5",
+  "plan_reader": "google/gemini-4-argon"
+ },
+ "prompts": {
+  "plan_triage": "be07cd707e916311160be62e27ba5844b118f431aba8eb938bc54685ffe7cfb9",
+  "plan_text": "4109de3041092104d576283380a946a6ab7396126be5057efea57471f0701e4d",
+  "plan_symbols": "f8c42e27ddff110f6463101a3848164a5ae469d7dc473eaa22069a818fd95436"
+ },
+ "metrics": {
+  "sheets": 10,
+  "failed": 0,
+  "wall_iou": 0.1014,
+  "opening_precision": 0.0607,
+  "opening_recall": 0.1685,
+  "opening_kind_accuracy": 0.5019,
+  "door_swing_accuracy": 0.0667,
+  "scale_error": 0.4057,
+  "room_recall": 0.0525,
+  "room_area_error": 0.1825,
+  "room_kind_accuracy": 0.5714,
+  "scale_error_median": 0.1846,
+  "scale_error_max": 0.8647,
+  "scale_within_2pct": 0.0,
+  "openings_pooled": {
+   "true": 239,
+   "found": 960,
+   "matched": 48,
+   "precision": 0.05,
+   "recall": 0.2008
+  },
+  "recall_by_kind": {
+   "doors": 0.1786,
+   "windows": 0.174
+  },
+  "sheets_answered_from_cache": 10,
+  "per_sheet": {
+   "cc-1191": {
+    "wall_iou": 0.2412,
+    "shift": [
+     -0.049,
+     0.191
+    ],
+    "scale_error": 0.0201,
+    "openings": {
+     "true": 41,
+     "found": 296,
+     "matched": 23
+    },
+    "opening_precision": 0.0777,
+    "opening_recall": 0.561,
+    "recall_by_kind": {
+     "doors": 0.7059,
+     "windows": 0.4583
+    },
+    "opening_kind_accuracy": 0.5652,
+    "door_swing_accuracy": 0.0833,
+    "doors_scored": 12,
+    "rooms": {
+     "true": 18,
+     "found": 36,
+     "matched": 7
+    },
+    "room_recall": 0.3889,
+    "room_area_error": 0.2017,
+    "room_kind_accuracy": 0.7143,
+    "plan_errors": 0,
+    "scale_method": "dimensions",
+    "removed_by_repair": 27,
+    "cost_usd": 0
+   },
+   "cc-2011": {
+    "wall_iou": 0.0114,
+    "shift": [
+     -36.874,
+     -29.355
+    ],
+    "scale_error": 0.8471,
+    "openings": {
+     "true": 28,
+     "found": 54,
+     "matched": 0
+    },
+    "opening_precision": 0.0,
+    "opening_recall": 0.0,
+    "recall_by_kind": {
+     "doors": 0.0,
+     "windows": 0.0
+    },
+    "opening_kind_accuracy": null,
+    "door_swing_accuracy": null,
+    "doors_scored": 0,
+    "rooms": {
+     "true": 17,
+     "found": 0,
+     "matched": 0
+    },
+    "room_recall": 0.0,
+    "room_area_error": null,
+    "room_kind_accuracy": null,
+    "plan_errors": 0,
+    "scale_method": "doors",
+    "removed_by_repair": 8,
+    "cost_usd": 0
+   },
+   "cc-2014": {
+    "wall_iou": 0.082,
+    "shift": [
+     0.031,
+     0.88
+    ],
+    "scale_error": 0.0811,
+    "openings": {
+     "true": 17,
+     "found": 117,
+     "matched": 8
+    },
+    "opening_precision": 0.0684,
+    "opening_recall": 0.4706,
+    "recall_by_kind": {
+     "doors": 0.5,
+     "windows": 0.4444
+    },
+    "opening_kind_accuracy": 0.375,
+    "door_swing_accuracy": 0.25,
+    "doors_scored": 4,
+    "rooms": {
+     "true": 12,
+     "found": 8,
+     "matched": 1
+    },
+    "room_recall": 0.0833,
+    "room_area_error": 0.0985,
+    "room_kind_accuracy": 0.0,
+    "plan_errors": 0,
+    "scale_method": "dimensions",
+    "removed_by_repair": 8,
+    "cost_usd": 0
+   },
+   "cc-2085": {
+    "wall_iou": 0.0499,
+    "shift": [
+     2.124,
+     1.668
+    ],
+    "scale_error": 0.0983,
+    "openings": {
+     "true": 39,
+     "found": 41,
+     "matched": 6
+    },
+    "opening_precision": 0.1463,
+    "opening_recall": 0.1538,
+    "recall_by_kind": {
+     "doors": 0.25,
+     "windows": 0.087
+    },
+    "opening_kind_accuracy": 0.5,
+    "door_swing_accuracy": 0.0,
+    "doors_scored": 3,
+    "rooms": {
+     "true": 19,
+     "found": 1,
+     "matched": 1
+    },
+    "room_recall": 0.0526,
+    "room_area_error": 0.2474,
+    "room_kind_accuracy": 1.0,
+    "plan_errors": 0,
+    "scale_method": "dimensions",
+    "removed_by_repair": 4,
+    "cost_usd": 0
+   },
+   "cc-2090": {
+    "wall_iou": 0.2126,
+    "shift": [
+     0.375,
+     2.014
+    ],
+    "scale_error": 0.1235,
+    "openings": {
+     "true": 8,
+     "found": 4,
+     "matched": 0
+    },
+    "opening_precision": 0.0,
+    "opening_recall": 0.0,
+    "recall_by_kind": {
+     "doors": 0.0,
+     "windows": 0.0
+    },
+    "opening_kind_accuracy": null,
+    "door_swing_accuracy": null,
+    "doors_scored": 0,
+    "rooms": {
+     "true": 6,
+     "found": 2,
+     "matched": 0
+    },
+    "room_recall": 0.0,
+    "room_area_error": null,
+    "room_kind_accuracy": null,
+    "plan_errors": 0,
+    "scale_method": "doors",
+    "removed_by_repair": 0,
+    "cost_usd": 0
+   },
+   "cc-22": {
+    "wall_iou": 0.0098,
+    "shift": [
+     -39.841,
+     -41.348
+    ],
+    "scale_error": 0.8353,
+    "openings": {
+     "true": 26,
+     "found": 185,
+     "matched": 0
+    },
+    "opening_precision": 0.0,
+    "opening_recall": 0.0,
+    "recall_by_kind": {
+     "doors": 0.0,
+     "windows": 0.0
+    },
+    "opening_kind_accuracy": null,
+    "door_swing_accuracy": null,
+    "doors_scored": 0,
+    "rooms": {
+     "true": 16,
+     "found": 74,
+     "matched": 0
+    },
+    "room_recall": 0.0,
+    "room_area_error": null,
+    "room_kind_accuracy": null,
+    "plan_errors": 0,
+    "scale_method": "doors",
+    "removed_by_repair": 25,
+    "cost_usd": 0
+   },
+   "cc-2207": {
+    "wall_iou": 0.0095,
+    "shift": [
+     -60.444,
+     -34.744
+    ],
+    "scale_error": 0.8588,
+    "openings": {
+     "true": 27,
+     "found": 126,
+     "matched": 2
+    },
+    "opening_precision": 0.0159,
+    "opening_recall": 0.0741,
+    "recall_by_kind": {
+     "doors": 0.1429,
+     "windows": 0.0
+    },
+    "opening_kind_accuracy": 0.0,
+    "door_swing_accuracy": 0.0,
+    "doors_scored": 1,
+    "rooms": {
+     "true": 17,
+     "found": 36,
+     "matched": 0
+    },
+    "room_recall": 0.0,
+    "room_area_error": null,
+    "room_kind_accuracy": null,
+    "plan_errors": 0,
+    "scale_method": "doors",
+    "removed_by_repair": 16,
+    "cost_usd": 0
+   },
+   "cc-2504": {
+    "wall_iou": 0.2877,
+    "shift": [
+     2.469,
+     1.439
+    ],
+    "scale_error": 0.0824,
+    "openings": {
+     "true": 15,
+     "found": 9,
+     "matched": 2
+    },
+    "opening_precision": 0.2222,
+    "opening_recall": 0.1333,
+    "recall_by_kind": {
+     "doors": 0.0,
+     "windows": 0.25
+    },
+    "opening_kind_accuracy": 1.0,
+    "door_swing_accuracy": null,
+    "doors_scored": 0,
+    "rooms": {
+     "true": 8,
+     "found": 1,
+     "matched": 0
+    },
+    "room_recall": 0.0,
+    "room_area_error": null,
+    "room_kind_accuracy": null,
+    "plan_errors": 0,
+    "scale_method": "doors",
+    "removed_by_repair": 1,
+    "cost_usd": 0
+   },
+   "cc-2530": {
+    "wall_iou": 0.1024,
+    "shift": [
+     0.559,
+     -2.045
+    ],
+    "scale_error": 0.2457,
+    "openings": {
+     "true": 24,
+     "found": 91,
+     "matched": 7
+    },
+    "opening_precision": 0.0769,
+    "opening_recall": 0.2917,
+    "recall_by_kind": {
+     "doors": 0.1875,
+     "windows": 0.5
+    },
+    "opening_kind_accuracy": 0.5714,
+    "door_swing_accuracy": 0.0,
+    "doors_scored": 3,
+    "rooms": {
+     "true": 20,
+     "found": 9,
+     "matched": 0
+    },
+    "room_recall": 0.0,
+    "room_area_error": null,
+    "room_kind_accuracy": null,
+    "plan_errors": 0,
+    "scale_method": "dimensions",
+    "removed_by_repair": 14,
+    "cost_usd": 0
+   },
+   "cc-2536": {
+    "wall_iou": 0.0072,
+    "shift": [
+     -38.3,
+     -32.246
+    ],
+    "scale_error": 0.8647,
+    "openings": {
+     "true": 14,
+     "found": 37,
+     "matched": 0
+    },
+    "opening_precision": 0.0,
+    "opening_recall": 0.0,
+    "recall_by_kind": {
+     "doors": 0.0,
+     "windows": 0.0
+    },
+    "opening_kind_accuracy": null,
+    "door_swing_accuracy": null,
+    "doors_scored": 0,
+    "rooms": {
+     "true": 10,
+     "found": 7,
+     "matched": 0
+    },
+    "room_recall": 0.0,
+    "room_area_error": null,
+    "room_kind_accuracy": null,
+    "plan_errors": 0,
+    "scale_method": "doors",
+    "removed_by_repair": 1,
+    "cost_usd": 0
+   }
+  }
+ },
+ "cost_usd": 0,
+ "notes": "held-out re-measured from the card cache after a crash fix (no tuning)"
+}
