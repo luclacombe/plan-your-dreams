@@ -1,0 +1,38 @@
+{
+ "schema": "dreams.eval/0.1",
+ "name": "judge-calibration",
+ "created": "2026-11-27T09:42:22+00:00",
+ "git": {
+  "sha": "df76d71e329ecee70419101c5a214f0188302398",
+  "dirty": true
+ },
+ "dataset": {
+  "name": "calib",
+  "sha256": "1a3f7408f0d0fe23a524497f2b44f7278fe6aa045de019a457c8b1174067572d",
+  "n": 11,
+  "public": false
+ },
+ "models": {
+  "judge": "google/gemini-4-argon"
+ },
+ "prompts": {
+  "judge": "5a479e1d5ab9aa290eaecaf4bfb418062e75641d747142fde54603bd7f830cb2"
+ },
+ "metrics": {
+  "n": 110,
+  "good": 48,
+  "bad": 62,
+  "keeps_good": 0.312,
+  "passes_bad": 0.081,
+  "accuracy": 0.655,
+  "keeps_good_or_edits": 0.646,
+  "passes_bad_or_edits": 0.21,
+  "auc_score": 0.758,
+  "failed": 0,
+  "unmatched_labels": 0,
+  "seeded_verdicts": 110,
+  "usd_per_image": 0.0
+ },
+ "cost_usd": 0,
+ "notes": "prototype human labels, rounds 2-7, stratified 110 (48 good); adapted clay and checklists; all verdicts reused from the two earlier runs"
+}
