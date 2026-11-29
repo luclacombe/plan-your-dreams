@@ -1,9 +1,15 @@
-"""Held-out set: a fixed subset of CubiCasa5K (Kalervo et al. 2019, CC BY-NC 4.0), real drawings with annotated
-walls, openings and rooms. Fetched on demand into a cache outside the repository, never committed.
+"""Real-drawing sets: fixed subsets of CubiCasa5K (Kalervo et al. 2019, CC BY-NC 4.0), real drawings with annotated
+walls, openings, rooms, columns and fixed furniture. Fetched on demand into a cache outside the repository, never
+committed.
 
-The archive is 5.5 GB; only its zip directory and the chosen plans are read, with HTTP range requests. The subset
-is the first `n` plans of the dataset's own test split in its `high_quality_architectural` folder that convert
-cleanly, so it is the same on every machine.
+The archive is 5.5 GB; only its zip directory and the chosen plans are read, with HTTP range requests. Two splits
+are pinned by name in `heldout_manifest.json` (`splits`), with the sha256 of every file:
+
+- `dev` (30 plans): for tuning. The three plans the 29 Nov model probe read (2014, 22, 2504) are here, because
+  development uses those readings; the rest are the first plans of the dataset's own val split.
+- `heldout` (20 plans): never tuned on. The first plans of the dataset's own test split, minus those three.
+
+`build(out, n)` (the first n test plans) is kept for the older `heldout` command.
 
 Conversion (`model.svg` -> PlanSpec): SVG units are centimetres and match `F1_scaled.png` pixel for pixel, so the
 truth scale is 100 px/m. Walls are mitred quadrilaterals: the mid-points of the two short edges give the
@@ -76,7 +82,33 @@ class Mismatch(Unavailable):
     """a downloaded file is not the one the manifest pins: the dataset changed, or the cache is damaged."""
 
 
-MANIFEST = json.loads(Path(__file__).with_name("heldout_manifest.json").read_text(encoding="utf-8"))["files"]
+_MANIFEST_FILE = json.loads(Path(__file__).with_name("heldout_manifest.json").read_text(encoding="utf-8"))
+MANIFEST: dict[str, str] = _MANIFEST_FILE["files"]
+SPLITS: dict[str, list[str]] = _MANIFEST_FILE.get("splits", {})
+ANNOTATED = ["walls", "doors", "windows", "rooms", "columns", "fixtures"]  # what CubiCasa's truth covers
+
+# CubiCasa FixedFurniture class (last word) -> plan fixture kind; anything else (closets, sauna benches, ...) is left
+# out of the truth because a plan reading is not asked for it
+FIXTURE_KINDS = {
+    "Toilet": "toilet",
+    "Sink": "sink",
+    "DoubleSink": "sink",
+    "DoubleSinkRight": "sink",
+    "RoundSink": "sink",
+    "Shower": "shower",
+    "ShowerCab": "shower",
+    "Bathtub": "bathtub",
+    "BaseCabinet": "kitchen_run",
+    "IntegratedStove": "hob",
+    "Stove": "hob",
+    "Refrigerator": "fridge",
+    "WashingMachine": "washer",
+    "TumbleDryer": "dryer",
+    "Dishwasher": "dishwasher",
+    "Fireplace": "fireplace",
+    "FireplaceCorner": "fireplace",
+}
+WET = {"bathroom", "toilet", "utility"}
 
 
 def _check(item: str, d: Path) -> None:
@@ -133,20 +165,29 @@ def _remote_zip() -> zipfile.ZipFile:
         raise Unavailable(f"{URL}: {e}") from e
 
 
-def fetch(n: int, cache: Path) -> list[Path]:
-    """the raw folders (model.svg + F1_scaled.png) of the first n candidates, from the cache or the archive."""
-    raw = cache / "raw"
-    order_file = cache / "test_order.txt"
-    z = None
+def order(split: str, cache: Path) -> list[str]:
+    """the dataset's own order of a split (test, val, train) in high_quality_architectural, cached."""
+    order_file = cache / f"{split}_order.txt"
     if not order_file.exists():
         z = _remote_zip()
-        order = [x.strip("/") for x in z.read("cubicasa5k/test.txt").decode().split()]
-        order = [x for x in order if x.startswith("high_quality_architectural/")]
+        items = [x.strip("/") for x in z.read(f"cubicasa5k/{split}.txt").decode().split()]
+        items = [x for x in items if x.startswith("high_quality_architectural/")]
         cache.mkdir(parents=True, exist_ok=True)
-        order_file.write_text("\n".join(order) + "\n", encoding="utf-8")
-    order = order_file.read_text(encoding="utf-8").split()
+        order_file.write_text("\n".join(items) + "\n", encoding="utf-8")
+    return order_file.read_text(encoding="utf-8").split()
+
+
+def fetch(n: int, cache: Path) -> list[Path]:
+    """the raw folders (model.svg + F1_scaled.png) of the first n test plans, from the cache or the archive."""
+    return fetch_items(order("test", cache)[:n], cache)
+
+
+def fetch_items(items: list[str], cache: Path) -> list[Path]:
+    """the raw folders of these items (e.g. high_quality_architectural/2014), from the cache or the archive."""
+    raw = cache / "raw"
+    z = None
     out = []
-    for item in order[:n]:
+    for item in items:
         d = raw / item.replace("/", "-")
         fresh = not (d / "model.svg").exists() or not (d / "F1_scaled.png").exists()
         if fresh:
@@ -190,7 +231,10 @@ def _walk(el: ET.Element, m: np.ndarray, out: list[tuple[ET.Element, np.ndarray]
 def _points(el: ET.Element | None, m: np.ndarray) -> np.ndarray | None:
     if el is None or not el.get("points"):
         return None
-    p = np.array([[float(v) for v in q.split(",")[:2]] for q in el.get("points", "").split()], float)
+    nums = [float(v) for v in re.findall(r"-?\d+(?:\.\d+)?(?:e-?\d+)?", el.get("points", ""))]
+    if len(nums) < 6:
+        return None
+    p = np.array(nums[: len(nums) // 2 * 2], float).reshape(-1, 2)  # "x,y x,y" and "x y x y" both occur
     return (m[:2, :2] @ p.T).T + m[:2, 2]
 
 
@@ -251,12 +295,28 @@ def convert(svg: Path, height: float) -> tuple[dict, list[float]]:
     root = ET.parse(svg).getroot()
     groups: list[tuple[ET.Element, np.ndarray]] = []
     _walk(root, _matrix(root.get("transform")), groups)
-    walls, openings, rooms, pending = [], [], [], []
+    walls, openings, rooms, pending, items = [], [], [], [], []
     xs: list[float] = []
     ys: list[float] = []
     for g, m in groups:
         cls = g.get("class", "")
         first = cls.split(" ")[0]
+        if first == "Column":
+            p = _points(g.find(NS + "polygon"), m)
+            c = g.find(NS + "circle")
+            if p is None and c is not None:
+                cx, cy, r = (float(c.get(k, 0)) for k in ("cx", "cy", "r"))
+                sq = np.array([[cx - r, cy - r], [cx + r, cy - r], [cx + r, cy + r], [cx - r, cy + r]])
+                p = (m[:2, :2] @ sq.T).T + m[:2, 2]
+            if p is not None and len(p) >= 3:
+                items.append(("column", p))
+            continue
+        if first == "FixedFurniture" and cls.split(" ")[-1] in FIXTURE_KINDS:
+            b = g.find(NS + "g[@class='BoundaryPolygon']")
+            p = _points(b.find(NS + "polygon"), m @ _matrix(b.get("transform"))) if b is not None else None
+            if p is not None and len(p) >= 3:
+                items.append((FIXTURE_KINDS[cls.split(" ")[-1]], p))
+            continue
         if first in ("Wall", "Railing"):
             p = _points(g.find(NS + "polygon"), m)
             cl = _centreline(p) if p is not None else None
@@ -327,6 +387,7 @@ def convert(svg: Path, height: float) -> tuple[dict, list[float]]:
                 o["x_swing_unknown"] = True
         openings.append(o)
     plan = {"walls": walls, "openings": openings, "rooms": rooms, "fixtures": [], "points": [], "unknowns": []}
+    plan["fixtures"] = _fixtures(items, plan, height)
     for o in openings:
         side = o.pop("x_side", None)
         if "door" in o and side:
@@ -338,15 +399,54 @@ def convert(svg: Path, height: float) -> tuple[dict, list[float]]:
     return plan, bbox
 
 
+def _fixtures(items: list[tuple[str, np.ndarray]], plan: dict, height: float) -> list[dict]:
+    """columns and fixed furniture as plan fixtures (axis-aligned boxes in metres, in the room that holds them)."""
+    polys = geom.room_polygons(plan)
+    kinds = {r["id"]: r["kind"] for r in plan["rooms"]}
+    out = []
+    for kind, p in items:
+        q = np.array([_m(v, height) for v in p])
+        (x0, y0), (x1, y1) = q.min(axis=0), q.max(axis=0)
+        if x1 - x0 < 0.03 or y1 - y0 < 0.03:
+            continue
+        c = ((x0 + x1) / 2, (y0 + y1) / 2)
+        room = geom.room_at(plan, c, polys, tol=0.3)
+        rk = kinds.get(room, "")
+        if kind == "sink" and rk in WET:
+            kind = "basin"
+        if kind == "kitchen_run" and rk in WET:
+            continue  # a vanity cabinet, not a kitchen
+        size = [round(float(x1 - x0), 3), round(float(y1 - y0), 3), geom.kind_info(kind)["size"][2]]
+        out.append(
+            {
+                "id": f"f{len(out) + 1}_{kind}",
+                "kind": kind,
+                "room": room,
+                "box": {"at": [round(c[0], 3), round(c[1], 3)], "size": size, "facing": 90.0},
+            }
+        )
+    return out
+
+
 def build(out: Path, n: int = 10, cache: Path | None = None) -> list[Path]:
     """write <out>/cc-<id>.png + .truth.json for the first n test plans; returns the png paths."""
+    cache = Path(cache or CACHE)
+    return _write(fetch(n, cache), Path(out))
+
+
+def build_split(out: Path, split: str, cache: Path | None = None) -> list[Path]:
+    """write <out>/cc-<id>.png + .truth.json for every plan of a pinned split (dev or heldout)."""
+    if split not in SPLITS:
+        raise KeyError(f"no split {split!r}; known: {', '.join(sorted(SPLITS))}")
+    return _write(fetch_items(SPLITS[split], Path(cache or CACHE)), Path(out))
+
+
+def _write(dirs: list[Path], out: Path) -> list[Path]:
     from PIL import Image
 
-    cache = Path(cache or CACHE)
-    out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
     written = []
-    for d in fetch(n, cache):
+    for d in dirs:
         png = d / "F1_scaled.png"
         w, h = Image.open(png).size
         try:
@@ -372,6 +472,7 @@ def build(out: Path, n: int = 10, cache: Path | None = None) -> list[Path]:
             "units": "mm",
             "language": "fi",
             "text": None,
+            "annotated": ANNOTATED,
             "regions": {
                 "drawing": [max(0, bbox[0] - pad), max(0, bbox[1] - pad), min(w, bbox[2] + pad), min(h, bbox[3] + pad)]
             },

@@ -58,9 +58,12 @@ def _cache_with(tmp_path, item: str):
     return cache
 
 
-def test_the_manifest_pins_ten_plans():
+def test_the_manifest_pins_the_splits():
     items = {k.rsplit("/", 1)[0] for k in heldout.MANIFEST}
-    assert len(items) == 10 and len(heldout.MANIFEST) == 20
+    assert len(items) == 50 and len(heldout.MANIFEST) == 100
+    assert len(heldout.SPLITS["dev"]) == 30 and len(heldout.SPLITS["heldout"]) == 20
+    assert not set(heldout.SPLITS["dev"]) & set(heldout.SPLITS["heldout"])
+    assert items == set(heldout.SPLITS["dev"]) | set(heldout.SPLITS["heldout"])
     assert all(len(v) == 64 for v in heldout.MANIFEST.values())
 
 

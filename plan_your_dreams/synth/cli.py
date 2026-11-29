@@ -39,6 +39,18 @@ def cmd_heldout(a: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_real(a: argparse.Namespace) -> int:
+    from plan_your_dreams.synth import heldout
+
+    try:
+        paths = heldout.build_split(Path(a.out), a.split, cache=Path(a.cache) if a.cache else None)
+    except heldout.Unavailable as e:
+        print(f"real-drawing set unavailable: {e}", file=sys.stderr)
+        return 6
+    print(f"{len(paths)} {a.split} sheets -> {a.out}")
+    return 0
+
+
 def register(sub: argparse._SubParsersAction) -> None:
     p = sub.add_parser("synth", help="drawn plan sheets with ground truth, and the plan-reading datasets")
     ss = p.add_subparsers(dest="synth_cmd", required=True)
@@ -59,3 +71,8 @@ def register(sub: argparse._SubParsersAction) -> None:
     h.add_argument("-n", type=int, default=10, help="number of plans")
     h.add_argument("--cache", help="download cache (default ~/.cache/plan-your-dreams/cubicasa5k)")
     h.set_defaults(func=cmd_heldout)
+    r = ss.add_parser("real", help="fetch a pinned CubiCasa5K split (dev: tune on it; heldout: never) and convert it")
+    r.add_argument("--split", required=True, choices=["dev", "heldout"])
+    r.add_argument("-o", "--out", required=True, help="output folder (keep it out of the repo)")
+    r.add_argument("--cache", help="download cache (default ~/.cache/plan-your-dreams/cubicasa5k)")
+    r.set_defaults(func=cmd_real)
