@@ -5,11 +5,12 @@ A card is a file (tasks/<id>.json) with a prompt, input files, an output JSON sc
 
 - Validation is schema + the stage's own `check(card, answer) -> errors`, inside one retry loop: a rejected answer goes
   back to the model together with the reasons (3 attempts), then the card fails.
-- Answers are cached by a hash of everything that shapes them (prompt, input file contents, schema, role, model),
-  so a changed prompt or input is never answered from an old result.
-- Executor: OpenRouter, or the host agent when the run says so and the role allows it (measured roles never go to
-  the host). Host cards are written all at once and the stage stops with TaskPending; the host answers them
-  (`dreams task show / done`) and reruns the stage, which picks the answers up and checks them like any other.
+- Answers are cached by a hash of everything that shapes them (prompt, input file contents, schema, role, model,
+  executor), so a changed prompt or input is never answered from an old result.
+- Executor: the role's model executor (OpenRouter or a subscription CLI, `core/executors.py`), or the host agent
+  when the run says so and the role allows it (measured roles never go to the host). Host cards are written all at
+  once and the stage stops with TaskPending; the host answers them (`dreams task show / done`) and reruns the
+  stage, which picks the answers up and checks them like any other.
 - Errors that retrying cannot fix (budget, key, credit) are raised at once.
 """
 
@@ -22,7 +23,8 @@ from pathlib import Path
 from typing import Any
 
 from plan_your_dreams import spec
-from plan_your_dreams.core import openrouter
+from plan_your_dreams.core import executors, openrouter
+from plan_your_dreams.core.models import HASH_NAME
 from plan_your_dreams.core.models import role as get_role
 from plan_your_dreams.core.runfolder import Run, read_json, sha256_bytes, sha256_path, write_json
 
@@ -54,10 +56,13 @@ def input_hash(run: Run, card: dict) -> str:
     blob = {
         "prompt": _prompt_text(run, card),
         "schema": card["output_schema"],
-        "role": r.name,
+        "role": HASH_NAME.get(r.name, r.name),
         "model": r.model,
         "inputs": [(i["path"], sha256_path(run.path(i["path"]))) for i in card.get("inputs", [])],
     }
+    ex = executors.resolve(r)
+    if ex != "openrouter":  # an answer is reused only from the executor it was made on (openrouter kept implicit,
+        blob["executor"] = ex  # so answers cached before executors existed stay valid)
     return sha256_bytes(json.dumps(blob, sort_keys=True).encode())
 
 
@@ -105,6 +110,7 @@ def _prepare(run: Run, card: dict) -> dict:
 
 
 def _ask(run: Run, card: dict, previous: Any, errors: list[str]) -> tuple[Any, str]:
+    """one attempt; images go as files, text inputs inline. Returns (parsed answer, call id)."""
     images, texts = [], []
     for i in card["inputs"]:
         p = run.path(i["path"])
@@ -126,7 +132,7 @@ def _ask(run: Run, card: dict, previous: Any, errors: list[str]) -> tuple[Any, s
             + "\nAnswer again, fixing every reason."
         )
     texts.append("Answer with one JSON object that matches this JSON schema:\n" + json.dumps(card["output_schema"]))
-    reply = openrouter.chat(
+    reply = executors.chat(
         run,
         card["role"],
         "\n\n".join([_prompt_text(run, card), *texts]),
@@ -157,7 +163,11 @@ def _answer_openrouter(
             write_json(run.path(card["output"]), obj)
             card.update(
                 status="done",
-                answered_by={"executor": "openrouter", "model": get_role(card["role"]).model, "calls": calls},
+                answered_by={
+                    "executor": executors.executor_of(card["role"]),
+                    "model": get_role(card["role"]).model,
+                    "calls": calls,
+                },
             )
             write_json(_card_path(run, card["id"]), card)
             return obj

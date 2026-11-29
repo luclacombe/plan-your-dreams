@@ -212,6 +212,8 @@ def _call(
         "usage": {},
         "usd": None,
         "usd_estimate": r.usd_estimate,
+        "executor": "openrouter",
+        "billing": "api",
         "latency_s": 0.0,
         "attempt": attempt,
         "error": None,
@@ -257,6 +259,8 @@ def _call(
                 "model": r.model,
                 "usd": rec["usd"],
                 "usd_estimate": r.usd_estimate,
+                "executor": "openrouter",
+                "billing": "api",
             },
         )
     return d, rec

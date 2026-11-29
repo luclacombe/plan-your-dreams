@@ -2,7 +2,8 @@
 
 A component registers its evals in `<package>/evals.py` as `EVALS = {name: Eval(...)}`. `dreams eval <name>
 --dataset <dir>` runs one and writes a result file (schema dreams.eval) that pins what was measured: git commit
-and whether the tree was dirty, the dataset's content hash, the models and prompt hashes, the metrics and the cost.
+and whether the tree was dirty, the dataset's content hash, the models, the executor each measured role ran on
+(OpenRouter or a subscription CLI), prompt hashes, the metrics and the cost.
 A result is only comparable with another one when those match, which is the point of recording them.
 
 Human labels (labels.jsonl, one dreams.label per line) are keyed by the image's sha256, not its path, so a label
@@ -20,6 +21,7 @@ from pathlib import Path
 from typing import Any
 
 from plan_your_dreams import spec
+from plan_your_dreams.core import executors
 from plan_your_dreams.core.models import ROLES, role
 from plan_your_dreams.core.runfolder import Run, new_run, now, sha256_path, write_json
 
@@ -81,6 +83,7 @@ def run_eval(
             "public": ev.public if public is None else public,
         },
         "models": {r: role(r).model for r in ev.roles if r in ROLES},
+        "executors": {r: executors.executor_of(r) for r in ev.roles if r in ROLES},
         "prompts": prompts,
         "metrics": metrics,
         "cost_usd": round(work.spent(), 4),

@@ -3,9 +3,9 @@
 - triage (role plan_triage): where on the sheet the drawing, legend, title block, scale bar and north arrow are;
   units, language, level. Checked: boxes inside the page, and the drawing box must hold the sheet's thick strokes
   (code measures where the walls are, so a box that cuts the plan is sent back with where it cut).
-- text (role plan_reader): room labels and dimension values with their positions. Checked: every position is on
+- text (role plan_text): room labels and dimension values with their positions. Checked: every position is on
   ink (a label where nothing is printed was invented), and each dimension's metres agree with its printed text.
-- symbols (role plan_reader): fixtures and points (lights, sockets) with boxes. Checked: boxes inside the image
+- symbols (role plan_text): fixtures and points (lights, sockets) with boxes. Checked: boxes inside the image
   and on ink.
 
 Positions are in a 0-1000 frame of the image the model saw (resolution independent); code turns them into page

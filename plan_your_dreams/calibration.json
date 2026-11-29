@@ -1,10 +1,11 @@
 {
- "about": "Calibrations that let a measured role's verdicts be trusted: one entry per (role, model, prompt). Added by hand after reviewing an eval result in evals/results/. A render whose judge has no trusted entry is reported as uncalibrated.",
+ "about": "Calibrations that let a measured role's verdicts be trusted: one entry per (role, model, executor, prompt). Added by hand after reviewing an eval result in evals/results/. A render whose judge has no trusted entry is reported as uncalibrated.",
  "entries": [
   {
    "id": "judge-argon-2026-11-27",
    "role": "judge",
    "model": "google/gemini-4-argon",
+   "executor": "openrouter",
    "prompt_sha256": "5a479e1d5ab9aa290eaecaf4bfb418062e75641d747142fde54603bd7f830cb2",
    "trusted": true,
    "result": "evals/results/judge-calibration/2026-11-27T094222Z.json",

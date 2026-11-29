@@ -1,7 +1,7 @@
 """Plan-reading evals. A dataset is a folder of `<name>.png` + `<name>.truth.json` (drawn by `dreams synth devset`,
 or the held-out set from `dreams synth heldout`).
 
-- plan-reading: the whole reading, model cards included (roles plan_triage and plan_reader). Paid. Card answers
+- plan-reading: the whole reading, model cards included (roles plan_triage and plan_text). Paid. Card answers
   are kept in a cache outside the repo (keyed like every card: prompt, image, schema, model), so rerunning after a
   code-only change costs nothing; the result counts cached cards apart and its cost is this run's new spend.
 - plan-geometry: the same code with the text taken from the truth file (what a perfect reader returns). Free. It
@@ -160,7 +160,7 @@ def _reading(run: Run, dataset: Path) -> tuple[dict[str, Any], dict[str, str]]:
 EVALS = {
     "plan-reading": Eval(
         about="plan sheets -> plan.json with the model cards; wall IoU, openings, door swings, scale, rooms (paid)",
-        roles=("plan_triage", "plan_reader"),
+        roles=("plan_triage", "plan_text"),
         run=_reading,
     ),
     "plan-geometry": Eval(

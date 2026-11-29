@@ -68,6 +68,13 @@
    },
    "description": "role -> model"
   },
+  "executors": {
+   "type": "object",
+   "additionalProperties": {
+    "type": "string"
+   },
+   "description": "role -> executor the measured calls ran on"
+  },
   "prompts": {
    "type": "object",
    "additionalProperties": {

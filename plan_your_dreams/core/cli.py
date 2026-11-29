@@ -32,7 +32,7 @@ from pathlib import Path
 from typing import Any
 
 from plan_your_dreams import spec
-from plan_your_dreams.core import evals, openrouter, runfolder, stages, tasks, tools
+from plan_your_dreams.core import evals, executors, openrouter, runfolder, stages, tasks, tools
 from plan_your_dreams.core.models import ROLES, role
 from plan_your_dreams.spec import checks
 
@@ -278,13 +278,21 @@ def cmd_doctor(a: argparse.Namespace) -> int:
     except openrouter.OpenRouterError as e:
         known = None
         add("model list", False, str(e).splitlines()[0], "check the network and the key")
+    for ex in ("claude", "codex"):
+        ok, detail = executors.available(ex)
+        checks_.append({"check": f"executor {ex}", "ok": True, "detail": detail if ok else f"not used ({detail})"})
     for r in ROLES:
         rr = role(r)
-        ok = known is None or rr.model in known
+        ex = executors.resolve(rr)
+        ok = ex != "openrouter" or known is None or rr.model in known
         add(
             f"model {r}",
             ok,
-            rr.model + (" (overridden)" if rr.overridden else "") + ("" if ok else ": not offered"),
+            rr.model
+            + (" (overridden)" if rr.overridden else "")
+            + f" via {ex}"
+            + (" (subscription)" if ex in executors.SUBSCRIPTION else "")
+            + ("" if ok else ": not offered"),
             f"set DREAMS_MODEL_{r.upper()} to a model OpenRouter offers",
         )
     _out(

@@ -22,7 +22,7 @@ ANSWER = {
 def card(**kw: object) -> dict:
     return {
         "id": "count",
-        "role": "plan_reader",
+        "role": "plan_text",
         "stage": "plan",
         "prompt": "How many rooms?",
         "output_schema": ANSWER,
@@ -34,7 +34,7 @@ def card(**kw: object) -> dict:
 # ---- openrouter ----------------------------------------------------------------------------------------------------
 def test_chat_writes_a_call_record_and_ledger_line(run: Run, fake) -> None:
     fake.replies = ['{"rooms": 4}']
-    reply = openrouter.chat(run, "plan_reader", "count", schema=ANSWER, stage="plan", ref="count")
+    reply = openrouter.chat(run, "plan_text", "count", schema=ANSWER, stage="plan", ref="count")
     rec = spec.load(run.path("calls", f"{reply.call_id}.json"), "call")
     assert rec["reply_text"] == '{"rooms": 4}' and rec["usd"] == 0.001 and rec["served"] == "google/gemini-4-argon"
     assert rec["params"]["temperature"] == 0.0 and rec["params"]["response_format"]["type"] == "json_schema"
@@ -50,7 +50,7 @@ def test_anthropic_roles_send_no_temperature(run: Run, fake) -> None:
 
 def test_structured_output_falls_back_when_unsupported(run: Run, fake) -> None:
     fake.replies = [openrouter.ProviderError("OpenRouter 400: response_format not supported"), '{"rooms": 2}']
-    reply = openrouter.chat(run, "plan_reader", "count", schema=ANSWER)
+    reply = openrouter.chat(run, "plan_text", "count", schema=ANSWER)
     assert openrouter.parse_json(reply.text) == {"rooms": 2}
     assert "response_format" not in fake.requests[1]
     assert len(list(run.path("calls").glob("*.json"))) == 2  # the refused call is recorded too, at no cost
@@ -60,15 +60,15 @@ def test_structured_output_falls_back_when_unsupported(run: Run, fake) -> None:
 def test_cut_off_reply_is_a_bad_reply(run: Run, fake) -> None:
     fake.replies = ["<cut>"]
     with pytest.raises(openrouter.BadReply):
-        openrouter.chat(run, "plan_reader", "count")
+        openrouter.chat(run, "plan_text", "count")
 
 
 def test_budget_is_checked_before_the_call(run: Run, fake) -> None:
     info = run.info
-    info["budget_usd"] = 0.01  # less than one plan_reader estimate
+    info["budget_usd"] = 0.01  # less than one plan_text estimate
     write_json(run.path("run.json"), info)
     with pytest.raises(BudgetExceeded):
-        openrouter.chat(run, "plan_reader", "count")
+        openrouter.chat(run, "plan_text", "count")
     assert fake.requests == []
 
 
@@ -190,7 +190,7 @@ def test_measured_roles_never_go_to_the_host(run: Run, fake) -> None:
     info["executor"] = "host"
     write_json(run.path("run.json"), info)
     fake.replies = ['{"rooms": 4}']
-    assert tasks.run_task(run, card()) == {"rooms": 4}  # plan_reader is measured: OpenRouter answers
+    assert tasks.run_task(run, card()) == {"rooms": 4}  # plan_text is measured: OpenRouter answers
 
 
 def test_the_host_cannot_answer_a_measured_card_or_a_run_that_is_not_its_own(run: Run, fake) -> None:
@@ -202,7 +202,7 @@ def test_the_host_cannot_answer_a_measured_card_or_a_run_that_is_not_its_own(run
     info = run.info
     info["executor"] = "host"
     write_json(run.path("run.json"), info)
-    assert "measured" in tasks.done(run, "count")[0]  # plan_reader is a measured role
+    assert "measured" in tasks.done(run, "count")[0]  # plan_text is a measured role
     assert read_json(run.path("tasks", "count.json"))["status"] == "failed"
     fake.replies = ['{"rooms": 4}']
     assert tasks.run_task(run, card()) == {"rooms": 4}  # the rerun asks the pinned model, not the host's file

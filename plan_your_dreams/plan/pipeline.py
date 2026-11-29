@@ -85,7 +85,7 @@ def read_text(run: Run, gray: np.ndarray, region: tuple[int, int, int, int], wor
         v = C.write_view(run, gray, t, f"{work}/{prefix}text{i}.png", C.MAX_SIDE["text"])
         cid = f"{prefix}text{i}"
         views.append((cid, v))
-        cards_.append(C.card(cid, "text", "plan_reader", v, f"{work}/{prefix}text{i}.json", C.TEXT_SCHEMA))
+        cards_.append(C.card(cid, "text", "plan_text", v, f"{work}/{prefix}text{i}.json", C.TEXT_SCHEMA))
         frames[cid] = C.frame_of(ink, t)
     answers = run_tasks(run, cards_, check=C.text_check(frames), workers=2)
     text = A.Text()
@@ -121,7 +121,7 @@ def read_symbols(run: Run, gray: np.ndarray, region: tuple[int, int, int, int], 
         v = C.View(f"{work}/{prefix}text{i}.png", t)  # same image as the text card
         cid = f"{prefix}symbols{i}"
         views.append((cid, v))
-        cards_.append(C.card(cid, "symbols", "plan_reader", v, f"{work}/{prefix}symbols{i}.json", C.SYMBOLS_SCHEMA))
+        cards_.append(C.card(cid, "symbols", "plan_text", v, f"{work}/{prefix}symbols{i}.json", C.SYMBOLS_SCHEMA))
         frames[cid] = C.frame_of(ink, t)
     answers = run_tasks(run, cards_, check=C.symbols_check(frames), workers=2)
     out: list[dict] = []

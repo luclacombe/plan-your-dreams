@@ -84,9 +84,9 @@ def test_an_error_object_in_a_200_reply_is_a_provider_error(wire: Wire) -> None:
 
 def test_the_key_is_sent_but_never_lands_in_a_run_folder(run: Run, wire: Wire) -> None:
     wire.replies = [OK_REPLY, 500, 500, 500]
-    openrouter.chat(run, "plan_reader", "count the rooms")
+    openrouter.chat(run, "plan_text", "count the rooms")
     with pytest.raises(openrouter.ProviderError):
-        openrouter.chat(run, "plan_reader", "count the rooms again")
+        openrouter.chat(run, "plan_text", "count the rooms again")
     assert wire.headers[0]["Authorization"] == f"Bearer {FAKE_KEY}"  # it was used ...
     files = [p for p in run.dir.rglob("*") if p.is_file()]
     assert len(list(run.path("calls").glob("*.json"))) == 2 and files

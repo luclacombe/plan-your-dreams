@@ -14,7 +14,9 @@
   "role": {
    "enum": [
     "plan_triage",
+    "plan_text",
     "plan_reader",
+    "plan_verifier",
     "designer",
     "judge",
     "painter"
@@ -88,6 +90,8 @@
       "executor": {
        "enum": [
         "openrouter",
+        "claude",
+        "codex",
         "host"
        ]
       },

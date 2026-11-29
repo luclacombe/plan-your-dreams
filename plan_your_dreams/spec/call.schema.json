@@ -2,7 +2,7 @@
  "$schema": "https://json-schema.org/draft/2020-12/schema",
  "$id": "dreams.call/0.1",
  "title": "Model call record",
- "description": "calls/<id>.json: one record per model call, written by core.openrouter.",
+ "description": "calls/<id>.json: one record per model call, written by core.openrouter or core.executors.",
  "type": "object",
  "properties": {
   "schema": {
@@ -17,7 +17,9 @@
   "role": {
    "enum": [
     "plan_triage",
+    "plan_text",
     "plan_reader",
+    "plan_verifier",
     "designer",
     "judge",
     "painter"
@@ -170,6 +172,31 @@
   "usd_estimate": {
    "type": "number",
    "minimum": 0
+  },
+  "usd_equiv": {
+   "anyOf": [
+    {
+     "type": "number",
+     "minimum": 0,
+     "description": "API-equivalent cost of a subscription call (not spent)"
+    },
+    {
+     "type": "null"
+    }
+   ]
+  },
+  "executor": {
+   "enum": [
+    "openrouter",
+    "claude",
+    "codex"
+   ]
+  },
+  "billing": {
+   "enum": [
+    "api",
+    "subscription"
+   ]
   },
   "latency_s": {
    "type": "number",

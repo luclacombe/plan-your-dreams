@@ -25,7 +25,7 @@ ROOMS = {
 }
 
 
-@pytest.mark.parametrize("role", ["plan_triage", "plan_reader", "designer"])
+@pytest.mark.parametrize("role", ["plan_triage", "plan_text", "designer"])
 def test_structured_chat(run: Run, role: str) -> None:
     reply = openrouter.chat(
         run, role, "A flat has a living room, a bedroom and a bathroom. How many rooms?", schema=ROOMS, max_tokens=4000

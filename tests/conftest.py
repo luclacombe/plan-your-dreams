@@ -31,6 +31,12 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
             it.add_marker(pytest.mark.skip(reason="no Blender found"))
 
 
+@pytest.fixture(autouse=True)
+def _openrouter_executor(monkeypatch: pytest.MonkeyPatch) -> None:
+    """every role on the (faked) OpenRouter path: a test must never reach a subscription CLI by accident."""
+    monkeypatch.setenv("DREAMS_EXECUTOR", "openrouter")
+
+
 @pytest.fixture
 def sample() -> dict[str, Any]:
     return {

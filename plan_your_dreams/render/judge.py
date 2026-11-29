@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from plan_your_dreams import spec
+from plan_your_dreams.core import executors
 from plan_your_dreams.core.models import calibration
 from plan_your_dreams.core.models import role as get_role
 from plan_your_dreams.core.runfolder import sha256_bytes
@@ -29,7 +30,8 @@ def stamp() -> dict[str, Any]:
     """the judge as result.json records it: model, prompt hash and the trusted calibration entry, or null."""
     r = get_role("judge")
     sha = prompt_sha256()
-    entry = None if r.overridden else calibration("judge", r.model, sha)
+    ex = executors.resolve(r)
+    entry = None if r.overridden else calibration("judge", r.model, sha, ex)
     return {"model": r.model, "prompt_sha256": sha, "calibration": entry["id"] if entry else None}
 
 

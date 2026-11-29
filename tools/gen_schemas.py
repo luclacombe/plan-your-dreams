@@ -55,7 +55,8 @@ OBJECT_KINDS = [
     "context",
     "other",
 ]
-ROLES = ["plan_triage", "plan_reader", "designer", "judge", "painter"]
+ROLES = ["plan_triage", "plan_text", "plan_reader", "plan_verifier", "designer", "judge", "painter"]
+EXECUTORS = ["openrouter", "claude", "codex"]
 PROBLEM_TYPES = ["missing", "added", "moved", "resized", "changed", "duplicated", "framing", "style", "other"]
 
 
@@ -546,7 +547,7 @@ S["label"] = schema(
 S["call"] = schema(
     "call",
     "Model call record",
-    "calls/<id>.json: one record per model call, written by core.openrouter.",
+    "calls/<id>.json: one record per model call, written by core.openrouter or core.executors.",
     {
         "id": s(),
         "ts": s(),
@@ -570,6 +571,9 @@ S["call"] = schema(
         "usage": {"type": "object"},
         "usd": nullable(nonneg()),
         "usd_estimate": nonneg(),
+        "usd_equiv": nullable(nonneg(description="API-equivalent cost of a subscription call (not spent)")),
+        "executor": enum(EXECUTORS),
+        "billing": enum(["api", "subscription"]),
         "latency_s": nonneg(),
         "attempt": integer(minimum=1),
         "error": nullable(s()),
@@ -611,7 +615,7 @@ S["task"] = schema(
         "errors": arr(s()),
         "answered_by": nullable(
             obj(
-                {"executor": enum(["openrouter", "host"]), "model": s(), "calls": arr(s())},
+                {"executor": enum([*EXECUTORS, "host"]), "model": s(), "calls": arr(s())},
                 ["executor", "model", "calls"],
             )
         ),
@@ -632,6 +636,7 @@ S["eval"] = schema(
             ["name", "sha256", "n", "public"],
         ),
         "models": string_map(description="role -> model"),
+        "executors": string_map(description="role -> executor the measured calls ran on"),
         "prompts": string_map(description="name -> sha256"),
         "metrics": {"type": "object"},
         "cost_usd": nonneg(),

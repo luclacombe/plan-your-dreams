@@ -59,13 +59,14 @@ flowchart LR
 - **Code does geometry, models do reading and judging.** Each stage is mostly deterministic code; where judgement is
   needed (read a room label, propose furniture for a brief, judge a painted image) the stage issues a *task card*
   with an output schema and a check, and code validates the answer.
-- **Two adapters** isolate the outside world: Blender (a headless subprocess, `core/tools.py`) and OpenRouter (one
-  HTTP client, `core/openrouter.py`). A new Blender version or model provider touches one module each.
+- **Adapters** isolate the outside world: Blender (a headless subprocess, `core/tools.py`) and the model executors
+  (`core/executors.py`: OpenRouter's HTTP API in `core/openrouter.py`, or a subscription CLI such as Claude Code). A new
+  Blender version or model provider touches one module.
 - **Front ends:** the `dreams` CLI, and a skill that lets an agent host drive the CLI conversationally.
 
 | Stage | Code | Model steps | Spec |
 |---|---|---|---|
-| plan | raster and vector geometry, scale solver, validators | sheet triage, labels and dimensions, legend, symbols | 01 |
+| plan | registration to the ink, scale from printed dimensions, snapping, plausibility checks | the structured reading (reader v2), a redraw check by a second model family; reader v1: triage, labels, symbols | 01 |
 | design | defaults, furniture layout engine, validators | style from brief, furniture adjustments from brief | 02 |
 | cameras | candidate generation and 2D visibility scoring | none | 02 |
 | build | geometry, Blender scene, passes, line art | none | 03 |
@@ -81,16 +82,39 @@ engineering as the geometry: every call is accountable, every judgement is check
 
 | Role | Does | Measured by | Host may answer |
 |---|---|---|---|
-| `plan_triage` | find the plan on the sheet, legend, scale bar | plan-reading eval | no |
-| `plan_reader` | room labels, dimensions, symbols | plan-reading eval | no |
+| `plan_reader` | reader v2: the whole plan as structure (walls, doors, glazing, rooms, structure, fixtures) | plan-real eval | no |
+| `plan_verifier` | reader v2: compare a clean redraw with the original, list differences | plan-real eval | no |
+| `plan_triage` | reader v1: find the plan on the sheet, legend, scale bar | plan-reading eval | no |
+| `plan_text` | reader v1: room labels, dimensions, symbols | plan-reading eval | no |
 | `designer` | style from the brief, furnishing adjustments | (taste: not measured) | yes |
 | `judge` | compare a paint with the scene's checklist | judge calibration vs human labels | no |
 | `painter` | paint over the clay render | end-to-end acceptance | no |
 
-A measured role always runs on its pinned model through OpenRouter, so its numbers stay true. Only unmeasured roles
-may be answered by the agent host (with its own model, at no extra cost); a run says which executor it uses.
+A measured role always runs on its pinned model, so its numbers stay true. Only unmeasured roles may be answered by
+the agent host (with its own model, at no extra cost); a run says whether the host answers its cards.
 
-**Every call is a record.** `calls/<id>.json` holds the full request text, input file hashes, parameters, the reply,
+**Executors: the same role, a different transport.** How a call reaches the pinned model is the role's executor
+(`core/executors.py`), decided per call: `DREAMS_EXECUTOR_<ROLE>`, else `DREAMS_EXECUTOR`, else the first available
+for the model's family.
+
+| Executor | Serves | Billing | Status |
+|---|---|---|---|
+| `claude` | Claude models, through headless Claude Code (`claude -p`) on the user's Claude login | the user's subscription | default for Claude models when the CLI is logged in |
+| `codex` | OpenAI models, through `codex exec` on a ChatGPT plan | the user's subscription | a seam with a test double; untested against the real CLI |
+| `openrouter` | every model | per call, from the key | default for everything else, and the fallback |
+
+Why: a user who already pays for Claude or ChatGPT should not pay again per token for the same model, and Opus reads
+are the plan reader's main cost. The claude executor keeps each call lean (its own short system prompt instead of
+Claude Code's, only the Read tool, no session saved, no settings or MCP servers loaded), passes images as files in a
+fresh temporary folder and refuses an answer given without opening every image. A subscription call is recorded
+like any other, with tokens, the served model, `billing: subscription`, `usd` 0 and the API-equivalent cost in
+`usd_equiv`; it reserves nothing against the run budget. A usage limit stops the stage like a credit error.
+
+The executor is part of what is measured: eval results record each role's executor, a calibration entry matches only
+the same model, executor and prompt, and a cached card answer is reused only from the same executor. `dreams doctor`
+shows which executor each role uses.
+
+**Every call is a record.** Whatever the executor, `calls/<id>.json` holds the full request text, input file hashes, parameters, the reply,
 the model that actually served it, the generation id, token usage, real cost and latency, and is written even when
 the call fails. `ledger.jsonl` adds one line per call. A bad image or a wrong reading can be traced to the exact
 prompt and model, and a run's cost is a sum, not an estimate.
@@ -106,7 +130,7 @@ dataset hash, models, prompt hashes, metrics and cost. The judge is trusted only
 a calibration entry (at least 100 human labels, at least 30 of them good); otherwise results say "uncalibrated".
 Human labels are keyed by image content hash, so they cannot attach to the wrong image.
 
-**Money is bounded.** Each call reserves its estimated cost against the run budget before it is sent (thread-safe,
+**Money is bounded.** Each OpenRouter call reserves its estimated cost against the run budget before it is sent (thread-safe,
 so parallel paints cannot overshoot together) and settles the real cost after. A call can still cost more than its
 estimate, so a run can end above its cap by that difference; each card's `max_tokens` (set from measured reply
 lengths) keeps it to cents. A budget is a finite number, 0 or more; `dreams new` defaults to 3 USD and `dreams eval`
