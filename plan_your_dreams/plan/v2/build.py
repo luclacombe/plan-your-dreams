@@ -1,0 +1,333 @@
+"""A measured reading (page px) -> plan.json (metres, the PlanSpec contract).
+
+Code decides the geometry, the reading the meaning: walls keep their snapped centrelines and measured thickness,
+openings sit on their host wall, rooms keep their rebuilt polygons, fixtures are snapped against the nearest wall
+face (the same placement reader v1 uses). Entries the checks held back are left out and stay in `questions` with
+the entry they would add. Columns, beams and shafts that do not fit inside one room (against a wall, a shaft of its
+own) go to `x_structure` for the builder, so they are not lost.
+"""
+
+from __future__ import annotations
+
+import math
+import re
+from typing import Any
+
+from shapely.geometry import Point, Polygon
+from shapely.geometry.polygon import orient
+from shapely.ops import unary_union
+
+from plan_your_dreams import spec
+from plan_your_dreams.core import geom
+from plan_your_dreams.plan import vocab
+from plan_your_dreams.plan.pipeline import place_symbols, repair
+
+DEFAULT_CEILING = 2.6
+HEATING = {"underfloor", "radiators", "convector_pits", "mixed", "unknown"}
+
+
+def _id(text: str, used: set[str], prefix: str = "r") -> str:
+    s = re.sub(r"[^a-z0-9_-]+", "_", (text or "").lower()).strip("_-") or prefix
+    if not s[0].isalnum():
+        s = f"{prefix}{s}"
+    out, n = s, 2
+    while out in used:
+        out, n = f"{s}_{n}", n + 1
+    used.add(out)
+    return out
+
+
+def to_plan(
+    rd: dict,
+    px_per_m: float,
+    *,
+    source: dict | None = None,
+    questions: list[dict] | None = None,
+    scale_method: str | None = None,
+) -> tuple[dict, list[str]]:
+    """(plan.json, what was left out to make it valid)."""
+    walls_px = [w for w in rd.get("walls") or [] if w.get("a") is not None and w.get("b") is not None]
+    xs = [p[0] for w in walls_px for p in (w["a"], w["b"])] or [0.0]
+    ys = [p[1] for w in walls_px for p in (w["a"], w["b"])] or [0.0]
+    ox, oy = min(xs) - 0.5 * px_per_m, max(ys) + 0.5 * px_per_m  # a margin keeps every coordinate positive
+    k = px_per_m
+
+    def m(p: Any) -> tuple[float, float]:
+        return (round((float(p[0]) - ox) / k, 4), round((oy - float(p[1])) / k, 4))
+
+    st = rd.get("storey") or {}
+    ch = st.get("ceiling_height_m")
+    ceiling = float(ch) if isinstance(ch, int | float) and 2.0 <= ch <= 4.5 else DEFAULT_CEILING
+    heating = str(st.get("heating") or "unknown").lower().replace(" ", "_")
+    plan: dict[str, Any] = {
+        "schema": spec.tag("plan"),
+        "source": {**(source or {}), "px_per_m": round(k, 4), "origin_px": [round(ox, 2), round(oy, 2)]},
+        "storey": {"ceiling_height": ceiling, "heating": heating if heating in HEATING else "unknown"},
+        "walls": [],
+        "openings": [],
+        "rooms": [],
+        "fixtures": [],
+        "points": [],
+        "unknowns": [],
+        "questions": list(questions or []),
+    }
+    if ceiling == DEFAULT_CEILING and ch is None:
+        plan["unknowns"].append({"field": "storey.ceiling_height", "value": ceiling, "reason": "not printed: default"})
+    plan["unknowns"].append({"field": "source.px_per_m", "value": round(k, 3), "reason": f"scale from {scale_method}"})
+
+    # walls
+    for i, w in enumerate(walls_px):
+        kind = vocab.wall_kind(w.get("type", ""))
+        sure = w.get("sure") is not False
+        plan["walls"].append(
+            {
+                "id": f"w{i + 1}",
+                "a": list(m(w["a"])),
+                "b": list(m(w["b"])),
+                "thickness": round(max(0.05, float(w.get("thickness_px") or 0.1 * k) / k), 3),
+                "kind": kind,
+                **({"height": None} if kind not in ("railing", "parapet", "low") else {}),
+                "prov": {
+                    "src": "vision",
+                    "conf": (0.9 if w.get("snapped") else 0.7) if sure else 0.4,
+                    "note": "snapped to the drawn wall" if w.get("snapped") else "as read",
+                },
+            }
+        )
+    for w in plan["walls"]:
+        if w.get("height", 0) is None:
+            del w["height"]
+
+    # rooms (ids from the reading's labels; the reading's ids are mapped for doors and fixtures)
+    used: set[str] = set()
+    rid: dict[str, str] = {}
+    lowered = {str(x.get("room")): x.get("height_m") for x in rd.get("lowered_ceilings") or [] if isinstance(x, dict)}
+    for r in rd.get("rooms") or []:
+        pts = [m(q) for q in r.get("polygon") or []]
+        if len(pts) < 3:
+            continue
+        poly = Polygon(pts).buffer(0)
+        if poly.geom_type == "MultiPolygon":
+            poly = max(poly.geoms, key=lambda g: g.area)
+        if poly.is_empty or poly.area < 0.2:
+            continue
+        poly = orient(poly.simplify(0.01))
+        new = _id(str(r.get("id", "")), used)
+        rid[str(r.get("id", ""))] = new
+        room: dict[str, Any] = {
+            "id": new,
+            "name": str(r.get("id", "")).replace("_", " "),
+            "kind": vocab.room_kind(r.get("type", ""), r.get("id", "")),
+            "polygon": [[round(x, 3), round(y, 3)] for x, y in list(poly.exterior.coords)[:-1]],
+            "prov": {"src": "vision", "conf": 0.8 if r.get("polygon_read") else 0.6},
+        }
+        if r.get("outdoor") or room["kind"] in ("balcony", "terrace", "garden", "loggia"):
+            room["outdoor"] = True
+        pa = r.get("printed_area_m2")
+        if isinstance(pa, int | float) and pa > 0:
+            room["printed_area"] = float(pa)
+        if str(r.get("id")) in lowered:
+            h = lowered[str(r.get("id"))]
+            room["ceiling_height"] = float(h) if isinstance(h, int | float) and 1.8 <= h < ceiling else ceiling - 0.3
+            if not isinstance(h, int | float):
+                plan["unknowns"].append(
+                    {
+                        "field": f"rooms.{new}.ceiling_height",
+                        "value": room["ceiling_height"],
+                        "reason": "lowered, height not printed",
+                    }
+                )
+        plan["rooms"].append(room)
+    # an outline around several rooms (a unit's total) is not a room
+    polys0 = {r["id"]: Polygon(r["polygon"]) for r in plan["rooms"]}
+    outlines = {
+        k for k, p in polys0.items()
+        if sum(1 for j, q in polys0.items() if j != k and q.area > 0 and p.intersection(q).area > 0.8 * q.area) >= 2
+    }  # fmt: skip
+    plan["rooms"] = [r for r in plan["rooms"] if r["id"] not in outlines]
+    # rooms reach the wall faces (the raster and the simplification leave a hairline), and never overlap:
+    # later ones give way
+    solid = unary_union([geom.wall_footprint(w) for w in plan["walls"] if w["kind"] != "railing"])
+    taken: list[Polygon] = []
+    for room in plan["rooms"]:
+        p = Polygon(room["polygon"]).buffer(0)
+        if not room.get("outdoor"):
+            p = p.buffer(0.04, join_style="mitre").difference(solid)
+        for t in taken:
+            p = p.difference(t.buffer(0.005))
+        p = p.buffer(0)
+        if p.geom_type in ("MultiPolygon", "GeometryCollection"):
+            parts = [g for g in getattr(p, "geoms", []) if g.geom_type == "Polygon"]
+            if not parts:
+                room["polygon"] = []
+                continue
+            p = max(parts, key=lambda g: g.area)
+        if p.is_empty:
+            room["polygon"] = []
+            continue
+        p = orient(p.simplify(0.005))
+        room["polygon"] = [[round(x, 3), round(y, 3)] for x, y in list(p.exterior.coords)[:-1]]
+        taken.append(p)
+    plan["rooms"] = [r for r in plan["rooms"] if len(r["polygon"]) >= 3 and Polygon(r["polygon"]).area >= 0.2]
+    if outlines:
+        plan["unknowns"].append(
+            {"field": "rooms", "value": sorted(outlines), "reason": "outlines around several rooms: left out"}
+        )
+
+    # openings on their host wall
+    walls = plan["walls"]
+
+    def host(pt: tuple[float, float], reach: float) -> tuple[dict, float] | None:
+        best = None
+        for w in walls:
+            a, b = w["a"], w["b"]
+            L = math.dist(a, b)
+            if L < 1e-6:
+                continue
+            u = ((b[0] - a[0]) / L, (b[1] - a[1]) / L)
+            s = (pt[0] - a[0]) * u[0] + (pt[1] - a[1]) * u[1]
+            off = abs((pt[0] - a[0]) * u[1] - (pt[1] - a[1]) * u[0]) - w["thickness"] / 2
+            if -0.05 <= s <= L + 0.05 and off <= reach and (best is None or off < best[2]):
+                best = (w, min(max(s, 0.0), L), off)
+        return (best[0], best[1]) if best else None
+
+    n = 0
+    for o in rd.get("doors") or []:
+        if o.get("at") is None or o.get("held"):
+            continue
+        h = host(m(o["at"]), 0.15)
+        if h is None:
+            continue
+        w, s = h
+        width = float(o.get("width_px") or 0.85 * k) / k
+        width = min(max(width, 0.5), 2.5)
+        kind = vocab.door_kind(o.get("kind", ""))
+        n += 1
+        op: dict[str, Any] = {
+            "id": f"o{n}",
+            "wall": w["id"],
+            "kind": kind,
+            "at": round(s, 3),
+            "width": round(width, 3),
+            "height": 2.3 if kind in ("glass_door", "sliding_door") else 2.1,
+            "sill": 0.0,
+            "prov": {"src": "vision", "conf": 0.9 if o.get("snapped") else 0.6},
+        }
+        if kind in geom.DOOR_KINDS or kind == "glass_door":
+            sw = rid.get(str(o.get("swings_into", "")), "outside" if o.get("swings_into") == "outside" else None)
+            op["door"] = {"hinge": "a", "swing": sw or "outside"}
+        plan["openings"].append(op)
+    for o in rd.get("windows") or []:
+        if o.get("held"):
+            continue
+        a, b = m(o["a"]), m(o["b"])
+        h = host(((a[0] + b[0]) / 2, (a[1] + b[1]) / 2), 0.2)
+        if h is None:
+            continue
+        w, s = h
+        wa, wb = w["a"], w["b"]
+        L = math.dist(wa, wb)
+        u = ((wb[0] - wa[0]) / L, (wb[1] - wa[1]) / L)
+        s0, s1 = sorted((p[0] - wa[0]) * u[0] + (p[1] - wa[1]) * u[1] for p in (a, b))
+        s0, s1 = max(0.0, s0), min(L, s1)
+        if s1 - s0 < 0.2:
+            continue
+        full = bool(o.get("floor_to_ceiling"))
+        n += 1
+        plan["openings"].append(
+            {
+                "id": f"o{n}",
+                "wall": w["id"],
+                "kind": "window",
+                "at": round((s0 + s1) / 2, 3),
+                "width": round(s1 - s0, 3),
+                "height": round(ceiling - 0.1, 2) if full else 1.2,
+                "sill": 0.0 if full else 0.9,
+                "prov": {"src": "vision", "conf": 0.7},
+            }
+        )
+    _fix_swings(plan)
+
+    # fixtures, structure, light points
+    syms = []
+    structure = []
+    for key, kind in (("columns", "column"), ("beams", "beam"), ("shafts", "shaft")):
+        for b in rd.get(key) or []:
+            if isinstance(b, list | tuple) and len(b) >= 4:
+                structure.append((kind, b, True))
+    for f in rd.get("fixtures") or []:
+        kind = vocab.fixture_kind(f.get("kind", ""))
+        if not kind or f.get("held") or not isinstance(f.get("box"), list | tuple) or len(f["box"]) < 4:
+            continue
+        if kind in vocab.STRUCTURE:
+            structure.append((kind, f["box"], f.get("sure") is not False))
+            continue
+        syms.append({"what": "fixture", "kind": kind, "box": tuple(f["box"][:4]), "call": None})
+    notes: list[dict] = []
+    place_symbols(plan, syms, m, notes)
+    polys = geom.room_polygons(plan)
+    xs_: list[dict] = []
+    for kind, b, _sure in structure:
+        p0, p1 = m((b[0], b[1])), m((b[2], b[3]))
+        x0, x1 = sorted((p0[0], p1[0]))
+        y0, y1 = sorted((p0[1], p1[1]))
+        if x1 - x0 < 0.03 or y1 - y0 < 0.03:
+            continue
+        size = [round(x1 - x0, 3), round(y1 - y0, 3), 0.3 if kind == "beam" else ceiling]
+        bx = {"at": [round((x0 + x1) / 2, 3), round((y0 + y1) / 2, 3)], "size": size, "facing": 90.0}
+        if kind == "beam":
+            bx["z"] = round(ceiling - 0.3, 3)
+        room = geom.room_at(plan, tuple(bx["at"]), polys)
+        fits = room != "outside" and polys[room].buffer(0.06).contains(geom.box_polygon(bx))
+        item = {
+            "id": f"s{len(xs_) + len(plan['fixtures']) + 1}_{kind}",
+            "kind": kind,
+            "box": bx,
+            "prov": {"src": "vision", "conf": 0.8},
+        }
+        if fits:
+            plan["fixtures"].append({**item, "room": room})
+        else:
+            xs_.append({**item, "room": room})
+    if xs_:
+        plan["x_structure"] = xs_
+    for i, p in enumerate(rd.get("light_points") or []):
+        if p.get("at") is None or p.get("held"):
+            continue
+        at = m(p.get("snapped_at") or p["at"])
+        room = geom.room_at(plan, at, polys, tol=0.1)
+        if room == "outside":
+            continue
+        pt: dict[str, Any] = {
+            "id": f"p{i + 1}",
+            "kind": vocab.light_kind(p.get("kind", "")),
+            "at": [round(at[0], 3), round(at[1], 3)],
+            "room": room,
+            "prov": {"src": "vision", "conf": 0.6},
+        }
+        if p.get("serves"):
+            pt["serves"] = str(p["serves"])
+        if isinstance(p.get("height_m"), int | float):
+            pt["height"] = float(p["height_m"])
+        plan["points"].append(pt)
+    removed = repair(plan)
+    return plan, removed + [n["detail"] for n in notes]
+
+
+def _fix_swings(plan: dict) -> None:
+    """a door's swing is one of the two spaces it joins; a read room that does not touch the door gives way to the
+    side that does."""
+    for o in plan["openings"]:
+        if "door" not in o:
+            continue
+        j = geom.rooms_joined(plan, o)
+        if o["door"]["swing"] not in j.values():
+            inside = [v for v in j.values() if v != "outside"]
+            o["door"]["swing"] = inside[0] if inside else "outside"
+
+
+def room_of(plan: dict, p: tuple[float, float]) -> str:
+    for r in plan["rooms"]:
+        if Polygon(r["polygon"]).buffer(0.05).contains(Point(p)):
+            return r["id"]
+    return "outside"

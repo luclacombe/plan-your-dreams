@@ -38,6 +38,7 @@ ROOM_KINDS = [
 ]
 OPENING_KINDS = ["door", "front_door", "double_door", "sliding_door", "glass_door", "window", "opening"]
 DOOR_KINDS = ["door", "front_door", "double_door"]
+HEATING = ["underfloor", "radiators", "convector_pits", "mixed", "unknown"]
 OBJECT_KINDS = [
     "wall",
     "floor",
@@ -189,7 +190,19 @@ S["plan"] = schema(
                 "then x = (px - ox) / px_per_m, y = (oy - py) / px_per_m."
             ),
         ),
-        "storey": obj({"ceiling_height": pos(), "floor_level": integer(), "slab": nonneg()}, ["ceiling_height"]),
+        "storey": obj(
+            {
+                "ceiling_height": pos(),
+                "floor_level": integer(),
+                "slab": nonneg(),
+                "heating": enum(
+                    HEATING,
+                    description="how the home is heated, as the plan shows it (legend, notes, symbols); a radiator "
+                    "in a home heated another way needs its own symbol",
+                ),
+            },
+            ["ceiling_height"],
+        ),
         "walls": arr(
             obj(
                 {
@@ -264,12 +277,35 @@ S["plan"] = schema(
                     "at": ref("xy"),
                     "height": nullable(nonneg()),
                     "room": ref("id"),
+                    "serves": s(
+                        description="what a light point lights (mirror, basin, table): it is placed at that thing, "
+                        "not where its symbol is drawn beside it"
+                    ),
                     "prov": ref("prov"),
                 },
                 ["id", "kind", "at"],
             )
         ),
         "unknowns": arr(obj({"field": s(), "value": {}, "reason": s()}, ["field", "reason"])),
+        "questions": arr(
+            obj(
+                {
+                    "id": ref("id"),
+                    "text": s(description="one question a person can answer by looking at the plan"),
+                    "about": arr(s(), description="ids of the plan entries it concerns"),
+                    "at": nullable(ref("xy")),
+                    "impact": num(minimum=0, maximum=1, description="how visible a wrong answer would be in 3D"),
+                    "source": enum(["reader", "check", "verify"]),
+                    "options": arr(s()),
+                    "proposal": {
+                        "type": "object",
+                        "description": "what is held back until confirmed: {list, item}, the entry to add on yes",
+                    },
+                },
+                ["id", "text", "impact", "source"],
+            ),
+            description="open questions for the user, most visible first; held-back entries are not built",
+        ),
     },
     ["storey", "walls", "openings", "rooms"],
 )

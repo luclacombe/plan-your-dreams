@@ -50,6 +50,16 @@
     "slab": {
      "type": "number",
      "minimum": 0
+    },
+    "heating": {
+     "enum": [
+      "underfloor",
+      "radiators",
+      "convector_pits",
+      "mixed",
+      "unknown"
+     ],
+     "description": "how the home is heated, as the plan shows it (legend, notes, symbols); a radiator in a home heated another way needs its own symbol"
     }
    },
    "required": [
@@ -366,6 +376,10 @@
      "room": {
       "$ref": "#/$defs/id"
      },
+     "serves": {
+      "type": "string",
+      "description": "what a light point lights (mirror, basin, table): it is placed at that thing, not where its symbol is drawn beside it"
+     },
      "prov": {
       "$ref": "#/$defs/prov"
      }
@@ -403,6 +417,72 @@
      "^x_": {}
     }
    }
+  },
+  "questions": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "$ref": "#/$defs/id"
+     },
+     "text": {
+      "type": "string",
+      "description": "one question a person can answer by looking at the plan"
+     },
+     "about": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      },
+      "description": "ids of the plan entries it concerns"
+     },
+     "at": {
+      "anyOf": [
+       {
+        "$ref": "#/$defs/xy"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "impact": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1,
+      "description": "how visible a wrong answer would be in 3D"
+     },
+     "source": {
+      "enum": [
+       "reader",
+       "check",
+       "verify"
+      ]
+     },
+     "options": {
+      "type": "array",
+      "items": {
+       "type": "string"
+      }
+     },
+     "proposal": {
+      "type": "object",
+      "description": "what is held back until confirmed: {list, item}, the entry to add on yes"
+     }
+    },
+    "required": [
+     "id",
+     "text",
+     "impact",
+     "source"
+    ],
+    "additionalProperties": false,
+    "patternProperties": {
+     "^x_": {}
+    }
+   },
+   "description": "open questions for the user, most visible first; held-back entries are not built"
   }
  },
  "required": [

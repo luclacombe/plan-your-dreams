@@ -6,6 +6,15 @@ or the held-out set from `dreams synth heldout`).
   code-only change costs nothing; the result counts cached cards apart and its cost is this run's new spend.
 - plan-geometry: the same code with the text taken from the truth file (what a perfect reader returns). Free. It
   separates what the geometry code gets wrong from what the model gets wrong.
+
+Real plans (reader v2, `docs/specs/01-plan-reading.md`), scored with `realscore` against the eval gate:
+- plan-real: reader v2 without the verify step, scored after every step (read, frame, walls, openings, rooms,
+  checked, plan). The read is one `plan_reader` card per sheet (Opus on the Claude subscription by default), cached
+  like every eval card. With DREAMS_PLAN_REPLAY=<tag>, sheets that have `<stem>.reading.<tag>.json` replay that
+  reading instead (a reading saved earlier, in page px) and the others are skipped: the code steps then rerun free.
+- plan-real-verified: the same plus the verify step (a `plan_verifier` card per round, paid, and re-read cards).
+- plan-real-v1: the current reader (plan-reading's cards) scored with the same real-plan metrics, for comparison.
+A sheet may carry `<stem>.text.json` (the PDF text layer, [{text, x, y}] in page px) and `<stem>.legend.png`.
 """
 
 from __future__ import annotations
@@ -24,6 +33,7 @@ from plan_your_dreams.core.tasks import TaskFailed
 from plan_your_dreams.plan import cards as C
 from plan_your_dreams.plan import pipeline as P
 from plan_your_dreams.plan import read as R
+from plan_your_dreams.plan import realscore as RS
 from plan_your_dreams.plan import score as S
 from plan_your_dreams.plan import vision as V
 from plan_your_dreams.spec import checks
@@ -157,11 +167,194 @@ def _reading(run: Run, dataset: Path) -> tuple[dict[str, Any], dict[str, str]]:
     return {**summary, "per_sheet": rows}, C.prompt_hashes()
 
 
+# ---- real plans ------------------------------------------------------------------------------------------------------
+def real_items(dataset: Path) -> list[dict[str, Any]]:
+    """the sheets of a real-plan dataset with their optional text layer, legend and replayed reading."""
+    tag = os.environ.get("DREAMS_PLAN_REPLAY")
+    out = []
+    for png, truth in sheets(dataset):
+        d = png.parent
+        replay = d / f"{png.stem}.reading.{tag}.json" if tag else None
+        if tag and not replay.exists():  # type: ignore[union-attr]
+            continue
+        out.append(
+            {
+                "name": png.stem,
+                "png": png,
+                "truth": truth,
+                "text": d / f"{png.stem}.text.json" if (d / f"{png.stem}.text.json").exists() else None,
+                "legend": d / f"{png.stem}.legend.png" if (d / f"{png.stem}.legend.png").exists() else None,
+                "replay": replay,
+            }
+        )
+    if not out:
+        raise FileNotFoundError(f"no sheets to score in {dataset}" + (f" with a {tag} replay" if tag else ""))
+    return out
+
+
+def _cache_in(run: Run, name: str, work: str) -> set[str]:
+    cache = CACHE / name
+    _copy_tree(cache / "tasks", run.path("tasks"))
+    _copy_tree(cache / "work", run.path(work))
+    return {p.name for p in run.path("tasks").glob(f"{name}-*.json")} if run.path("tasks").exists() else set()
+
+
+def _cache_out(run: Run, name: str, work: str) -> None:
+    cache = CACHE / name
+    for f in run.path("tasks").glob(f"{name}-*.json"):
+        t = cache / "tasks" / f.name
+        t.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(f, t)
+    for f in run.path(work).glob("*.json"):
+        t = cache / "work" / f.name
+        t.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(f, t)
+
+
+def _summary(rows: dict[str, dict[str, dict]], order: list[str]) -> dict[str, Any]:
+    steps = {k: RS.summarize({n: r[k] for n, r in rows.items() if k in r}) for k in order}
+    steps = {k: v for k, v in steps.items() if v.get("n")}
+    last = steps.get(order[-1], {})
+    return {
+        "n": len(rows),
+        "gate": last.get("gate"),
+        "steps": steps,
+        "per_sheet": {n: {k: RS.public(v) for k, v in r.items()} for n, r in rows.items()},
+    }
+
+
+def real_eval(run: Run, items: list[dict[str, Any]], verify: bool = False) -> tuple[dict[str, Any], dict[str, str]]:
+    """reader v2 on real sheets, scored after each step. Items as `real_items` gives them (the private adapter
+    outside the repo builds its own)."""
+    from plan_your_dreams.plan.v2 import pipeline as P2
+    from plan_your_dreams.plan.v2 import read as RD
+
+    rows: dict[str, dict[str, dict]] = {}
+    reads = {"replayed": 0, "cached": 0, "live": 0}
+    extra: dict[str, Any] = {}
+    for it in items:
+        name = _slug(it["name"])
+        work = f"work/plan/{name}"
+        truth = RS.from_truth(it["truth"])
+        ann = it["truth"].get("annotated")
+        text = RD.load_text_layer(it.get("text"))
+        try:
+            gray = V.load_page(it["png"])
+            if it.get("replay"):
+                rd = json.loads(Path(it["replay"]).read_text(encoding="utf-8"))
+                reads["replayed"] += 1
+                if verify:
+                    page = run.path(work, "page.png")
+                    page.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(it["png"], page)
+                    _cache_in(run, name, work)
+                res = P2.run_code(
+                    rd, gray, text, run=run if verify else None, work=work, verify=verify, prefix=f"{name}-"
+                )
+            else:
+                page = run.path(work, "page.png")
+                page.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(it["png"], page)
+                before = _cache_in(run, name, work)
+                calls0 = len(list(run.path("calls").glob("*.json"))) if run.path("calls").exists() else 0
+                res = P2.read_plan(
+                    run, f"{work}/page.png", work, text_items=text, legend=it.get("legend"), verify=verify,
+                    prefix=f"{name}-",
+                )  # fmt: skip
+                calls1 = len(list(run.path("calls").glob("*.json"))) if run.path("calls").exists() else 0
+                reads["cached" if before and calls1 == calls0 else "live"] += 1
+            h, w = gray.shape
+            row: dict[str, dict] = {}
+            for k, x in res.steps.items():
+                px = RS.from_plan(x, (w, h)) if k == "plan" else RS.from_reading(x)
+                row[k] = RS.score(px, truth, ann, groups=it["truth"].get("fixture_groups"))
+            row["plan"].update(
+                plan_errors=len(checks.plan_errors(res.plan)),
+                questions=len(res.plan.get("questions") or []),
+                scale_method=res.scale.get("method"),
+            )
+            rows[it["name"]] = row
+            if res.verify:
+                extra.setdefault("verify", {})[it["name"]] = res.verify
+        except BudgetExceeded:
+            raise
+        except Exception as e:  # one bad sheet must not hide the others
+            rows[it["name"]] = {k: {"error": f"{type(e).__name__}: {e}"} for k in P2.STEPS}
+            if os.environ.get("DREAMS_DEBUG"):
+                traceback.print_exc()
+        finally:
+            if not it.get("replay") or verify:
+                _cache_out(run, name, work)
+    out = _summary(rows, P2.STEPS)
+    out["reads"] = reads
+    out.update(extra)
+    return out, {"plan_reader_v2": RD.prompt_sha256()}
+
+
+def _real(run: Run, dataset: Path) -> tuple[dict[str, Any], dict[str, str]]:
+    return real_eval(run, real_items(dataset), verify=False)
+
+
+def _real_verified(run: Run, dataset: Path) -> tuple[dict[str, Any], dict[str, str]]:
+    return real_eval(run, real_items(dataset), verify=True)
+
+
+def v1_eval(run: Run, items: list[dict[str, Any]]) -> tuple[dict[str, Any], dict[str, str]]:
+    """the current reader on real sheets with the real-plan metrics (one step: its plan.json)."""
+    rows: dict[str, dict[str, dict]] = {}
+    for it in items:
+        name = _slug(it["name"])
+        work = f"work/plan/{name}"
+        page = run.path(work, "page.png")
+        page.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(it["png"], page)
+        _cache_in(run, name, work)
+        try:
+            res = P.read_plan(run, f"{work}/page.png", work, prefix=f"{name}-", symbols=False)
+            gray = V.load_page(it["png"])
+            h, w = gray.shape
+            px = RS.from_plan(res.reading.plan, (w, h))
+            row = RS.score(px, RS.from_truth(it["truth"]), it["truth"].get("annotated"))
+            row["plan_errors"] = len(checks.plan_errors(res.reading.plan))
+            rows[it["name"]] = {"plan": row}
+        except BudgetExceeded:
+            raise
+        except Exception as e:
+            rows[it["name"]] = {"plan": {"error": f"{type(e).__name__}: {e}"}}
+            if os.environ.get("DREAMS_DEBUG"):
+                traceback.print_exc()
+        finally:
+            _cache_out(run, name, work)
+    return _summary(rows, ["plan"]), C.prompt_hashes()
+
+
+def _real_v1(run: Run, dataset: Path) -> tuple[dict[str, Any], dict[str, str]]:
+    # the cached plan-reading answers were made through OpenRouter; a card's input hash includes its executor, so
+    # triage stays there (it is a Claude model, which would otherwise default to the subscription) to reuse them
+    os.environ.setdefault("DREAMS_EXECUTOR_PLAN_TRIAGE", "openrouter")
+    return v1_eval(run, real_items(dataset))
+
+
 EVALS = {
     "plan-reading": Eval(
         about="plan sheets -> plan.json with the model cards; wall IoU, openings, door swings, scale, rooms (paid)",
         roles=("plan_triage", "plan_text"),
         run=_reading,
+    ),
+    "plan-real": Eval(
+        about="reader v2 on real plans, scored after each step against the eval gate (Opus read on subscription)",
+        roles=("plan_reader",),
+        run=_real,
+    ),
+    "plan-real-verified": Eval(
+        about="reader v2 with the verify step (redraw compared by a second model, targeted re-reads; paid)",
+        roles=("plan_reader", "plan_verifier"),
+        run=_real_verified,
+    ),
+    "plan-real-v1": Eval(
+        about="the current reader (plan-reading cards) on real plans with the real-plan metrics, for comparison",
+        roles=("plan_triage", "plan_text"),
+        run=_real_v1,
     ),
     "plan-geometry": Eval(
         about="the plan-reading geometry with the drawn text as truth (free): what code alone gets right",
