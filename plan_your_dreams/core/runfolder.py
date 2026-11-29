@@ -45,6 +45,10 @@ def check_budget(usd: Any) -> float:
     return float(usd)
 
 
+class InputError(ValueError):
+    """what the user gave cannot be used (an unreadable plan file, a page or a shot that is not there): exit code 2."""
+
+
 class HandEdited(RuntimeError):
     """a stage must rerun (its inputs changed) but an output it wrote was edited by hand since."""
 
@@ -235,7 +239,14 @@ class Run:
         p = self.path("ledger.jsonl")
         if not p.exists():
             return []
-        return [json.loads(line) for line in p.read_text(encoding="utf-8").splitlines() if line.strip()]
+        out = []
+        for n, line in enumerate(p.read_text(encoding="utf-8").splitlines(), 1):
+            if line.strip():
+                try:
+                    out.append(json.loads(line))
+                except json.JSONDecodeError as e:
+                    raise spec.SpecError(f"{p}:{n}", [f"not valid JSON: {e}"]) from e
+        return out
 
     def spent(self) -> float:
         """real cost where OpenRouter reported it, the estimate where it did not."""

@@ -24,6 +24,8 @@ from typing import Any
 import cv2
 import numpy as np
 
+from plan_your_dreams.core.runfolder import InputError
+
 Pt = tuple[float, float]
 
 
@@ -43,14 +45,14 @@ def load_page(path: Path | str, page: int = 1, dpi: int = 300) -> np.ndarray:
 
         pdf = pdfium.PdfDocument(str(path))
         if not 1 <= page <= len(pdf):
-            raise ValueError(f"{path.name} has {len(pdf)} page(s); --page {page} does not exist")
+            raise InputError(f"{path.name} has {len(pdf)} page(s); --page {page} does not exist")
         pg = pdf[page - 1]
         w_pt, h_pt = pg.get_size()
         scale = min(dpi / 72, MAX_PAGE_SIDE / max(w_pt, h_pt, 1.0))  # decided before rasterising, so no huge bitmap
         return np.asarray(pg.render(scale=scale).to_pil().convert("L")).copy()
     img = cv2.imread(str(path), cv2.IMREAD_UNCHANGED)
     if img is None:
-        raise ValueError(f"cannot read image {path}")
+        raise InputError(f"cannot read image {path}")
     if img.ndim == 3 and img.shape[2] == 4:  # transparent background -> white paper
         alpha = img[:, :, 3:4].astype(np.float32) / 255
         img = (img[:, :, :3] * alpha + 255 * (1 - alpha)).astype(np.uint8)

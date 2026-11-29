@@ -21,7 +21,7 @@ from plan_your_dreams import spec
 from plan_your_dreams.build import post
 from plan_your_dreams.build.scene import build_scene
 from plan_your_dreams.core import tools
-from plan_your_dreams.core.runfolder import Run, write_json
+from plan_your_dreams.core.runfolder import InputError, Run, write_json
 from plan_your_dreams.spec import checks
 
 NAME = "build"
@@ -57,7 +57,7 @@ def run(run: Run, shots: list[str] | None = None, gpu: bool = False, samples: in
     known = list(scene.shots)
     unknown = [s for s in shots or [] if s not in known]
     if unknown:
-        raise ValueError(f"unknown shot(s) {', '.join(unknown)}; the run has {', '.join(known)}")
+        raise InputError(f"unknown shot(s) {', '.join(unknown)}; the run has {', '.join(known)}")
     todo = shots or known
     for w in scene.warnings:
         print(f"warning: {w}")

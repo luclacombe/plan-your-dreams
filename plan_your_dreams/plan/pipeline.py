@@ -15,7 +15,7 @@ from shapely.geometry import Point, Polygon, box
 
 from plan_your_dreams.core import geom
 from plan_your_dreams.core.openrouter import AuthError, CreditError, MissingKey, OpenRouterError
-from plan_your_dreams.core.runfolder import Run, read_json
+from plan_your_dreams.core.runfolder import InputError, Run, read_json
 from plan_your_dreams.core.tasks import TaskFailed, run_tasks
 from plan_your_dreams.plan import assemble as A
 from plan_your_dreams.plan import cards as C
@@ -293,7 +293,7 @@ def topology(plan: dict) -> list[str]:
 def read_plan(run: Run, page_rel: str, work: str, *, page: int = 1, prefix: str = "", symbols: bool = True) -> Result:
     gray0 = V.load_page(run.path(page_rel), page=page)
     if float((gray0 < 200).mean()) < 0.001:
-        raise ValueError(f"{page_rel}: the page is blank")
+        raise InputError(f"{page_rel}: the page is blank")
     tri, region = triage(run, gray0, work, prefix)
     text = read_text(run, gray0, region, work, prefix)
     text.floor_level = tri.get("floor_level")

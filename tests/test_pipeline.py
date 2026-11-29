@@ -10,7 +10,7 @@ from types import SimpleNamespace
 import pytest
 
 from plan_your_dreams import spec
-from plan_your_dreams.core import cli, openrouter, stages, tasks, tools
+from plan_your_dreams.core import cli, openrouter, runfolder, stages, tasks, tools
 from plan_your_dreams.core.runfolder import BudgetExceeded, HandEdited, Run, new_run, read_json, write_json
 
 
@@ -261,7 +261,7 @@ def test_exit_code_8_when_paused_at_a_guided_checkpoint(run: Run, two_stages: li
         (tools.ToolFailed("Blender (scene_script.py)", 1, "boom"), 1, "boom"),
         (openrouter.ProviderError("OpenRouter 503: overloaded"), 1, "overloaded"),
         (urllib.error.URLError("dns failure"), 1, "dns failure"),
-        (ValueError("cannot read image plan.png"), 2, "cannot read image"),
+        (runfolder.InputError("cannot read image plan.png"), 2, "cannot read image"),
         (spec.SpecError("plan.json", ["rooms: too few"]), 5, "plan.json"),
         (tools.ToolMissing("Blender not found"), 6, "Blender not found"),
     ],
@@ -273,6 +273,36 @@ def test_expected_failures_get_a_plain_message_and_a_stable_code(
     assert dreams("run", str(run.dir)) == code
     err = capsys.readouterr().err
     assert words in err and "DREAMS_DEBUG" not in err and type(exc).__name__ + ":" not in err
+
+
+def test_an_internal_value_error_is_unexpected_not_a_usage_error(run: Run, monkeypatch, capsys) -> None:
+    raising_stage(monkeypatch, ValueError("operands could not be broadcast"))
+    assert dreams("run", str(run.dir)) == cli.UNEXPECTED
+    err = capsys.readouterr().err
+    assert "ValueError: operands could not be broadcast" in err and "DREAMS_DEBUG" in err
+
+
+def test_a_broken_ledger_line_names_the_file(run: Run, capsys: pytest.CaptureFixture) -> None:
+    run.settle(0.0, {"call": "x", "usd": 0.1})
+    with run.path("ledger.jsonl").open("a", encoding="utf-8") as f:
+        f.write("{broken\n")
+    assert dreams("status", str(run.dir)) == cli.INVALID
+    err = capsys.readouterr().err
+    assert "ledger.jsonl:2" in err and "not valid JSON" in err
+
+
+def test_unusable_input_is_a_usage_error_at_its_sites(tmp_path: Path, capsys: pytest.CaptureFixture) -> None:
+    sample = Path(__file__).resolve().parent.parent / "examples" / "sample-01"
+    r = str(tmp_path / "r")
+    dreams("new", r, "--from", str(sample))
+    (Path(r) / "input").mkdir(exist_ok=True)
+    (Path(r) / "input" / "plan.png").write_bytes(b"not an image")
+    assert dreams("build", r, "--shots", "nope") == cli.USAGE  # no such shot
+    assert "unknown shot" in capsys.readouterr().err
+    from plan_your_dreams.plan import vision
+
+    with pytest.raises(runfolder.InputError):
+        vision.load_page(Path(r) / "input" / "plan.png")
 
 
 def test_a_broken_json_file_names_the_file_and_exits_5(run: Run, capsys: pytest.CaptureFixture) -> None:

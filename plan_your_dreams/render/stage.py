@@ -10,7 +10,7 @@ from typing import Any
 
 from plan_your_dreams.core import geom, openrouter
 from plan_your_dreams.core.models import role
-from plan_your_dreams.core.runfolder import BudgetExceeded, Run, write_json
+from plan_your_dreams.core.runfolder import BudgetExceeded, InputError, Run, write_json
 from plan_your_dreams.render import checks, loop
 from plan_your_dreams.render.compile import Scene
 
@@ -47,7 +47,7 @@ def shots(run: Run, only: list[str] | None = None) -> list[dict[str, Any]]:
     out = [s for s in sh["shots"] if not only or s["id"] in only]
     missing = set(only or []) - {s["id"] for s in out}
     if missing:
-        raise ValueError(f"no such shot(s) in shots.json: {', '.join(sorted(missing))}")
+        raise InputError(f"no such shot(s) in shots.json: {', '.join(sorted(missing))}")
     return out
 
 

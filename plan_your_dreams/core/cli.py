@@ -434,9 +434,7 @@ def main(argv: list[str] | None = None) -> None:
     except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
         print(f"network: {e}\nCheck the connection, then run the same command again to continue.", file=sys.stderr)
         code = UNEXPECTED
-    except (
-        ValueError
-    ) as e:  # an input that cannot be used: an unreadable plan image, a page or a shot that is not there
+    except runfolder.InputError as e:  # unusable input: an unreadable plan image, a missing page or shot
         print(f"error: {e}", file=sys.stderr)
         if os.environ.get("DREAMS_DEBUG"):
             traceback.print_exc()
