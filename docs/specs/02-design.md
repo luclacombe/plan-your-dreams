@@ -1,6 +1,6 @@
 # SPEC 02: Design (site, style, furniture, cameras)
 
-Status: ready to build. Owns `plan_your_dreams/design/`, `tests/design/`.
+Status: built and tested. Owns `plan_your_dreams/design/`, `tests/design/`.
 
 ## Purpose
 

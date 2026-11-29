@@ -1,6 +1,6 @@
 # SPEC 01: Plan reading
 
-Status: ready to build. Owns `plan_your_dreams/plan/`, `plan_your_dreams/synth/`, `evals/plan/`, `tests/plan/`.
+Status: built and tested; the known gap is double-line walls (README, Results). Owns `plan_your_dreams/plan/`, `plan_your_dreams/synth/`, `evals/plan/`, `tests/plan/`.
 
 ## Purpose
 

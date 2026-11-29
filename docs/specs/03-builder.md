@@ -1,6 +1,6 @@
 # SPEC 03: Builder
 
-Status: ready to build. Owns `plan_your_dreams/build/`, `tests/build/`.
+Status: built and tested. Owns `plan_your_dreams/build/`, `tests/build/`.
 
 ## Purpose
 

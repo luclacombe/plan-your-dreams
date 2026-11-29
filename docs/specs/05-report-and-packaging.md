@@ -1,6 +1,6 @@
 # SPEC 05: Report and packaging
 
-Status: ready to build. Owns `plan_your_dreams/report/`, `skills/plan-your-dreams/`, `.claude-plugin/`,
+Status: built and tested. Owns `plan_your_dreams/report/`, `skills/plan-your-dreams/`, `.claude-plugin/`,
 `.codex-plugin/`, `tests/report/`, and the README's final polish. The task runner, both executors, `dreams doctor`
 and CI already live in core.
 

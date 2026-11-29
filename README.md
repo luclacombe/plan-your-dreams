@@ -11,7 +11,8 @@ Give it a floor plan (image or PDF). It reads the plan, builds the home in 3D wi
 cameras, and paints each view into a photoreal image with an image model, checking every image against the 3D model
 before it keeps it. You get at least one daytime image per room and a PDF.
 
-Requirements: [Blender](https://www.blender.org/) 4.2+ and an [OpenRouter](https://openrouter.ai/) API key.
+Requirements: [uv](https://docs.astral.sh/uv/) (installs Python and the `dreams` tool), [Blender](https://www.blender.org/)
+4.2+ and an [OpenRouter](https://openrouter.ai/) API key. Developed on macOS; CI runs the free tests on Linux and Windows too.
 
 **Status: early, works end to end.** The sample plan runs from drawing to PDF for under $2. Clean drawings read
 well, but real-world drawings with double-line walls do not yet (see [Results](#results)).
@@ -21,22 +22,36 @@ well, but real-world drawings with double-line walls do not yet (see [Results](#
 The `dreams` command line does the work; an agent host is an optional front end that drives it conversationally.
 
 ```bash
-uv tool install .          # from a checkout of this repository: puts `dreams` on your PATH
-dreams doctor              # checks Python, uv, Blender, your OpenRouter key and the model roles
+git clone https://github.com/luclacombe/plan-your-dreams
+cd plan-your-dreams
+uv tool install .          # puts `dreams` on your PATH
 ```
 
-The key is read from `OPENROUTER_API_KEY` or `~/.config/plan-your-dreams/.env`, and is never written to a run folder.
+Give it your OpenRouter key: create `~/.config/plan-your-dreams/.env` in a text editor, with one line in it:
+
+```
+OPENROUTER_API_KEY=...
+```
+
+Use an editor, not `echo`, so the key stays out of your shell history. The `OPENROUTER_API_KEY` environment variable
+works too. The key is never written to a run folder. Then check the setup:
+
+```bash
+dreams doctor              # checks Python, uv, Blender, your OpenRouter key and the model roles
+```
 
 **Claude Code** (the repository is its own plugin marketplace):
 
 ```bash
-claude plugin marketplace add /path/to/plan-your-dreams
+claude plugin marketplace add luclacombe/plan-your-dreams
 claude plugin install plan-your-dreams@plan-your-dreams
 ```
 
+Note: from a local checkout, give its path instead: `claude plugin marketplace add /path/to/plan-your-dreams`.
+
 Then ask: "render my floor plan". The skill checks `dreams doctor`, asks for the plan, and drives the run.
 
-**Codex**:
+**Codex** (untested: the manifest is there, but these commands have not been run on a machine with Codex):
 
 ```bash
 codex plugin marketplace add /path/to/plan-your-dreams
@@ -50,13 +65,17 @@ Other agent hosts are not supported yet. The skill is one Agent Skills `SKILL.md
 ## Headless quick start
 
 ```bash
-dreams new runs/home --plan my-floor-plan.png --brief brief.md --budget 3   # --mode guided pauses to check
+dreams new runs/home --plan my-floor-plan.png --brief brief.md   # --mode guided pauses to check
 dreams run runs/home                  # every stage in order; stages that are up to date are skipped
 dreams status runs/home               # stages, spend, waiting task cards
-open runs/home/report/report.pdf      # and report/review.html to label images good or bad
+open runs/home/report/report.pdf      # macOS; use xdg-open on Linux or start on Windows
 ```
 
-Try the sample apartment: `dreams new runs/demo --from examples/sample-01 --budget 3`. `dreams report runs/home`
+`report/review.html` lets you label images good or bad. Every run is capped at 3 USD of model calls (`--budget N` for
+another cap, `--no-budget` for none); `dreams budget runs/home` shows spend and cap, and `dreams budget runs/home 5`
+sets a new one. A big drawing is scaled down and read in at most 9 tiles, so reading its plan has a cost ceiling too.
+
+Try the sample apartment: `dreams new runs/demo --from examples/sample-01`. `dreams report runs/home`
 rebuilds the PDF and the review page alone. Exit codes (0 done, 3 task cards wait for a host, 4 budget, 6 missing tool
 or key, 7 hand edit conflict, 8 guided pause) are listed in [`docs/CONTRACTS.md`](docs/CONTRACTS.md).
 
@@ -116,9 +135,11 @@ door painted as an open doorway, an added window on the balcony), and the PDF sa
 | Dev: generated drawings of hand-made plans | 24 | 0.92 | 0.94 / 0.95 | 0.99 | 0.96 | 0.91 |
 | Held out: CubiCasa5K test plans | 10 | 0.10 | 0.06 / 0.17 | 0.07 | 0.00 | 0.05 |
 
-The held-out set is a failure, and the reason is known: the wall detector looks for filled wall strokes, while
-CubiCasa draws walls as two thin parallel lines. It finds almost no walls, and openings, scale and rooms fail with
-them. The dev set is drawn by this repository's own generator, so it is the easier test.
+The held-out row was measured at an earlier commit (`e695610`); the plan-reading code has changed since, so rerun the
+eval before relying on that number. The held-out set is a failure, and the reason is known: the wall detector looks
+for filled wall strokes, while CubiCasa draws walls as two thin parallel lines. It finds almost no walls, and
+openings, scale and rooms fail with them. The dev set is drawn by this repository's own generator, so it is the
+easier test.
 
 **Judge** ([`calibration.json`](plan_your_dreams/calibration.json)): measured against 110 human labels (48 good, 62
 bad images). It passes 8% of bad images outright (21% counting "fix with an edit") and 31% of good ones (65% with
