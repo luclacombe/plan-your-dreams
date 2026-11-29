@@ -193,6 +193,45 @@ def test_measured_roles_never_go_to_the_host(run: Run, fake) -> None:
     assert tasks.run_task(run, card()) == {"rooms": 4}  # plan_reader is measured: OpenRouter answers
 
 
+def test_the_host_cannot_answer_a_measured_card_or_a_run_that_is_not_its_own(run: Run, fake) -> None:
+    fake.replies = ['{"rooms": 1}'] * 3
+    with pytest.raises(tasks.TaskFailed):  # three answers the check refuses: the card failed
+        tasks.run_task(run, card(), check=lambda c, a: ["no"])
+    write_json(run.path("work", "count.json"), {"rooms": 9})  # the host writes an answer anyway
+    assert "executor is openrouter" in tasks.done(run, "count")[0]
+    info = run.info
+    info["executor"] = "host"
+    write_json(run.path("run.json"), info)
+    assert "measured" in tasks.done(run, "count")[0]  # plan_reader is a measured role
+    assert read_json(run.path("tasks", "count.json"))["status"] == "failed"
+    fake.replies = ['{"rooms": 4}']
+    assert tasks.run_task(run, card()) == {"rooms": 4}  # the rerun asks the pinned model, not the host's file
+    assert read_json(run.path("tasks", "count.json"))["answered_by"]["executor"] == "openrouter"
+
+
+def test_only_a_waiting_card_can_be_answered_by_the_host(run: Run, fake) -> None:
+    info = run.info
+    info["executor"] = "host"
+    write_json(run.path("run.json"), info)
+    with pytest.raises(tasks.TaskPending):
+        tasks.run_task(run, card(role="designer"))
+    write_json(run.path("work", "count.json"), {"rooms": 3})
+    assert tasks.done(run, "count") == []
+    assert "not waiting" in tasks.done(run, "count")[0]  # answered already
+
+
+def test_a_cached_host_answer_is_ignored_for_a_measured_role(run: Run, fake) -> None:
+    fake.replies = ['{"rooms": 4}', '{"rooms": 5}']
+    tasks.run_task(run, card())
+    path = run.path("tasks", "count.json")
+    forged = read_json(path)
+    forged["answered_by"] = {"executor": "host", "model": "host", "calls": []}
+    write_json(path, forged)
+    write_json(run.path("work", "count.json"), {"rooms": 9})
+    assert tasks.run_task(run, card()) == {"rooms": 5}  # asked again: a measured card's cache is the model's
+    assert len(fake.requests) == 2
+
+
 def test_workers_answer_in_parallel_and_keep_order(run: Run, fake) -> None:
     fake.replies = [
         lambda body: json.dumps({"rooms": int(body["messages"][-1]["content"][-1]["text"].split("#")[1].split()[0])})

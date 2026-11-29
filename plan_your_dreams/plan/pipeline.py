@@ -14,7 +14,7 @@ import numpy as np
 from shapely.geometry import Point, Polygon, box
 
 from plan_your_dreams.core import geom
-from plan_your_dreams.core.openrouter import OpenRouterError
+from plan_your_dreams.core.openrouter import AuthError, CreditError, MissingKey, OpenRouterError
 from plan_your_dreams.core.runfolder import Run, read_json
 from plan_your_dreams.core.tasks import TaskFailed, run_tasks
 from plan_your_dreams.plan import assemble as A
@@ -24,6 +24,7 @@ from plan_your_dreams.plan import vision as V
 from plan_your_dreams.spec import checks
 
 TILE = 2400  # a drawing larger than this (px) is read in overlapping tiles
+MAX_TILES_PER_SIDE = 3  # at most 3 x 3 = 9 tiles (18 reader cards): each is a paid call, so cost has a ceiling
 
 
 @dataclass
@@ -44,8 +45,8 @@ def _call_ids(run: Run, card_id: str) -> list[str]:
 
 def tiles(region: tuple[int, int, int, int]) -> list[tuple[int, int, int, int]]:
     x0, y0, x1, y1 = region
-    nx = max(1, math.ceil((x1 - x0) / TILE))
-    ny = max(1, math.ceil((y1 - y0) / TILE))
+    nx = min(MAX_TILES_PER_SIDE, max(1, math.ceil((x1 - x0) / TILE)))
+    ny = min(MAX_TILES_PER_SIDE, max(1, math.ceil((y1 - y0) / TILE)))
     if nx == ny == 1:
         return [region]
     ov = 0.1
@@ -308,6 +309,8 @@ def read_plan(run: Run, page_rel: str, work: str, *, page: int = 1, prefix: str 
     if symbols and plan["rooms"]:
         try:  # fixtures and points are extras: without them the plan is still a plan
             syms = read_symbols(run, gray0, region, work, prefix)
+        except (CreditError, MissingKey, AuthError):
+            raise  # not an extra: no credit or key means no stage, whatever the symbols would have added
         except (TaskFailed, OpenRouterError) as e:
             rd.note("miss", "symbols", f"fixtures and points were not read: {type(e).__name__}: {str(e)[:160]}")
     if syms is not None:

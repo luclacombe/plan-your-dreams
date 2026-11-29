@@ -38,12 +38,13 @@ Do not go on until the doctor is clean (exit 0) or the user accepts what is left
 - Optional: a short brief (who lives there, taste, must-haves), a style name, reference images.
 - Mode: **auto** (runs through) or **guided** (stops after the plan is read and after the cameras are placed, so the
   user can check them before money is spent on images). Suggest guided for a first run on a new plan.
-- Budget: a plan costs about 3 USD to render. Default `--budget 3`; say the number to the user.
+- Budget: a plan costs about 3 USD to render. `dreams new` caps every run at 3 USD by default (`--budget N` changes
+  it); say the number to the user. Never use `--no-budget`.
 
 ## 3. Start and run
 
 ```bash
-dreams new runs/<name> --plan <plan file> [--brief brief.md] [--ref image ...] --budget 3 [--mode guided] --executor host
+dreams new runs/<name> --plan <plan file> [--brief brief.md] [--ref image ...] [--budget 3] [--mode guided] --executor host
 dreams run runs/<name>
 ```
 
@@ -58,7 +59,7 @@ Look at the exit code every time:
 | 0 | done | Tell the user where `runs/<name>/report/report.pdf` and `review.html` are, and open the PDF. Summarise: images passed, any flagged as `needs_look` or `failed`, the cost. |
 | 3 | task cards wait for you | Section 4, then run again. |
 | 8 | paused at a guided checkpoint | Section 5, then run again. |
-| 4 | budget or credit exhausted | Report what was spent (`dreams status --json`). Ask before raising the budget; never raise it yourself. |
+| 4 | budget or credit exhausted | Report what was spent (`dreams budget runs/<name>` shows spent, cap and left; the message says whether the run's cap or the OpenRouter account ran out). Ask the user before raising the cap; after a yes, `dreams budget runs/<name> <new usd>` sets it and the same `dreams run` command continues. If the account is out of credit, the user tops it up first. Never raise it yourself. |
 | 5 | a file breaks its contract | Run `dreams validate runs/<name>` and show the messages. Fix only what the user agrees to. |
 | 6 | missing tool or key | Back to section 1. |
 | 7 | a hand edit conflicts with a rerun | Say which file. Ask: keep the edit (run the earlier stage again only if it is not needed) or replace it with `--force`. Never use `--force` unasked. |

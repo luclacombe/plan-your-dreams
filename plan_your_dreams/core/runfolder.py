@@ -11,6 +11,7 @@ from __future__ import annotations
 import datetime as dt
 import hashlib
 import json
+import math
 import os
 import shutil
 import threading
@@ -30,8 +31,18 @@ SPEC_FILES = {
 }
 
 
+DEFAULT_BUDGET = 3.0  # USD a new run may spend unless the caller says otherwise (`dreams new --no-budget` lifts it)
+
+
 class BudgetExceeded(RuntimeError):
     pass
+
+
+def check_budget(usd: Any) -> float:
+    """a budget is a finite number of USD, 0 or more; NaN and infinity would silently switch the cap off."""
+    if isinstance(usd, bool) or not isinstance(usd, int | float) or not math.isfinite(usd) or usd < 0:
+        raise spec.SpecError("budget", [f"must be a finite number of USD, 0 or more, not {usd!r}"])
+    return float(usd)
 
 
 class HandEdited(RuntimeError):
@@ -70,7 +81,12 @@ def write_json(path: Path | str, obj: Any) -> None:
 
 
 def read_json(path: Path | str) -> Any:
-    return json.loads(Path(path).read_text(encoding="utf-8"))
+    """a JSON file; one that is not valid JSON raises SpecError naming the file (exit 5), not a bare parse error."""
+    p = Path(path)
+    try:
+        return json.loads(p.read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, UnicodeDecodeError) as e:
+        raise spec.SpecError(str(p), [f"not valid JSON: {e}"]) from e
 
 
 # money is guarded per folder, shared by every Run object and thread in this process
@@ -81,6 +97,11 @@ _GUARDS_LOCK = threading.Lock()
 def _guard(folder: Path) -> tuple[threading.Lock, list[float]]:
     with _GUARDS_LOCK:
         return _GUARDS.setdefault(folder, (threading.Lock(), [0.0]))
+
+
+def _spec_kind(name: str) -> str | None:
+    """'plan' or 'plan.json' -> 'plan'; None for any other file."""
+    return name if name in SPEC_FILES else next((k for k, f in SPEC_FILES.items() if f == name), None)
 
 
 class Run:
@@ -95,13 +116,18 @@ class Run:
         return self.path(SPEC_FILES.get(name, name)).exists()
 
     def load(self, name: str) -> Any:
-        """a spec by name (plan, shots ...) or a json file by relative path; spec files are validated."""
+        """a spec by name (plan, shots ...) or a json file by relative path. The five spec files are always checked
+        against their own schema, with or without a "schema" key, so a hand-made file cannot skip the contract."""
         p = self.path(SPEC_FILES.get(name, name))
         obj = read_json(p)
+        if kind := _spec_kind(name):
+            return spec.validate(obj, kind, what=str(p))
         return spec.validate(obj, what=str(p)) if isinstance(obj, dict) and "schema" in obj else obj
 
     def save(self, name: str, obj: Any) -> None:
-        if isinstance(obj, dict) and "schema" in obj:
+        if kind := _spec_kind(name):
+            spec.validate(obj, kind, what=name)
+        elif isinstance(obj, dict) and "schema" in obj:
             spec.validate(obj, what=name)
         write_json(self.path(SPEC_FILES.get(name, name)), obj)
 
@@ -217,7 +243,13 @@ class Run:
 
     def budget_left(self) -> float | None:
         b = self.info.get("budget_usd")
-        return None if b is None else b - self.spent()
+        return None if b is None else check_budget(b) - self.spent()
+
+    def set_budget(self, usd: float) -> None:
+        """a new cap for the run's model calls (the run's own run.json, validated)."""
+        info = self.info
+        info["budget_usd"] = check_budget(usd)
+        self.save("run.json", info)
 
     def reserve(self, usd: float) -> None:
         """reserve an estimated cost before a paid call; raises BudgetExceeded when it would not fit.
@@ -253,6 +285,8 @@ def new_run(
 ) -> Run:
     """create a run folder. from_dir copies spec files (plan.json ...) and plan.png / brief.md from an example."""
     run = Run(path)
+    if budget is not None:
+        check_budget(budget)
     if run.path("run.json").exists():
         raise FileExistsError(f"run folder already exists: {run.dir}")
     run.dir.mkdir(parents=True, exist_ok=True)
@@ -291,6 +325,6 @@ def new_run(
         "stages": {},
     }
     if budget is not None:
-        info["budget_usd"] = budget
+        info["budget_usd"] = check_budget(budget)
     run.save("run.json", info)
     return run

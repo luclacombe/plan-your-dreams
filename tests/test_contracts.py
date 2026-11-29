@@ -121,3 +121,32 @@ def test_output_schema_is_self_contained_and_untagged() -> None:
 def test_output_schema_drops_keywords_providers_reject() -> None:
     text = json.dumps(spec.output_schema("style"))
     assert "propertyNames" not in text and "patternProperties" not in text
+
+
+# ---- a spec file is checked against its own schema whether or not it says which ------------------------------------
+def test_the_id_pattern_rejects_a_trailing_newline_and_anything_else() -> None:
+    assert spec.id_errors("living_2") == []
+    for bad in ("id\n", "Id", "", "-a", "a b", "../x", "a/b"):
+        assert spec.id_errors(bad), repr(bad)
+    assert spec.errors({"schema": "dreams.label/0.1", "image_sha256": "a" * 64 + "\n"}, "label")  # sha256 too
+
+
+def test_the_five_spec_files_are_always_validated(tmp_path: Path) -> None:
+    from plan_your_dreams.core.runfolder import new_run, write_json
+
+    run = new_run(tmp_path / "run", from_dir=str(ROOT / "examples" / "sample-01"))
+    shots = json.loads(run.path("shots.json").read_text(encoding="utf-8"))
+    del shots["schema"]
+    shots["shots"][0]["id"] = "../../../escaped"
+    write_json(run.path("shots.json"), shots)
+    with pytest.raises(spec.SpecError):
+        run.load("shots")  # without the key the file used to load unchecked, and the id became a path
+    with pytest.raises(spec.SpecError):
+        run.save("shots.json", shots)
+    shots["schema"] = "dreams.shots/0.1"
+    shots["shots"][0]["id"] = "living\n"
+    with pytest.raises(spec.SpecError):
+        run.save("shots", shots)
+    run.path("plan.json").write_text("{}", encoding="utf-8")
+    with pytest.raises(spec.SpecError):
+        run.load("plan")

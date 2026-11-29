@@ -28,8 +28,15 @@ Pt = tuple[float, float]
 
 
 # ---- loading -------------------------------------------------------------------------------------------------------
+# Reading cost grows with the page's area (about two model cards per 2400 px tile), so a page is never larger than
+# this on its longest side. A 300 dpi A3 sheet is 4961 px and a scan of a real drawing 1400 to 2400, so ordinary
+# input is untouched; a poster-size sheet is scaled down instead of read as dozens of tiles (7200 px = 9 tiles max).
+MAX_PAGE_SIDE = 7200
+
+
 def load_page(path: Path | str, page: int = 1, dpi: int = 300) -> np.ndarray:
-    """grey uint8 image of a plan file: PDF pages rasterized at dpi, images as they are."""
+    """grey uint8 image of a plan file: PDF pages rasterized at dpi, images as they are; both at most MAX_PAGE_SIDE
+    px on the longest side."""
     path = Path(path)
     if path.suffix.lower() == ".pdf":
         import pypdfium2 as pdfium
@@ -37,8 +44,10 @@ def load_page(path: Path | str, page: int = 1, dpi: int = 300) -> np.ndarray:
         pdf = pdfium.PdfDocument(str(path))
         if not 1 <= page <= len(pdf):
             raise ValueError(f"{path.name} has {len(pdf)} page(s); --page {page} does not exist")
-        img = pdf[page - 1].render(scale=dpi / 72).to_pil().convert("L")
-        return np.asarray(img).copy()
+        pg = pdf[page - 1]
+        w_pt, h_pt = pg.get_size()
+        scale = min(dpi / 72, MAX_PAGE_SIDE / max(w_pt, h_pt, 1.0))  # decided before rasterising, so no huge bitmap
+        return np.asarray(pg.render(scale=scale).to_pil().convert("L")).copy()
     img = cv2.imread(str(path), cv2.IMREAD_UNCHANGED)
     if img is None:
         raise ValueError(f"cannot read image {path}")
@@ -47,6 +56,9 @@ def load_page(path: Path | str, page: int = 1, dpi: int = 300) -> np.ndarray:
         img = (img[:, :, :3] * alpha + 255 * (1 - alpha)).astype(np.uint8)
     if img.ndim == 3:
         img = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+    if max(img.shape[:2]) > MAX_PAGE_SIDE:
+        f = MAX_PAGE_SIDE / max(img.shape[:2])
+        img = cv2.resize(img, None, fx=f, fy=f, interpolation=cv2.INTER_AREA)
     return img
 
 

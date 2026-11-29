@@ -6,16 +6,19 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import cv2
 import numpy as np
 import pytest
 
 from plan_your_dreams import spec
-from plan_your_dreams.core import stages
+from plan_your_dreams.core import openrouter, stages
 from plan_your_dreams.core.runfolder import new_run
+from plan_your_dreams.plan import assemble as A
 from plan_your_dreams.plan import cards as C
 from plan_your_dreams.plan import pipeline as P
 from plan_your_dreams.plan import read as R
 from plan_your_dreams.plan import score as S
+from plan_your_dreams.plan import vision as V
 from plan_your_dreams.spec import checks
 
 SAMPLE = Path(__file__).resolve().parents[2] / "examples" / "sample-01"
@@ -91,6 +94,63 @@ def test_stage_writes_a_valid_plan(tmp_path, fake, sheets):
     assert run.path("work/plan/overlay.png").exists() and run.path("work/plan/report.md").exists()
     assert len(fake.requests) == 3  # triage, text, symbols
     assert stages.run_stage(run, "plan") == "up to date"
+
+
+def test_running_out_of_credit_in_the_symbols_step_does_not_end_the_stage_as_done(tmp_path, fake, sheets):
+    png, truth = sheets["solid"]
+    run = new_run(tmp_path / "run", plan=str(png), budget=0.5)
+    fake.replies = [truth_answers(truth)] * 2 + [openrouter.CreditError("OpenRouter 402: out of credit")]
+    with pytest.raises(openrouter.CreditError):
+        stages.run_stage(run, "plan")  # fixtures are an extra, but no credit means no stage
+    assert run.info["stages"]["plan"]["status"] == "failed" and not run.exists("plan")
+
+
+def test_a_failed_symbols_step_is_a_note_not_a_failed_stage(tmp_path, fake, sheets):
+    png, truth = sheets["solid"]
+    run = new_run(tmp_path / "run", plan=str(png), budget=0.5)
+    fake.replies = [truth_answers(truth)] * 2 + [openrouter.ProviderError("OpenRouter 500")]
+    assert stages.run_stage(run, "plan") == "ran"
+    assert "fixtures and points were not read" in run.path("work/plan/report.md").read_text(encoding="utf-8")
+
+
+def test_a_huge_page_is_scaled_down_and_read_in_a_bounded_number_of_tiles(tmp_path):
+    big = np.full((1000, V.MAX_PAGE_SIDE + 1800), 255, np.uint8)
+    cv2.imwrite(str(tmp_path / "big.png"), big)
+    page = V.load_page(tmp_path / "big.png")
+    assert max(page.shape) == V.MAX_PAGE_SIDE and page.shape[0] < 1000  # same aspect, fewer pixels
+    small = np.full((300, 400), 255, np.uint8)
+    cv2.imwrite(str(tmp_path / "small.png"), small)
+    assert V.load_page(tmp_path / "small.png").shape == (300, 400)  # ordinary input is untouched
+    for side in (V.MAX_PAGE_SIDE, 10 * V.MAX_PAGE_SIDE):  # and the tile count has a ceiling of its own
+        assert len(P.tiles((0, 0, side, side))) <= P.MAX_TILES_PER_SIDE**2 == 9
+    assert len(P.tiles((0, 0, P.TILE, P.TILE))) == 1
+
+
+def test_a_poster_size_pdf_is_rasterised_below_the_page_limit(tmp_path):
+    from reportlab.pdfgen import canvas
+
+    pdf = tmp_path / "a0.pdf"
+    c = canvas.Canvas(str(pdf), pagesize=(2384, 3370))  # A0 in points: 14000 px high at 300 dpi
+    c.rect(100, 100, 2000, 3000)
+    c.save()
+    page = V.load_page(pdf)
+    assert max(page.shape) <= V.MAX_PAGE_SIDE and max(page.shape) > 0.95 * V.MAX_PAGE_SIDE
+
+
+@pytest.mark.parametrize(
+    ("name", "slug"),
+    [
+        ("Séjour", "sejour"),
+        ("Küche", "kuche"),
+        ("Entrée", "entree"),
+        ("寝室", "bedroom"),
+        ("Salle de bain", "salle_de_bain"),
+    ],
+)
+def test_room_ids_from_accented_and_non_latin_names_are_valid_ids(name, slug):
+    rid = A._slug(name, "bedroom", set())
+    assert rid == slug and spec.id_errors(rid) == []
+    assert A._slug(name, "bedroom", {rid}) != rid  # a second one gets a number
 
 
 def test_stage_without_a_plan_says_how_to_add_one(tmp_path):

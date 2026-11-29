@@ -6,6 +6,9 @@ Exit codes:
     1 unexpected      4 budget or credit exhausted            7 a hand edit conflicts with a rerun
     2 usage           5 a file does not match its contract    8 paused at a guided-mode checkpoint
 
+Budgets: `dreams new` caps a run at 3 USD and `dreams eval` at 1 USD unless told `--no-budget`; `dreams budget <run>
+[usd]` shows or changes a run's cap.
+
 Component packages add their own subcommands in `<package>/cli.py`:
 
     def register(sub):            # sub = argparse subparsers
@@ -24,6 +27,7 @@ import platform
 import shutil
 import sys
 import traceback
+import urllib.error
 from pathlib import Path
 from typing import Any
 
@@ -37,6 +41,29 @@ PACKAGES = ("plan", "synth", "design", "build", "render", "report")
 OK, UNEXPECTED, USAGE, PENDING, BUDGET, INVALID, MISSING, EDITED, PAUSED = range(9)
 
 
+def _budget_arg(text: str) -> float:
+    try:
+        return runfolder.check_budget(float(text))
+    except ValueError as e:  # not a number, NaN, infinity, negative
+        raise argparse.ArgumentTypeError(f"{text!r} is not a budget: use a finite number of USD, 0 or more") from e
+
+
+def _budget_option(p: argparse.ArgumentParser, default: float) -> None:
+    g = p.add_mutually_exclusive_group()
+    g.add_argument(
+        "--budget",
+        type=_budget_arg,
+        default=default,
+        metavar="USD",
+        help=f"USD cap for model calls (default {default:g})",
+    )
+    g.add_argument("--no-budget", action="store_true", help="no cap: model calls are never refused for cost")
+
+
+def _chosen_budget(a: argparse.Namespace) -> float | None:
+    return None if a.no_budget else a.budget
+
+
 def _out(obj: Any, as_json: bool, text: str) -> None:
     print(json.dumps(obj, indent=1, ensure_ascii=False) if as_json else text)
 
@@ -48,7 +75,7 @@ def cmd_new(a: argparse.Namespace) -> int:
         plan=a.plan,
         brief=a.brief,
         refs=tuple(a.ref or ()),
-        budget=a.budget,
+        budget=_chosen_budget(a),
         mode=a.mode,
         executor=a.executor,
         from_dir=a.from_dir,
@@ -64,7 +91,11 @@ def spec_report(run: runfolder.Run) -> dict[str, list[str]]:
     for name, f in runfolder.SPEC_FILES.items():
         p = run.path(f)
         if p.exists():
-            obj = runfolder.read_json(p)
+            try:
+                obj = runfolder.read_json(p)
+            except spec.SpecError as e:
+                out[f] = e.errors
+                continue
             out[f] = spec.errors(obj, name)
             if not out[f]:
                 loaded[name] = obj
@@ -76,7 +107,11 @@ def spec_report(run: runfolder.Run) -> dict[str, list[str]]:
             out["shots.json"] += checks.shots_errors(loaded["plan"], loaded["shots"], loaded.get("furnish"))
     for p in sorted(run.path("passes").glob("*/objects.json")):
         rel = p.relative_to(run.dir).as_posix()
-        obj = runfolder.read_json(p)
+        try:
+            obj = runfolder.read_json(p)
+        except spec.SpecError as e:
+            out[rel] = e.errors
+            continue
         out[rel] = spec.errors(obj, "objects") or checks.objects_errors(obj)
     return out
 
@@ -121,9 +156,8 @@ def cmd_validate(a: argparse.Namespace) -> int:
             run = runfolder.Run(p)
             report.update({f"{p}/{f}": e for f, e in spec_report(run).items()})
         else:
-            obj = runfolder.read_json(p)
             try:
-                report[str(p)] = spec.errors(obj)
+                report[str(p)] = spec.errors(runfolder.read_json(p))
             except spec.SpecError as e:
                 report[str(p)] = e.errors
     lines = []
@@ -157,6 +191,9 @@ def cmd_task(a: argparse.Namespace) -> int:
     if not a.id:
         print("task show/done needs a card id", file=sys.stderr)
         return USAGE
+    if bad := spec.id_errors(a.id):
+        print(f"task id {a.id!r} is not a card id: {bad[0]}", file=sys.stderr)
+        return USAGE
     if a.action == "show":
         card = runfolder.read_json(run.path("tasks", f"{a.id}.json"))
         card["prompt_text"] = tasks._prompt_text(run, card)
@@ -173,11 +210,25 @@ def cmd_eval(a: argparse.Namespace) -> int:
         for n, ev in sorted(evals.registry().items()):
             print(f"{n:22} {ev.about}")
         return OK
+    if a.name not in evals.registry():
+        print(f"no eval named {a.name!r}; 'dreams eval list' shows them", file=sys.stderr)
+        return USAGE
     if not a.dataset:
         print("dreams eval <name> needs --dataset", file=sys.stderr)
         return USAGE
-    result, path = evals.run_eval(a.name, Path(a.dataset), budget=a.budget, notes=a.notes or "")
+    result, path = evals.run_eval(a.name, Path(a.dataset), budget=_chosen_budget(a), notes=a.notes or "")
     _out(result, a.json, f"{path}\n" + json.dumps(result["metrics"], indent=1) + f"\ncost ${result['cost_usd']:.3f}")
+    return OK
+
+
+def cmd_budget(a: argparse.Namespace) -> int:
+    run = runfolder.Run(a.run)
+    if a.usd is not None:
+        run.set_budget(a.usd)
+    cap, spent, left = run.info.get("budget_usd"), run.spent(), run.budget_left()
+    st = {"spent_usd": round(spent, 4), "budget_usd": cap, "left_usd": None if left is None else round(left, 4)}
+    text = f"spent ${spent:.3f}, " + ("no cap" if cap is None else f"cap ${cap:.2f}, left ${max(0.0, left or 0.0):.2f}")
+    _out(st, a.json, text)
     return OK
 
 
@@ -263,7 +314,7 @@ def build_parser() -> argparse.ArgumentParser:
     n.add_argument("--plan", help="floor plan image or PDF")
     n.add_argument("--brief", help="markdown brief: who lives there, taste, must-haves")
     n.add_argument("--ref", action="append", help="reference image (repeatable)")
-    n.add_argument("--budget", type=float, help="USD cap for the run's model calls")
+    _budget_option(n, runfolder.DEFAULT_BUDGET)
     n.add_argument("--mode", choices=["auto", "guided"], default="auto")
     n.add_argument(
         "--executor",
@@ -301,10 +352,16 @@ def build_parser() -> argparse.ArgumentParser:
     e = sub.add_parser("eval", help="run an eval and write a result file ('dreams eval list' shows them)")
     e.add_argument("name")
     e.add_argument("--dataset")
-    e.add_argument("--budget", type=float)
+    _budget_option(e, evals.DEFAULT_BUDGET)
     e.add_argument("--notes")
     e.add_argument("--json", action="store_true")
     e.set_defaults(func=cmd_eval)
+
+    b = sub.add_parser("budget", help="show a run's spend and cap, or set a new cap (USD)")
+    b.add_argument("run")
+    b.add_argument("usd", nargs="?", type=_budget_arg)
+    b.add_argument("--json", action="store_true")
+    b.set_defaults(func=cmd_budget)
 
     lb = sub.add_parser("label", help="append a human good/bad label for an image (keyed by its content hash)")
     lb.add_argument("image")
@@ -320,14 +377,7 @@ def build_parser() -> argparse.ArgumentParser:
     d.set_defaults(func=cmd_doctor)
 
     for pkg in PACKAGES:
-        name = f"plan_your_dreams.{pkg}.cli"
-        try:
-            mod = importlib.import_module(name)
-        except ModuleNotFoundError as err:
-            if err.name == name:
-                continue
-            raise
-        mod.register(sub)
+        importlib.import_module(f"plan_your_dreams.{pkg}.cli").register(sub)
     return p
 
 
@@ -345,8 +395,18 @@ def main(argv: list[str] | None = None) -> None:
     except stages.Paused as e:
         print(e, file=sys.stderr)
         code = PAUSED
-    except (runfolder.BudgetExceeded, openrouter.CreditError) as e:
-        print(f"budget: {e}", file=sys.stderr)
+    except runfolder.BudgetExceeded as e:
+        run_arg = getattr(a, "run", "<run>")
+        print(
+            f"budget: {e}\nSee `dreams budget {run_arg}`. With the user's agreement, `dreams budget {run_arg} <usd>` "
+            "sets a new cap; then run the same command again to resume.",
+            file=sys.stderr,
+        )
+        code = BUDGET
+    except openrouter.CreditError as e:
+        print(
+            f"credit: {e}\nTop up the OpenRouter account, then run the same command again to resume.", file=sys.stderr
+        )
         code = BUDGET
     except spec.SpecError as e:
         print(f"invalid: {e}", file=sys.stderr)
@@ -359,6 +419,27 @@ def main(argv: list[str] | None = None) -> None:
         code = EDITED
     except (FileNotFoundError, FileExistsError) as e:
         print(e, file=sys.stderr)
+        code = USAGE
+    except tasks.TaskFailed as e:
+        print(
+            f"{e}\nThe model's answers did not pass the checks; run the same command again to retry.", file=sys.stderr
+        )
+        code = UNEXPECTED
+    except tools.ToolFailed as e:
+        print(f"{e}\n(the tool's full output is in the run's build/blender.log when it has one)", file=sys.stderr)
+        code = UNEXPECTED
+    except openrouter.OpenRouterError as e:
+        print(f"model service: {e}\nNothing is lost; run the same command again to continue.", file=sys.stderr)
+        code = UNEXPECTED
+    except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
+        print(f"network: {e}\nCheck the connection, then run the same command again to continue.", file=sys.stderr)
+        code = UNEXPECTED
+    except (
+        ValueError
+    ) as e:  # an input that cannot be used: an unreadable plan image, a page or a shot that is not there
+        print(f"error: {e}", file=sys.stderr)
+        if os.environ.get("DREAMS_DEBUG"):
+            traceback.print_exc()
         code = USAGE
     except KeyboardInterrupt:
         code = UNEXPECTED

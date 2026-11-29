@@ -145,6 +145,9 @@ def apply_edits(
             if cur or id_ in fixture_ids:
                 errs.append(f"{label}: id {id_!r} is already taken; choose a new id")
                 continue
+            if bad := spec.id_errors(id_):  # furnish.json would be refused later, and the answer is cached by then
+                errs.append(f"{label}: {id_!r} is not a valid id ({bad[0]}); use lowercase letters, digits, _ or -")
+                continue
             if not (e.get("kind") and e.get("room") and e.get("at") is not None):
                 errs.append(f"{label}: an add needs kind, room and at (and facing, size if they matter)")
                 continue

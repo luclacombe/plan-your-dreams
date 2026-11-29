@@ -66,14 +66,24 @@ class BadReply(OpenRouterError):
 
 
 # ---- transport -----------------------------------------------------------------------------------------------------
+def key_from_env_file(text: str) -> str | None:
+    """the OPENROUTER_API_KEY line of a .env file: `KEY=v`, `export KEY=v`, quoted, with a trailing `# comment`."""
+    for line in text.splitlines():
+        line = line.strip().removeprefix("export ").lstrip()
+        if line.startswith("OPENROUTER_API_KEY="):
+            raw = line.split("=", 1)[1].strip()
+            if raw[:1] in ("'", '"'):
+                return raw[1:].split(raw[0], 1)[0] or None
+            return re.split(r"\s+#", raw)[0].strip() or None
+    return None
+
+
 def api_key() -> str:
     k = os.environ.get("OPENROUTER_API_KEY")
     if k:
         return k
-    if CONFIG_ENV.exists():
-        for line in CONFIG_ENV.read_text(encoding="utf-8").splitlines():
-            if line.startswith("OPENROUTER_API_KEY="):
-                return line.split("=", 1)[1].strip().strip("'\"")
+    if CONFIG_ENV.exists() and (k := key_from_env_file(CONFIG_ENV.read_text(encoding="utf-8"))):
+        return k
     raise MissingKey(f"no OpenRouter key: set OPENROUTER_API_KEY or put OPENROUTER_API_KEY=... in {CONFIG_ENV}")
 
 

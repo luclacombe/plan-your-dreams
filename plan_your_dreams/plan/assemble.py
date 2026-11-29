@@ -9,6 +9,7 @@ from __future__ import annotations
 import itertools
 import math
 import statistics
+import unicodedata
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -224,7 +225,8 @@ def _kind_of(labels: list[dict]) -> str:
 
 
 def _slug(name: str, kind: str, used: set[str]) -> str:
-    base = "".join(c if c.isalnum() else "_" for c in (name or kind).lower()).strip("_")[:24] or kind
+    ascii_name = unicodedata.normalize("NFKD", name or kind).encode("ascii", "ignore").decode()  # "Séjour" -> "Sejour"
+    base = "".join(c if c.isalnum() else "_" for c in ascii_name.lower()).strip("_")[:24] or kind
     base = base if base[0].isalnum() else f"r_{base}"
     rid, k = base, 2
     while rid in used:

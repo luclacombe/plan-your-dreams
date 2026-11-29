@@ -21,10 +21,11 @@ from typing import Any
 
 from plan_your_dreams import spec
 from plan_your_dreams.core.models import ROLES, role
-from plan_your_dreams.core.runfolder import Run, new_run, now, read_json, sha256_path, write_json
+from plan_your_dreams.core.runfolder import Run, new_run, now, sha256_path, write_json
 
-PACKAGES = ("plan", "synth", "build", "design", "render", "report")
+PACKAGES = ("plan", "render")  # the packages with an evals.py
 REPO = Path(__file__).resolve().parents[2]
+DEFAULT_BUDGET = 1.0  # USD an eval may spend unless `dreams eval --no-budget` lifts the cap
 
 
 @dataclass(frozen=True)
@@ -41,13 +42,7 @@ class Eval:
 def registry() -> dict[str, Eval]:
     out: dict[str, Eval] = {}
     for pkg in PACKAGES:
-        try:
-            mod = importlib.import_module(f"plan_your_dreams.{pkg}.evals")
-        except ModuleNotFoundError as e:
-            if e.name != f"plan_your_dreams.{pkg}.evals":
-                raise
-            continue
-        out.update(getattr(mod, "EVALS", {}))
+        out.update(importlib.import_module(f"plan_your_dreams.{pkg}.evals").EVALS)
     return out
 
 
@@ -113,6 +108,8 @@ def load_labels(path: Path) -> dict[str, dict[str, Any]]:
 def add_label(
     path: Path, image: Path, verdict: str, *, shot: str = "", run: str = "", notes: str = "", labeller: str = ""
 ) -> dict[str, Any]:
+    if not Path(image).is_file():
+        raise FileNotFoundError(f"no such image: {image}")
     lab = {
         "schema": spec.tag("label"),
         "image_sha256": sha256_path(Path(image)),
@@ -146,8 +143,3 @@ def binary_metrics(pairs: list[tuple[bool, bool]]) -> dict[str, Any]:
         "passes_bad": round(fp / bad, 3) if bad else None,
         "accuracy": round(sum(p == t for p, t in pairs) / len(pairs), 3) if pairs else None,
     }
-
-
-def latest_result(name: str, results_dir: Path = Path("evals/results")) -> dict[str, Any] | None:
-    files = sorted((results_dir / name).glob("*.json"))
-    return read_json(files[-1]) if files else None

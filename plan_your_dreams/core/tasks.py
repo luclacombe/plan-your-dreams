@@ -21,8 +21,6 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
-import jsonschema
-
 from plan_your_dreams import spec
 from plan_your_dreams.core import openrouter
 from plan_your_dreams.core.models import role as get_role
@@ -66,7 +64,7 @@ def input_hash(run: Run, card: dict) -> str:
 def _schema_errors(obj: Any, schema: dict) -> list[str]:
     return [
         f"{'/'.join(map(str, e.absolute_path)) or '(root)'}: {e.message}"
-        for e in jsonschema.Draft202012Validator(schema).iter_errors(obj)
+        for e in spec.Validator(schema).iter_errors(obj)
     ]
 
 
@@ -94,7 +92,9 @@ def _prepare(run: Run, card: dict) -> dict:
     old = _card_path(run, c["id"])
     if old.exists():
         prev = read_json(old)
-        if prev.get("input_hash") == c["input_hash"]:
+        # a host answer is only good for a role the host may answer; a measured role's cache must be the pinned model's
+        host_made = (prev.get("answered_by") or {}).get("executor") == "host"
+        if prev.get("input_hash") == c["input_hash"] and not (host_made and not get_role(c["role"]).host_allowed):
             c.update(
                 status=prev["status"],
                 attempts=prev["attempts"],
@@ -228,6 +228,12 @@ def done(run: Run, card_id: str) -> list[str]:
     """the host wrote the output file: validate it against the card's schema and mark the card answered.
     The stage's own checks run when the stage is rerun."""
     card = read_json(_card_path(run, card_id))
+    if run.executor != "host":
+        return [f"this run's executor is {run.executor}: the host does not answer its cards"]
+    if not get_role(card["role"]).host_allowed:
+        return [f"the {card['role']} role is measured: OpenRouter answers it with the pinned model, not the host"]
+    if card["status"] != "pending":
+        return [f"card {card_id} is {card['status']}, not waiting for the host"]
     out = run.path(card["output"])
     if not out.exists():
         return [f"no answer at {card['output']}"]

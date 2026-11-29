@@ -20,7 +20,7 @@ general version.
 2. Output: at least one daytime photoreal image per room (more for large or multi-use rooms), a PDF, a review page.
 3. Faithful: walls, windows, doors and main furniture match the plan.
 4. Honest: an image that fails its checks is flagged as such, never presented as right.
-5. Bounded: a run has a budget and stops at it.
+5. Bounded: a run has a budget (3 USD unless `--budget` or `--no-budget` says otherwise) and stops at it.
 6. Portable: driven from an agent host (Codex and Claude Code first) or headless. End users install Blender and
    provide an OpenRouter key; everything else installs itself.
 7. Inspectable and resumable: every intermediate result is a file; any stage can be rerun alone; hand edits to a
@@ -109,7 +109,9 @@ Human labels are keyed by image content hash, so they cannot attach to the wrong
 **Money is bounded.** Each call reserves its estimated cost against the run budget before it is sent (thread-safe,
 so parallel paints cannot overshoot together) and settles the real cost after. A call can still cost more than its
 estimate, so a run can end above its cap by that difference; each card's `max_tokens` (set from measured reply
-lengths) keeps it to cents. Render spreads the budget breadth first: every shot gets a first paint before any shot gets a retry.
+lengths) keeps it to cents. A budget is a finite number, 0 or more; `dreams new` defaults to 3 USD and `dreams eval`
+to 1 USD, `--no-budget` lifts the cap, and `dreams budget <run> [usd]` shows or changes it. Plan reading is bounded by
+input size too: a page is scaled down to 7200 px on its longest side and read in at most 9 tiles. Render spreads the budget breadth first: every shot gets a first paint before any shot gets a retry.
 
 ## 6. Decisions
 

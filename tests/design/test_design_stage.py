@@ -325,6 +325,22 @@ def test_a_host_answer_that_breaks_a_rule_is_caught_on_the_rerun(make_run: Any) 
     assert stages.run_stage(run, "design") == "ran"
 
 
+def test_an_invented_furniture_id_goes_back_to_the_designer_instead_of_failing_every_rerun(make_run: Any) -> None:
+    run = make_run("studio", brief=BRIEF, executor="host")
+    with pytest.raises(tasks.TaskPending):
+        stages.run_stage(run, "design")
+    answer(run, "design-look", look())
+    answer(run, "design-furniture", edits(piano(id="Extra 9")))  # not a valid id: furnish.json would be refused
+    with pytest.raises(tasks.TaskPending) as e:  # the card check rejects it, so the card is asked again
+        stages.run_stage(run, "design")
+    assert e.value.cards == ["design-furniture"]
+    card = read_json(run.path("tasks", "design-furniture.json"))
+    assert any("'Extra 9' is not a valid id" in x for x in card["errors"])
+    answer(run, "design-furniture", edits(piano()))
+    assert stages.run_stage(run, "design") == "ran"
+    validate_all(run)
+
+
 # ---- protection and the CLI --------------------------------------------------------------------------------------
 def test_hand_edited_outputs_are_kept_and_protected(make_run: Any) -> None:
     run = make_run("studio")
