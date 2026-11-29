@@ -124,6 +124,17 @@ def test_model_text_cannot_break_the_page_or_the_pdf(rendered: Run) -> None:
     assert _page_data(html)["shots"][1]["problems"][0]["text"].startswith("</script>")
 
 
+def test_no_less_than_sign_is_left_in_the_data_block(rendered: Run) -> None:
+    r = _result("hall", "needs_look")
+    r["problems"][0]["text"] = "<!--<script> a < b </script>"  # "<!--<script" makes HTML swallow a later </script>
+    write_json(rendered.path("render", "living_to_kitchen", "result.json"), r | {"shot": "living_to_kitchen"})
+    assert _run_cli("report", str(rendered.dir)) == 0
+    html = rendered.path("report", "review.html").read_text(encoding="utf-8")
+    block = re.search(r'<script id="data" type="application/json">(.*?)</script>', html, re.S).group(1)
+    assert "<" not in block
+    assert _page_data(html)["shots"][1]["problems"][0]["text"] == "<!--<script> a < b </script>"
+
+
 @pytest.mark.skipif(not shutil.which("node"), reason="node not installed")
 def test_exported_labels_load_in_the_eval_harness(rendered: Run, tmp_path: Path) -> None:
     assert _run_cli("report", str(rendered.dir)) == 0

@@ -520,7 +520,7 @@ S["result"] = schema(
         "painter": obj({"model": s()}, ["model"]),
         "attempts": arr(ATTEMPT),
         "cost_usd": nonneg(),
-        "stopped_by": nullable(enum(["cap", "budget"])),
+        "stopped_by": nullable(enum(["cap", "budget", "credit"])),
     },
     ["shot", "outcome", "chosen", "problems", "judge", "painter", "attempts", "cost_usd"],
 )

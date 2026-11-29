@@ -67,8 +67,9 @@ def page_data(d: Data, run_dir: Path) -> dict[str, Any]:
 
 
 def render_review(d: Data, run_dir: Path) -> str:
-    # "</" inside a script block would end it early; "<\/" is the same string to JSON.parse
-    blob = json.dumps(page_data(d, run_dir), ensure_ascii=False).replace("</", "<\\/")
+    # inside a script block "</script" ends it and "<!--<script" stops "</script" from ending it; "\u003c" is "<" to
+    # JSON.parse, so no "<" is left in the blob for the HTML parser to look at
+    blob = json.dumps(page_data(d, run_dir), ensure_ascii=False).replace("<", "\\u003c")
     return TEMPLATE.replace("__TITLE__", "Plan Your Dreams: review").replace("__DATA__", blob)
 
 
@@ -237,7 +238,8 @@ function shotSection(s) {
   if (chosen) tools.append(labelBox(chosen.sha256, chosen.path, s.id));
   sec.append(tools);
   const note = (t) => sec.append(el("p", { class: "mute", text: t }));
-  if (s.stopped_by) note("Stopped by: " + (s.stopped_by === "cap" ? "the attempt limit" : "the run budget"));
+  const stops = { cap: "the attempt limit", budget: "the run budget", credit: "the account's credit" };
+  if (s.stopped_by) note("Stopped by: " + (stops[s.stopped_by] || s.stopped_by));
   if (s.problems.length) { sec.append(el("b", { text: "Open problems" })); sec.append(problemList(s.problems)); }
   if (s.repeated.length) note("Seen in several paints (likely a pipeline cause): " + s.repeated.join("; "));
   if (s.left_out.length) note("Left out of later prompts: " + s.left_out.join(", "));

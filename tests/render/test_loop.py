@@ -2,16 +2,19 @@
 
 from __future__ import annotations
 
+import shutil
 from pathlib import Path
 from typing import Any
+from urllib.error import URLError
 
 import pytest
 from conftest import SHOT, FakeModels, make_run, verdict
 
 from plan_your_dreams import spec
-from plan_your_dreams.core import stages
+from plan_your_dreams.core import cli as core_cli
+from plan_your_dreams.core import openrouter, stages
 from plan_your_dreams.core.models import calibration
-from plan_your_dreams.core.runfolder import Run, read_json, write_json
+from plan_your_dreams.core.runfolder import BudgetExceeded, Run, read_json, write_json
 from plan_your_dreams.render import cli, loop
 from plan_your_dreams.render import stage as render_stage
 
@@ -19,6 +22,12 @@ from plan_your_dreams.render import stage as render_stage
 @pytest.fixture(autouse=True)
 def sequential(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(loop, "PARALLEL", False)  # paints in a fixed order, so queued verdicts match
+
+
+def main_code(*argv: str) -> int:
+    with pytest.raises(SystemExit) as e:
+        core_cli.main(list(argv))
+    return e.value.code
 
 
 def result(run: Run) -> dict[str, Any]:
@@ -115,14 +124,13 @@ def test_the_judge_must_name_checklist_items(frun: Run, models: FakeModels) -> N
 def test_budget_stop_is_breadth_first_and_resumes(tmp_path: Path, models: FakeModels) -> None:
     run = make_run(tmp_path, budget=0.2)  # one step of two paints (estimate 2 x (0.06 + 0.015)) fits, two do not
     models.verdicts = [verdict(("major", "building", "added", ""))] * 3 + [verdict()]
-    assert stages.run_stage(run, "render") == "ran"
+    with pytest.raises(BudgetExceeded):  # exit code 4, after the result is written
+        stages.run_stage(run, "render")
     r = result(run)
     assert r["outcome"] == "needs_look" and r["stopped_by"] == "budget" and len(r["attempts"]) == 2
-    assert run.info["stages"]["render"]["status"] == "done"  # a budget stop does not fail the run
-    info = read_json(run.path("run.json"))
-    info["budget_usd"] = 1.0
-    write_json(run.path("run.json"), info)
-    stages.run_stage(run, "render", force=True)
+    assert run.info["stages"]["render"]["status"] == "failed"  # so the next run resumes it, no --force needed
+    run.set_budget(1.0)
+    assert stages.run_stage(run, "render") == "ran"
     r = result(run)
     assert [a["n"] for a in r["attempts"]] == [1, 2, 3, 4] and r["outcome"] == "pass" and r["stopped_by"] is None
     assert models.n_paints() == 4  # the first two were not repainted
@@ -130,7 +138,8 @@ def test_budget_stop_is_breadth_first_and_resumes(tmp_path: Path, models: FakeMo
 
 def test_no_budget_for_a_first_paint_still_writes_a_result(tmp_path: Path, models: FakeModels) -> None:
     run = make_run(tmp_path, budget=0.05)
-    stages.run_stage(run, "render")
+    with pytest.raises(BudgetExceeded):
+        stages.run_stage(run, "render")
     r = result(run)
     assert r["outcome"] == "needs_look" and r["stopped_by"] == "budget" and r["chosen"] is None
     assert models.n_paints() == 0
@@ -172,3 +181,93 @@ def test_a_changed_prompt_moves_the_old_paints_aside(frun: Run, models: FakeMode
     stages.run_stage(frun, "render", force=True, cap=1)
     assert (shot / "superseded" / ("0" * 12) / "paints" / "v1-1.png").read_bytes() == old
     assert (shot / "paints" / "v1-1.png").exists() and result(frun)["outcome"] == "pass"
+
+
+# ---- money stops, judge errors, resume -----------------------------------------------------------------------------
+@pytest.fixture
+def tail_only(monkeypatch: pytest.MonkeyPatch) -> None:
+    """render and report only: the earlier stages' outputs in these runs are test fixtures, not a build's."""
+    monkeypatch.setattr(stages, "STAGES", {n: m for n, m in stages.STAGES.items() if n in ("render", "report")})
+
+
+@pytest.mark.usefixtures("tail_only")
+def test_running_out_of_credit_stops_the_render_with_exit_code_4_and_still_writes_the_report(
+    frun: Run, models: FakeModels, capsys: pytest.CaptureFixture
+) -> None:
+    models.paints = [openrouter.CreditError("OpenRouter 402: out of credit")]
+    code = main_code("run", str(frun.dir))
+    r = result(frun)
+    assert code == 4 and "credit:" in capsys.readouterr().err
+    assert r["outcome"] == "needs_look" and r["stopped_by"] == "credit" and r["chosen"] is None
+    assert frun.info["stages"]["render"]["status"] == "failed"  # the next run resumes it
+    assert frun.path("report", "report.pdf").exists() and frun.path("report", "review.html").exists()
+
+
+@pytest.mark.usefixtures("tail_only")
+def test_running_out_of_budget_exits_4_and_names_the_budget_command(frun: Run, models: FakeModels, capsys) -> None:
+    frun.set_budget(0.05)
+    code = main_code("run", str(frun.dir))
+    err = capsys.readouterr().err
+    assert code == 4 and err.startswith("budget:") and "dreams budget" in err
+    assert result(frun)["stopped_by"] == "budget"
+
+
+@pytest.mark.parametrize(
+    "error", [openrouter.ProviderError("OpenRouter 503"), URLError("network down"), TimeoutError()]
+)
+def test_a_judge_transport_error_keeps_the_paint_and_the_run_goes_on(
+    frun: Run, models: FakeModels, error: Exception
+) -> None:
+    models.verdicts = [error, verdict()]
+    stages.run_stage(frun, "render", cap=2)
+    r = result(frun)
+    first, second = r["attempts"]
+    assert first["x_why"] == "judge failed" and first["verdict"] is None and models.n_paints() == 2
+    assert second["x_status"] == "pass" and r["outcome"] == "pass" and r["chosen"] == second["file"]
+    assert read_json(frun.path("render", SHOT, "state.json"))["attempts"][0]["file"] == first["file"]  # not lost
+
+
+def test_a_paint_left_unjudged_by_the_budget_is_judged_on_the_resumed_run(tmp_path: Path, models: FakeModels) -> None:
+    run = make_run(tmp_path, budget=0.1)
+    models.paint_cost = 0.095  # what is left after the paint does not cover its judge call
+    with pytest.raises(BudgetExceeded):
+        stages.run_stage(run, "render", cap=1)
+    r = result(run)
+    assert r["attempts"][0]["x_why"] == "not judged: budget" and models.n_judge() == 0
+    run.set_budget(1.0)
+    models.verdicts = [verdict()]
+    assert stages.run_stage(run, "render", cap=1) == "ran"
+    r = result(run)
+    assert models.n_paints() == 1 and models.n_judge() == 1  # judged, not repainted
+    assert r["outcome"] == "pass" and r["chosen"] == "paints/v1-1.png" and "x_why" not in r["attempts"][0]
+
+
+def test_render_without_passes_says_so(tmp_path: Path, models: FakeModels, capsys: pytest.CaptureFixture) -> None:
+    run = make_run(tmp_path)
+    shutil.rmtree(run.path("passes"))
+    assert main_code("render", str(run.dir)) == 2
+    assert "no passes" in capsys.readouterr().err
+
+
+def test_a_style_reference_must_be_a_file_inside_the_runs_input_refs(tmp_path: Path) -> None:
+    from plan_your_dreams.render.compile import _own_ref
+
+    run = make_run(tmp_path)
+    refs = run.path("input", "refs")
+    refs.mkdir(parents=True)
+    (refs / "oak.png").write_bytes(b"x")
+    outside = tmp_path / "secret.txt"
+    outside.write_text("the key", encoding="utf-8")
+    try:
+        (refs / "link.png").symlink_to(outside)
+        linked = True
+    except OSError:  # Windows without the symlink privilege
+        linked = False
+    (run.path("input") / "brief.md").write_text("x", encoding="utf-8")
+    assert _own_ref(run.dir, "input/refs/oak.png")
+    assert not _own_ref(run.dir, "input/refs/missing.png")
+    assert not _own_ref(run.dir, str(outside))  # an absolute path replaces the run folder when joined
+    assert not _own_ref(run.dir, "input/refs/../../../secret.txt")
+    assert not linked or not _own_ref(run.dir, "input/refs/link.png")  # a link out of the folder
+    assert not _own_ref(run.dir, "input/brief.md")  # inside the run, but not a reference image
+    assert not _own_ref(run.dir, "run.json")

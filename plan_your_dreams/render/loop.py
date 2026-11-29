@@ -11,7 +11,8 @@ Per shot:
 
 Money: each round, every open shot gets one step (shots that have no paint yet go first), and a step starts only when
 the budget left covers its estimate (paints plus their judge calls). A shot the budget stops ends `needs_look` with
-`stopped_by: budget`; the run does not fail.
+`stopped_by: budget`, and one the OpenRouter account's credit stops with `stopped_by: credit`; the render stage then
+raises (exit code 4) after the results are written. A paint the budget left unjudged is judged first on the resumed run.
 """
 
 from __future__ import annotations
@@ -19,6 +20,7 @@ from __future__ import annotations
 import json
 import re
 import threading
+import urllib.error
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
@@ -39,6 +41,8 @@ from plan_your_dreams.render.passes import Passes
 BATCH = 2  # paints per repaint step, made in parallel
 PARALLEL = True  # tests switch it off for a fixed call order
 CAP, EDITS = 6, 2
+UNJUDGED = "not judged: budget"  # x_why of a paint whose judge call the budget refused
+MONEY_STOPS = ("budget", "credit")  # why a shot can stop for money: the run's cap, or the account out of credit
 
 FIX_PROMPT = (Path(__file__).parent / "prompts" / "edit.md").read_text(encoding="utf-8")
 
@@ -108,12 +112,13 @@ def prepare(run: Run, scene: C.Scene, shot: dict[str, Any], out_dir: Path | None
 # ---- state ---------------------------------------------------------------------------------------------------------
 @dataclass
 class Step:
-    kind: str  # paint | edit
+    kind: str  # paint | edit | judge (a paint the budget left unjudged)
     n: int = 1  # paints in this step
     parent: dict[str, Any] | None = None
 
     def usd(self) -> float:
-        return self.n * (get_role("painter").usd_estimate + get_role("judge").usd_estimate)
+        judge_usd = get_role("judge").usd_estimate
+        return judge_usd if self.kind == "judge" else self.n * (get_role("painter").usd_estimate + judge_usd)
 
 
 class ShotState:
@@ -133,7 +138,7 @@ class ShotState:
         self.attempts: list[dict[str, Any]] = s.get("attempts", [])
         self.failed_calls: list[dict[str, Any]] = s.get("failed_calls", [])
         self.stopped_by: str | None = s.get("stopped_by")
-        self.done: bool = s.get("done", False) and self.stopped_by != "budget"  # a budget stop resumes
+        self.done: bool = s.get("done", False) and self.stopped_by not in MONEY_STOPS  # a money stop resumes
         if not self.done:
             self.stopped_by = None
         self.next_n = max([a["n"] for a in self.attempts] + [c["n"] for c in self.failed_calls] + [0]) + 1
@@ -189,6 +194,9 @@ class ShotState:
     def next_step(self, cap: int, edits: int) -> Step | None:
         if any(a["x_status"] == "pass" for a in self.attempts):
             return None
+        unjudged = [a for a in self.attempts if a.get("x_why") == UNJUDGED]
+        if unjudged:
+            return Step("judge", 1, unjudged[0])
         edited = {a["of"] for a in self.attempts if a["kind"] == "edit"}
         fixable = [a for a in self.fresh if a["x_status"] == "small" and a["n"] not in edited]
         if fixable and self.edits_made() < edits:
@@ -245,8 +253,10 @@ def _judge(ctx: ShotCtx, paint: Path, left_out: list[str]) -> tuple[dict[str, An
     )
     try:
         v = tasks.run_task(run, cd, check=judge.check)
-    except tasks.TaskFailed:
-        v = None
+    except (BudgetExceeded, openrouter.CreditError, openrouter.MissingKey, openrouter.AuthError):
+        raise
+    except (tasks.TaskFailed, openrouter.OpenRouterError, urllib.error.URLError, TimeoutError, ConnectionError):
+        v = None  # the judge model failed or the network dropped: the paint is kept, unjudged, and the run goes on
     card_file = run.path("tasks", f"{cd['id']}.json")
     calls = (read_json(card_file).get("answered_by") or {}).get("calls", []) if card_file.exists() else []
     return v, calls
@@ -296,7 +306,7 @@ def attempt(ctx: ShotCtx, st: ShotState, kind: str, parent: dict[str, Any] | Non
     if fr["ok"]:
         try:
             verdict, jcalls = _judge(ctx, out, left_out)
-        except (BudgetExceeded, openrouter.CreditError) as e:  # keep the paint; it is judged on a resumed run
+        except (BudgetExceeded, openrouter.CreditError) as e:  # keep the paint; the loop judges it on a resumed run
             stop = e
     calls = [reply.call_id, *jcalls]
     status = judge.classify(fr["ok"], verdict, left_out, ctx.faint)
@@ -319,10 +329,29 @@ def attempt(ctx: ShotCtx, st: ShotState, kind: str, parent: dict[str, Any] | Non
     if not fr["ok"]:
         a["x_why"] = "framing" if reply.aspect_ok else f"aspect {reply.raw_size}"
     elif verdict is None:
-        a["x_why"] = "not judged: budget" if stop else "judge failed"
+        a["x_why"] = UNJUDGED if stop else "judge failed"
     st.add(attempt=a)
     if stop:
         raise stop
+
+
+def rejudge(ctx: ShotCtx, st: ShotState, a: dict[str, Any]) -> None:
+    """judge a paint the budget left unjudged, and update its attempt in place."""
+    try:
+        verdict, jcalls = _judge(ctx, ctx.dir / a["file"], a["x_left_out"])
+    except (BudgetExceeded, openrouter.CreditError):
+        raise  # still unjudged: the stop is recorded by the caller
+    with st.lock:
+        a["calls"] = [*a["calls"], *jcalls]
+        a["verdict"] = judge.inline(verdict) if verdict else None
+        a["majors"] = len(judge.majors(verdict, a["x_left_out"], ctx.faint)) if verdict else 0
+        a["cost_usd"] = _cost(ctx.run, a["calls"])
+        a["x_status"] = judge.classify(True, verdict, a["x_left_out"], ctx.faint)
+        if verdict:
+            a.pop("x_why", None)
+        else:
+            a["x_why"] = "judge failed"
+        st.save()
 
 
 # ---- the result ----------------------------------------------------------------------------------------------------
@@ -379,7 +408,7 @@ def repeated(st: ShotState) -> list[str]:
 def result(ctx: ShotCtx, st: ShotState) -> dict[str, Any]:
     best = max(st.attempts, key=rank) if st.attempts else None
     if best is None:
-        outcome = "needs_look" if st.stopped_by == "budget" else "failed"
+        outcome = "needs_look" if st.stopped_by in MONEY_STOPS else "failed"
     else:
         outcome = "pass" if best["x_status"] == "pass" else "needs_look"
     problems = []
@@ -480,20 +509,23 @@ def run_loop(
 
     def do(st: ShotState, step: Step) -> None:
         try:
-            if step.kind == "edit":
+            if step.kind == "judge":
+                assert step.parent
+                rejudge(st.ctx, st, step.parent)
+            elif step.kind == "edit":
                 attempt(st.ctx, st, "edit", step.parent)
             else:
                 with ThreadPoolExecutor(step.n if PARALLEL else 1) as pool:
                     for f in [pool.submit(attempt, st.ctx, st, "paint") for _ in range(step.n)]:
                         f.result()
         except openrouter.CreditError:
-            st.stopped_by = "budget"
+            st.stopped_by = "credit"
             stop_all.set()
         except BudgetExceeded:
             st.stopped_by = "budget"
         finally:
             budget.give(step.usd())
-        for a in st.attempts[-step.n :]:
+        for a in [] if step.kind == "judge" else st.attempts[-step.n :]:
             say(
                 f"{st.ctx.id}: {a['kind']} {a['file']} -> {a['x_status']}"
                 + (f" ({a.get('x_why')})" if a.get("x_why") else "")
@@ -509,8 +541,8 @@ def run_loop(
         open_.sort(key=lambda s: (s.paints_made() > 0, len(s.attempts)))
         jobs: list[tuple[ShotState, Step]] = []
         for st in open_:
-            if st.stopped_by == "budget" or stop_all.is_set():
-                finish(st, "budget")
+            if st.stopped_by in MONEY_STOPS or stop_all.is_set():
+                finish(st, st.stopped_by or "credit")
                 continue
             step = st.next_step(cap, edits)
             if step is None:

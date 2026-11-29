@@ -224,7 +224,8 @@
     {
      "enum": [
       "cap",
-      "budget"
+      "budget",
+      "credit"
      ]
     },
     {

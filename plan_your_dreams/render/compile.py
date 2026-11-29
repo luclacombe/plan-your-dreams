@@ -414,9 +414,16 @@ def style_refs(scene: Scene, inv: Inventory, run_dir: Path | None) -> list[dict[
     kinds |= {it.kind for it in inv.visible() if it.category == "surface" and it.stats.share >= 0.015}
     out = []
     for r in scene.style.get("refs", []):
-        if set(r.get("kinds") or []) & kinds and (run_dir is None or (run_dir / r["file"]).exists()):
+        if set(r.get("kinds") or []) & kinds and (run_dir is None or _own_ref(run_dir, r["file"])):
             out.append(r)
     return out
+
+
+def _own_ref(run_dir: Path, file: str) -> bool:
+    """a reference image is a file inside <run>/input/refs: a style.json (possibly someone else's) must not make the
+    renderer read and upload any other file on the machine, so an absolute path or a `..` is not a reference."""
+    p = (run_dir / file).resolve()
+    return p.is_file() and p.is_relative_to((run_dir / "input" / "refs").resolve())
 
 
 # ---- the judge's checklist -----------------------------------------------------------------------------------------

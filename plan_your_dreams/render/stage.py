@@ -8,9 +8,9 @@ from __future__ import annotations
 
 from typing import Any
 
-from plan_your_dreams.core import geom
+from plan_your_dreams.core import geom, openrouter
 from plan_your_dreams.core.models import role
-from plan_your_dreams.core.runfolder import Run, write_json
+from plan_your_dreams.core.runfolder import BudgetExceeded, Run, write_json
 from plan_your_dreams.render import checks, loop
 from plan_your_dreams.render.compile import Scene
 
@@ -59,7 +59,16 @@ def run(run: Run, shots_only: list[str] | None = None, cap: int = loop.CAP, work
             print(f"{s['id']}: no passes, skipped (run build first)")
             continue
         ctxs.append(loop.prepare(run, sc, s))
-    loop.run_loop(ctxs, cap=cap, workers=workers)
+    if not ctxs:
+        raise FileNotFoundError("no passes to render: run `dreams build <run>` first")
+    results = loop.run_loop(ctxs, cap=cap, workers=workers)
+    # results are written; a stop for money still ends the stage as failed (exit code 4), so the next run resumes it
+    stopped = [r["shot"] for r in results.values() if r["stopped_by"] == "credit"]
+    if stopped:
+        raise openrouter.CreditError(f"the OpenRouter account ran out of credit; {len(stopped)} shot(s) stopped early")
+    stopped = [r["shot"] for r in results.values() if r["stopped_by"] == "budget"]
+    if stopped:
+        raise BudgetExceeded(f"the run budget is used up; {len(stopped)} shot(s) stopped early")
 
 
 def dry_run(run: Run, shots_only: list[str] | None = None) -> dict[str, Any]:

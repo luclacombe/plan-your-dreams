@@ -19,7 +19,8 @@ import importlib
 from types import ModuleType
 from typing import Any
 
-from plan_your_dreams.core.runfolder import Run, sha256_path
+from plan_your_dreams.core.openrouter import CreditError
+from plan_your_dreams.core.runfolder import BudgetExceeded, Run, sha256_path
 
 # stage name -> module; order is the pipeline order
 STAGES: dict[str, str] = {
@@ -42,13 +43,8 @@ class Paused(Exception):
         self.stage = stage
 
 
-def module(name: str) -> ModuleType | None:
-    try:
-        return importlib.import_module(STAGES[name])
-    except ModuleNotFoundError as e:
-        if e.name and STAGES[name].startswith(e.name):
-            return None  # not built yet
-        raise
+def module(name: str) -> ModuleType:
+    return importlib.import_module(STAGES[name])
 
 
 def up_to_date(run: Run, name: str, mod: ModuleType) -> bool:
@@ -64,11 +60,9 @@ def up_to_date(run: Run, name: str, mod: ModuleType) -> bool:
 
 
 def run_stage(run: Run, name: str, force: bool = False, partial: bool = False, **opts: Any) -> str:
-    """returns 'ran', 'provided', 'up to date' or 'not built'. partial=True for a run limited to part of the work
+    """returns 'ran', 'provided' or 'up to date'. partial=True for a run limited to part of the work
     (e.g. some shots): it is recorded as pending, so the next full run finishes the stage."""
     mod = module(name)
-    if mod is None:
-        return "not built"
     if not force and not partial and up_to_date(run, name, mod):
         return "up to date"
     with run.stage(name, mod.inputs(run), mod.outputs(run), force=force, partial=partial) as go:
@@ -89,10 +83,17 @@ def run_all(
     pause = CHECKPOINTS.get(run.info.get("mode", "auto"), ())
     done: dict[str, str] = {}
     for name in names:
-        done[name] = run_stage(run, name, force=force)
+        try:
+            done[name] = run_stage(run, name, force=force)
+        except (BudgetExceeded, CreditError):
+            if name == "render" and "report" in names and not only:  # the partial results are worth a report
+                try:
+                    done["report"] = run_stage(run, "report")
+                    report(f"{'report':8} {done['report']} (partial: render stopped for money)")
+                except Exception as e:  # the stop for money is the news; a failed report must not hide it
+                    report(f"report   failed: {e}")
+            raise
         report(f"{name:8} {done[name]}")
-        if done[name] == "not built":
-            break
         if done[name] == "ran" and name in pause and not only:
             raise Paused(name)
     return done

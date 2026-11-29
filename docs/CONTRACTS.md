@@ -141,7 +141,7 @@ How finely the builder splits objects, so render can describe what is countable:
 its sha256, open `problems`, items `left_out` of later prompts, `repeated` majors (likely pipeline causes), the
 `judge` (model, prompt hash, calibration id or null = uncalibrated) and `painter` model, every `attempt` (paint or
 edit, prompt version and hash, file and hash, call ids, framing check, inline verdict, cost), total `cost_usd`, and
-`stopped_by` (cap or budget). The report shows `chosen` per shot and flags anything that is not a pass.
+`stopped_by` (cap, budget or credit: the run's cap, or the OpenRouter account out of credit). A shot stopped for money ends `needs_look`; the render stage writes every result, and then fails with exit code 4 so the next run resumes it (the report is still written from the partial results). A paint the budget left unjudged is judged first on the resumed run. The report shows `chosen` per shot and flags anything that is not a pass.
 
 ## Model calls, task cards and evals
 
@@ -160,7 +160,9 @@ text inlined), `output_schema` (for a contract, `spec.output_schema(name)`: self
   serve a batch of different cards); a rejected answer goes back to the model with the reasons (3 attempts). Unparseable or cut-off replies are retried; budget, credit and key errors are raised at once.
 - Answers are cached by a hash of the prompt, the input files' contents, the schema, the role and its model.
 - Executor: OpenRouter, or the host agent when `run.json` says `executor: host` **and** the role allows it. Measured
-  roles never go to the host. Host cards are written as a batch and the stage stops (`TaskPending`, exit 3); the host
+  roles never go to the host: `dreams task done` refuses an answer unless the run's executor is `host`, the role is
+  host-allowed and the card is waiting, and a cached answer made by the host is ignored for a measured role. Host
+  cards are written as a batch and the stage stops (`TaskPending`, exit 3); the host
   answers with `dreams task show` / `dreams task done` and runs the stage again, which checks the answers like any
   other.
 
@@ -172,7 +174,7 @@ matching entry in `plan_your_dreams/calibration.json`.
 
 ## CLI and exit codes
 
-Core: `dreams new | status | validate | run | task | eval | label | doctor`. Each package may add subcommands in
+Core: `dreams new | status | validate | run | task | eval | budget | label | doctor`. Each package may add subcommands in
 `plan_your_dreams/<package>/cli.py` with `register(subparsers)`.
 
 | Code | Meaning | Code | Meaning |
@@ -181,4 +183,4 @@ Core: `dreams new | status | validate | run | task | eval | label | doctor`. Eac
 | 1 | unexpected error | 6 | missing tool or API key |
 | 2 | usage | 7 | a hand edit conflicts with a rerun |
 | 3 | task cards wait for the host agent | 8 | paused at a guided-mode checkpoint |
-| 4 | budget or credit exhausted | | |
+| 4 | budget or credit exhausted (the message says which) | | |

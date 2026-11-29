@@ -61,8 +61,9 @@ class FakeModels:
 
     def __init__(self, clay: Path):
         self.clay = Image.open(clay).convert("RGB")
-        self.verdicts: list[dict[str, Any] | Callable[[dict], dict[str, Any]]] = []
-        self.paints: list[str] = []  # "ok" (default), "zoomed", "none" (no image)
+        self.verdicts: list[dict[str, Any] | Callable[[dict], dict[str, Any]] | Exception] = []
+        self.paints: list[str | Exception] = []  # "ok" (default), "zoomed", "none" (no image), or an error to raise
+        self.paint_cost = 0.04
         self.requests: list[dict] = []
 
     def __call__(self, body: dict, timeout: float, retry_timeouts: bool, tries: int = 3) -> dict:
@@ -70,6 +71,8 @@ class FakeModels:
         usage = {"prompt_tokens": 10, "completion_tokens": 5, "cost": 0.002}
         if "modalities" in body:
             kind = self.paints.pop(0) if self.paints else "ok"
+            if isinstance(kind, Exception):
+                raise kind
             msg: dict[str, Any] = {"content": ""}
             if kind != "none":
                 img = self.clay
@@ -83,11 +86,13 @@ class FakeModels:
                 "id": "gen-img",
                 "model": body["model"],
                 "choices": [{"finish_reason": "stop", "message": msg}],
-                "usage": {**usage, "cost": 0.04},
+                "usage": {**usage, "cost": self.paint_cost},
             }
         if not self.verdicts:
             raise AssertionError("FakeModels: no verdict queued")
         v = self.verdicts.pop(0)
+        if isinstance(v, Exception):
+            raise v
         v = v(body) if callable(v) else v
         return {
             "id": "gen-j",
