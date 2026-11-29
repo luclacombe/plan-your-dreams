@@ -225,7 +225,8 @@
      "enum": [
       "cap",
       "budget",
-      "credit"
+      "credit",
+      "judge"
      ]
     },
     {

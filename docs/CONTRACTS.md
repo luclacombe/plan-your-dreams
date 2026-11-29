@@ -141,7 +141,7 @@ How finely the builder splits objects, so render can describe what is countable:
 its sha256, open `problems`, items `left_out` of later prompts, `repeated` majors (likely pipeline causes), the
 `judge` (model, prompt hash, calibration id or null = uncalibrated) and `painter` model, every `attempt` (paint or
 edit, prompt version and hash, file and hash, call ids, framing check, inline verdict, cost), total `cost_usd`, and
-`stopped_by` (cap, budget or credit: the run's cap, or the OpenRouter account out of credit). A shot stopped for money ends `needs_look`; the render stage writes every result, and then fails with exit code 4 so the next run resumes it (the report is still written from the partial results). A paint the budget left unjudged is judged first on the resumed run. The report shows `chosen` per shot and flags anything that is not a pass.
+`stopped_by` (cap, budget, credit or judge: the run's cap, the OpenRouter account out of credit, or the judge model not reachable). A shot stopped for money ends `needs_look`; the render stage writes every result, and then fails with exit code 4 so the next run resumes it (the report is still written from the partial results). A paint the budget left unjudged, or that an unreachable judge could not judge, is judged first on the resumed run. When the judge is not reachable the shot buys no further paints; the stage writes the results and fails with exit code 1 ("run again later"), and a judge that answered but was rejected three times is only a failed verdict. The report shows `chosen` per shot and flags anything that is not a pass.
 
 ## Model calls, task cards and evals
 

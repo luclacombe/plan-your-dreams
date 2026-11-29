@@ -69,6 +69,12 @@ def run(run: Run, shots_only: list[str] | None = None, cap: int = loop.CAP, work
     stopped = [r["shot"] for r in results.values() if r["stopped_by"] == "budget"]
     if stopped:
         raise BudgetExceeded(f"the run budget is used up; {len(stopped)} shot(s) stopped early")
+    stopped = [r["shot"] for r in results.values() if r["stopped_by"] == "judge"]
+    if stopped:  # exit code 1 (not money): the paints are kept unjudged and the next run judges them first
+        raise loop.JudgeUnavailable(
+            f"the judge model is not reachable; {len(stopped)} shot(s) have paints that are not judged yet. "
+            "Run the same command again later: they are judged first, no new paint is bought for them."
+        )
 
 
 def dry_run(run: Run, shots_only: list[str] | None = None) -> dict[str, Any]:

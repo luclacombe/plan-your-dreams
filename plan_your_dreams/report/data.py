@@ -152,5 +152,6 @@ def why_failed(result: dict[str, Any]) -> str:
         "cap": "the attempt limit for this view was reached",
         "budget": "the run budget ran out",
         "credit": "the OpenRouter account ran out of credit",
+        "judge": "the judge model could not be reached",
     }.get(result.get("stopped_by") or "")
     return f"No usable image after {tries}" + (f"; {stop}." if stop else ".")

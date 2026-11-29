@@ -238,7 +238,9 @@ function shotSection(s) {
   if (chosen) tools.append(labelBox(chosen.sha256, chosen.path, s.id));
   sec.append(tools);
   const note = (t) => sec.append(el("p", { class: "mute", text: t }));
-  const stops = { cap: "the attempt limit", budget: "the run budget", credit: "the account's credit" };
+  const stops = {
+    cap: "the attempt limit", budget: "the run budget", credit: "the account's credit", judge: "an unreachable judge",
+  };
   if (s.stopped_by) note("Stopped by: " + (stops[s.stopped_by] || s.stopped_by));
   if (s.problems.length) { sec.append(el("b", { text: "Open problems" })); sec.append(problemList(s.problems)); }
   if (s.repeated.length) note("Seen in several paints (likely a pipeline cause): " + s.repeated.join("; "));

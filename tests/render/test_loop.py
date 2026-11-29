@@ -212,19 +212,63 @@ def test_running_out_of_budget_exits_4_and_names_the_budget_command(frun: Run, m
     assert result(frun)["stopped_by"] == "budget"
 
 
-@pytest.mark.parametrize(
-    "error", [openrouter.ProviderError("OpenRouter 503"), URLError("network down"), TimeoutError()]
-)
-def test_a_judge_transport_error_keeps_the_paint_and_the_run_goes_on(
+ERRORS = [openrouter.ProviderError("OpenRouter 503"), URLError("network down"), TimeoutError()]
+
+
+@pytest.mark.parametrize("error", ERRORS)
+def test_an_unreachable_judge_keeps_the_paint_buys_no_more_and_the_rerun_judges_it(
     frun: Run, models: FakeModels, error: Exception
 ) -> None:
-    models.verdicts = [error, verdict()]
+    models.verdicts = [error]
+    with pytest.raises(loop.JudgeUnavailable, match="not reachable"):
+        stages.run_stage(frun, "render")  # the default cap of 6 paints, two per step
+    r = result(frun)
+    assert models.n_paints() == 1 and models.n_judge() == 1  # one paint, no more bought
+    assert r["attempts"][0]["x_why"] == "not judged: judge unavailable" and r["stopped_by"] == "judge"
+    assert r["outcome"] == "needs_look" and frun.info["stages"]["render"]["status"] == "failed"
+    models.verdicts = [verdict()]  # the judge is back
+    assert stages.run_stage(frun, "render") == "ran"  # no --force
+    r = result(frun)
+    assert models.n_paints() == 1 and models.n_judge() == 2  # judged once, not repainted
+    assert r["outcome"] == "pass" and r["chosen"] == "paints/v1-1.png" and r["stopped_by"] is None
+    assert "x_why" not in r["attempts"][0]
+
+
+def test_a_judge_that_never_comes_back_costs_one_paint_per_shot_and_exits_1(
+    tmp_path: Path, models: FakeModels, capsys: pytest.CaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(stages, "STAGES", {"render": stages.STAGES["render"]})
+    run = make_run(tmp_path, budget=3.0)
+    other = {**read_json(run.path("shots.json"))["shots"][0], "id": "second", "at": [3.1, 2.4]}
+    shots = read_json(run.path("shots.json"))
+    shots["shots"].append(other)
+    write_json(run.path("shots.json"), shots)
+    shutil.copytree(run.path("passes", SHOT), run.path("passes", "second"))
+    models.verdicts = [openrouter.ProviderError("OpenRouter 503")] * 20
+    assert main_code("run", str(run.dir)) == 1
+    err = capsys.readouterr().err
+    assert "not reachable" in err and "run the same command again" in err.lower()
+    assert models.n_paints() <= 2 and models.n_judge() == models.n_paints()  # not 2 shots x 6 paints
+    unpainted = 0
+    for shot in (SHOT, "second"):
+        r = spec.validate(read_json(run.path("render", shot, "result.json")), "result")
+        assert r["stopped_by"] == "judge" and len(r["attempts"]) <= 1
+        unpainted += not r["attempts"]  # a shot that had not started when the judge was found down
+    models.verdicts = [verdict()] * 2  # back again: the rerun judges what was bought, nothing is repainted
+    paints = models.n_paints()
+    assert main_code("run", str(run.dir)) == 0
+    assert models.n_paints() == paints + unpainted
+    assert run.info["stages"]["render"]["status"] == "done"
+
+
+def test_a_judge_whose_answers_are_rejected_is_a_failed_verdict_and_the_loop_goes_on(
+    frun: Run, models: FakeModels
+) -> None:
+    bad = {"verdict": "pass", "score": 99}  # does not match the schema, three times
+    models.verdicts = [bad, bad, bad, verdict()]
     stages.run_stage(frun, "render", cap=2)
     r = result(frun)
-    first, second = r["attempts"]
-    assert first["x_why"] == "judge failed" and first["verdict"] is None and models.n_paints() == 2
-    assert second["x_status"] == "pass" and r["outcome"] == "pass" and r["chosen"] == second["file"]
-    assert read_json(frun.path("render", SHOT, "state.json"))["attempts"][0]["file"] == first["file"]  # not lost
+    assert r["attempts"][0]["x_why"] == "judge failed" and r["outcome"] == "pass" and models.n_paints() == 2
 
 
 def test_a_paint_left_unjudged_by_the_budget_is_judged_on_the_resumed_run(tmp_path: Path, models: FakeModels) -> None:

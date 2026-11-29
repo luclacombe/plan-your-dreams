@@ -86,7 +86,7 @@ Every call reserves its estimate against the run budget before it is made (`Run.
 paints cannot overshoot together) and records its real cost. Spending is breadth-first: every shot gets its first
 paint and verdict before any shot gets a retry, and retries go to shots without a pass. A shot stopped by the budget
 ends as `needs_look` with `stopped_by: budget` (`credit` when the OpenRouter account ran out); the stage writes every
-result and then exits 4, so the next run resumes it. About $0.05 per paint and $0.015 per judge
+result and then exits 4, so the next run resumes it. An unreachable judge model stops the shot the same way (`stopped_by: judge`, exit 1) without buying more paints. About $0.05 per paint and $0.015 per judge
 call; a typical shot takes 2 to 4 paints.
 
 ## 6. Prompt checks (free tests)
