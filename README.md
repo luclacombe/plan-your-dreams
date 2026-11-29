@@ -144,8 +144,8 @@ easier test.
 **Judge** ([`calibration.json`](plan_your_dreams/calibration.json)): measured against 110 human labels (48 good, 62
 bad images). It passes 8% of bad images outright (21% counting "fix with an edit") and 31% of good ones (65% with
 edits); its score separates good from bad with an AUC of 0.76. It is strict: it costs extra repaints, but rarely
-lets a bad image through. The labels are prototype images of one private home, so only the numbers are published.
-A second home is needed before trusting it further.
+lets a bad image through. The labelled images are prototype renders of one home and are not in the repository; the
+result file keeps the rates. A second home is needed before trusting it further.
 
 **Known weak spots:** double-line walls (above); automatic camera choice (on the sample drawing the balcony view faces
 the building wall, and the bathroom view faces the door, so the shower and toilet are out of view); view titles in
