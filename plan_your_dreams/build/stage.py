@@ -15,7 +15,6 @@ import time
 from pathlib import Path
 from typing import Any
 
-import numpy as np
 from PIL import Image
 
 from plan_your_dreams import spec
@@ -103,4 +102,3 @@ def run(run: Run, shots: list[str] | None = None, gpu: bool = False, samples: in
     }
     write_json(run.path("work", "build", "timing.json"), timing)
     print(f"build: {json.dumps(timing)}")
-    _ = np  # numpy is used by post; imported here so a missing install fails at import, not mid-run

@@ -16,7 +16,7 @@ import io
 import itertools
 import math
 import random
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from typing import Any
 
 import cv2
@@ -633,14 +633,6 @@ def metres_to_px(truth: dict, p: Any) -> tuple[float, float]:
     a = np.array(truth["affine"])
     q = a[:, :2] @ np.array(p, float) + a[:, 2]
     return (float(q[0]), float(q[1]))
-
-
-def with_style(name: str, **kw: Any) -> Style:
-    return replace(STYLES[name], **kw)
-
-
-def bbox_of(plan: dict) -> tuple[float, float, float, float]:
-    return unary_union(geom.wall_shapes(plan)).bounds
 
 
 __all__ = ["PERTURBS", "STYLES", "LineString", "Perturb", "Style", "box", "draw_sheet", "metres_to_px"]

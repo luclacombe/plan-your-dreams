@@ -6,3 +6,5 @@ runs/
 *.blend1
 .env
 .DS_Store
+.claude/
+labels.jsonl

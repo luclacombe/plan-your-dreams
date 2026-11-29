@@ -47,3 +47,29 @@ def test_convert_cubicasa_svg(tmp_path):
     assert leaf.tip[0] < 4.0
     assert door["door"]["swing"] == next(r["id"] for r in plan["rooms"] if r["kind"] == "bedroom")
     assert {r["kind"] for r in plan["rooms"]} == {"bedroom", "living"}
+
+
+def _cache_with(tmp_path, item: str):
+    cache = tmp_path / "cache"
+    (cache / "raw" / item.replace("/", "-")).mkdir(parents=True)
+    (cache / "test_order.txt").write_text(item + "\n", encoding="utf-8")
+    for f in ("model.svg", "F1_scaled.png"):
+        (cache / "raw" / item.replace("/", "-") / f).write_bytes(b"not the real file")
+    return cache
+
+
+def test_the_manifest_pins_ten_plans():
+    items = {k.rsplit("/", 1)[0] for k in heldout.MANIFEST}
+    assert len(items) == 10 and len(heldout.MANIFEST) == 20
+    assert all(len(v) == 64 for v in heldout.MANIFEST.values())
+
+
+def test_a_file_that_differs_from_the_manifest_is_refused(tmp_path):
+    cache = _cache_with(tmp_path, "high_quality_architectural/1191")  # a listed plan with other bytes
+    with pytest.raises(heldout.Mismatch, match=r"1191/model\.svg"):
+        heldout.fetch(1, cache)  # cached, so nothing is downloaded
+
+
+def test_a_plan_the_manifest_does_not_list_is_not_checked(tmp_path):
+    cache = _cache_with(tmp_path, "high_quality_architectural/99999")
+    assert [p.name for p in heldout.fetch(1, cache)] == ["high_quality_architectural-99999"]

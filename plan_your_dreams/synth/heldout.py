@@ -31,6 +31,7 @@ from shapely.geometry import Polygon
 from shapely.geometry.polygon import orient
 
 from plan_your_dreams.core import geom
+from plan_your_dreams.core.runfolder import sha256_path
 
 URL = "https://zenodo.org/records/2613548/files/cubicasa5k.zip?download=1"
 CACHE = Path.home() / ".cache" / "plan-your-dreams" / "cubicasa5k"
@@ -69,6 +70,21 @@ ROOM_KINDS = [  # first keyword found in the space class wins
 
 class Unavailable(RuntimeError):
     """the held-out data cannot be fetched (offline, moved, or not a zip)."""
+
+
+class Mismatch(Unavailable):
+    """a downloaded file is not the one the manifest pins: the dataset changed, or the cache is damaged."""
+
+
+MANIFEST = json.loads(Path(__file__).with_name("heldout_manifest.json").read_text(encoding="utf-8"))["files"]
+
+
+def _check(item: str, d: Path) -> None:
+    """compare the two raw files of one plan with the committed sha256 manifest (items it does not list pass)."""
+    for f in ("model.svg", "F1_scaled.png"):
+        want = MANIFEST.get(f"{item}/{f}")
+        if want and sha256_path(d / f) != want:
+            raise Mismatch(f"{item}/{f} differs from the manifest (plan_your_dreams/synth/heldout_manifest.json)")
 
 
 class _HttpFile(io.RawIOBase):
@@ -132,11 +148,18 @@ def fetch(n: int, cache: Path) -> list[Path]:
     out = []
     for item in order[:n]:
         d = raw / item.replace("/", "-")
-        if not (d / "model.svg").exists() or not (d / "F1_scaled.png").exists():
+        fresh = not (d / "model.svg").exists() or not (d / "F1_scaled.png").exists()
+        if fresh:
             z = z or _remote_zip()
             d.mkdir(parents=True, exist_ok=True)
             for f in ("model.svg", "F1_scaled.png"):
                 (d / f).write_bytes(z.read(f"cubicasa5k/{item}/{f}"))
+        try:
+            _check(item, d)
+        except Mismatch:
+            if fresh:
+                shutil.rmtree(d)  # never leave files in the cache that did not pass
+            raise
         out.append(d)
     return out
 

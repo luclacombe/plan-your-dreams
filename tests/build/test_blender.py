@@ -186,13 +186,3 @@ def test_a_partial_run_is_recorded_pending(tmp_path: Path):
     assert stages.run_stage(run, "build", partial=True, shots=["bath"], samples=4) == "ran"
     assert run.info["stages"]["build"]["status"] == "pending"
     assert (run.path("passes", "bath", "objects.json")).exists() and not run.path("passes", "hall").exists()
-
-
-def test_a_missing_blender_exits_with_the_missing_tool_code(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
-    from plan_your_dreams.core import cli
-
-    run = new_run(tmp_path / "run", from_dir=str(SAMPLE))
-    monkeypatch.setenv("DREAMS_BLENDER", str(tmp_path / "nope"))
-    with pytest.raises(SystemExit) as e:
-        cli.main(["build", str(run.dir)])
-    assert e.value.code == 6

@@ -24,10 +24,6 @@ def decode_ids(path: Path) -> np.ndarray:
     return s[..., 0] + s[..., 1] * 32 + s[..., 2] * 1024
 
 
-def encode_key(k: int) -> tuple[int, int, int]:
-    return ((k % 32) * 8 + 4, (k // 32 % 32) * 8 + 4, (k // 1024 % 32) * 8 + 4)
-
-
 @dataclass
 class Passes:
     """one shot's passes. `ids` hides glass (you see through it), `ids_glass` draws it; `dist` is metres along the

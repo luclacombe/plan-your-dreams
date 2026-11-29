@@ -75,7 +75,14 @@ def test_shot_defaults_follow_the_contract(planned: dict, name: str) -> None:
         assert (s["pitch"] != 0) == ("pitch_why" in s["score"])
         assert (s["kind"] == "outdoor") == (s["room"] in outdoor)
         assert s["eye"] == (1.5 if s["room"] in outdoor else 1.6)
-        assert s["score"]["total"] == pytest.approx(s["score"]["total"]) and "coverage" in s["score"]
+        sc, lens = s["score"], s["lens"]
+        lens_cost = 0.06 * (20 - lens) if lens < 20 else 0.01 * (lens - 20)
+        parts = (  # the weights of the camera planner's score; the breakdown terms are rounded to 3 decimals
+            3.0 * sc["coverage"] + 2.5 * sc["key_items"] + 0.4 * sc["windows"] + 0.3 * sc["glimpse"]
+            - 3.0 * sc["alignment_penalty"] - 1.5 * sc["near_penalty"] - 1.5 * sc["sliver_penalty"]
+            - 0.4 * sc["cut_off"] - lens_cost
+        )  # fmt: skip
+        assert sc["total"] == pytest.approx(parts, abs=0.02)
 
 
 def test_most_headings_are_close_to_a_wall_axis(planned: dict) -> None:

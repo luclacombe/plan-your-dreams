@@ -1,0 +1,26 @@
+{
+ "about": "sha256 of the files the held-out set is made from, as downloaded from the CubiCasa5K archive (CC BY-NC 4.0; only hashes are kept here): the first ten plans of the test split in high_quality_architectural, model.svg and F1_scaled.png each. heldout.fetch checks them.",
+ "source": "https://zenodo.org/records/2613548/files/cubicasa5k.zip",
+ "files": {
+  "high_quality_architectural/1191/model.svg": "6a548e1daff8178ef70373a74eafa697a7117033668ab77ab4ba2a023750ff55",
+  "high_quality_architectural/1191/F1_scaled.png": "aedd3b9f1fc8f69024c9e4690d77b3edf158ffc8cfadfc1ec44b7e2c561534e8",
+  "high_quality_architectural/2536/model.svg": "101d74e6adc44cf89f76ee47c117542f73a52e7dc7c9a955c41bbf8fc4c14cb6",
+  "high_quality_architectural/2536/F1_scaled.png": "c4ab50bef59596d913099166886216769daa369aea54546650a54fc888c7ee75",
+  "high_quality_architectural/2530/model.svg": "9e6be668138c7deb4f73834aac87f8247eea29da08d1daae96baaa8348735df5",
+  "high_quality_architectural/2530/F1_scaled.png": "60d5f4ac2f63fc0b3017ffd2b7177017352d2eece1aefc14a458aef94ca1f419",
+  "high_quality_architectural/2504/model.svg": "60f13fa47e57643f476f0a190abcd78f361333a61a8b8fa03b55c9ff1fa602e6",
+  "high_quality_architectural/2504/F1_scaled.png": "2f5022348dd638e4aa58ad4ccc3937b6d826f4ac786d018f8a1ec56e98977212",
+  "high_quality_architectural/2207/model.svg": "8caf30dd55b37007455099fbcb88bd86b6ebd0c3cfc641bea63349cd5cfeb6f3",
+  "high_quality_architectural/2207/F1_scaled.png": "d1161dcbeb74dbd0d55ba11bfb351a917bd0409305d6a8a54b1b526be6539654",
+  "high_quality_architectural/22/model.svg": "9ca08fe6545bc37cb44207bef46987b50ca0744eb4576c29b7aa145d629d4849",
+  "high_quality_architectural/22/F1_scaled.png": "05b79c3e68edf44f3a4c47731ab9c3673d9336b9ed7ead80c36bf1bdfde27b0d",
+  "high_quality_architectural/2090/model.svg": "35a89f83d84a3aca5ffd92645245a6c9d45401853ea22486b649d5efaa51958a",
+  "high_quality_architectural/2090/F1_scaled.png": "ffc9f0b188cca1f9c1930d31c5f3771445ddade3bbbb166841efa0f6bc922e58",
+  "high_quality_architectural/2085/model.svg": "8b874bb6296a3c82bda4eef1fd86d0a0af39029a1218a1c11f496a5c46f1a6ec",
+  "high_quality_architectural/2085/F1_scaled.png": "8a8ea12950f3e6fb8143f8c2ab63b0a92ec8a83dceb0d6e078e0975cde6be707",
+  "high_quality_architectural/2014/model.svg": "c617199f7d2d83352d4ff17df8c60e7655597b3815614d649c3700ec83889310",
+  "high_quality_architectural/2014/F1_scaled.png": "69b0f2026bda77b8a4abbbedf34efba625bcdc0192483b9fa7d9b88417d9e950",
+  "high_quality_architectural/2011/model.svg": "3fba20dd1e04f74f928800dec754287084348efcc6c0287454b226e1af9c9624",
+  "high_quality_architectural/2011/F1_scaled.png": "de7946f70dbe7ad622fcfb0095669a99e56a45341e0df029debc8342ad1a4a8c"
+ }
+}

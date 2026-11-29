@@ -17,7 +17,7 @@ from shapely.ops import unary_union
 
 from plan_your_dreams import spec
 from plan_your_dreams.build import colors
-from plan_your_dreams.build.mesh import Mesh, bounds, frustum, prism, rounded
+from plan_your_dreams.build.mesh import Mesh, frustum, prism, rounded
 from plan_your_dreams.build.shapes import DARK, GLASS, METAL, Piece, build_shape
 from plan_your_dreams.core import geom
 
@@ -664,7 +664,3 @@ def far_for(shot: dict, objs: list[Obj]) -> float:
 
 def build_scene(specs: dict[str, Any]) -> Scene:
     return Builder(specs).build()
-
-
-def scene_bounds(scene: Scene) -> tuple[Any, Any]:
-    return bounds(m for o in scene.objects if o.ref != "ground" for m in o.meshes())
