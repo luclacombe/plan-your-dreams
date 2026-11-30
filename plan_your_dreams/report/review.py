@@ -51,6 +51,7 @@ def page_data(d: Data, run_dir: Path) -> dict[str, Any]:
                         "sha256": a["sha256"],
                         "verdict": a["verdict"],
                         "framing_ok": a["framing"]["ok"],
+                        "why": a.get("x_why", ""),
                         "cost_usd": a["cost_usd"],
                     }
                     for a in (r["attempts"] if r else [])
@@ -253,7 +254,8 @@ function shotSection(s) {
       card.append(el("img", { src: a.src, loading: "lazy", alt: s.id + " attempt " + a.n }));
       card.append(el("div", {}, el("b", { text: "#" + a.n + " " + a.kind + (a.of ? " of #" + a.of : "") }),
         document.createTextNode(a.sha256 === s.chosen_sha256 ? " (chosen)" : "")));
-      const info = verdictText(a.verdict) + (a.framing_ok ? "" : ", framing drifted") + ", $" + a.cost_usd.toFixed(3);
+      const info = verdictText(a.verdict) + (a.why ? " (" + a.why + ")" : a.framing_ok ? "" : ", framing drifted")
+        + ", $" + a.cost_usd.toFixed(3);
       card.append(el("small", { text: info }));
       if (a.verdict && a.verdict.problems.length) card.append(problemList(a.verdict.problems));
       card.append(el("div", {}, el("code", { text: a.sha256, title: a.path })));
