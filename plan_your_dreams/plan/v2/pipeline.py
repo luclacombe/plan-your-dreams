@@ -16,7 +16,6 @@ import numpy as np
 from plan_your_dreams.core.runfolder import InputError, Run
 from plan_your_dreams.core.tasks import run_tasks
 from plan_your_dreams.plan import vision as V
-from plan_your_dreams.plan import vocab
 from plan_your_dreams.plan.v2 import answers as A
 from plan_your_dreams.plan.v2 import build, questions
 from plan_your_dreams.plan.v2 import checks as K
@@ -76,17 +75,25 @@ def measure(
     return steps, ppm, scale, frame, notes
 
 
-def finish(
+def _known_ids(rd: dict) -> set[str]:
+    """the ids of the elements an answer's edits and a reader question's `about` may name."""
+    ids = {str(x.get("id")) for k in A.LISTS for x in rd.get(k) or [] if isinstance(x, dict)}
+    ids |= {n for k in A.STRUCT for n in (rd.get("struct_ids") or {}).get(k, [])}
+    return ids | {str(r.get("id")) for r in rd.get("rooms") or []}
+
+
+def _finish(
     rd: dict,
     ppm: float,
     verify_diffs: list[dict] | None = None,
     source: dict | None = None,
     scale: dict | None = None,
     answers: dict[str, Any] | None = None,
-) -> tuple[dict, dict, list[K.Finding], list[str]]:
-    """answers, checks, questions and plan.json on a measured reading: (plan, the reading as built, findings,
-    removed). `answers` (question id -> answer, `answers.py`) are applied first; answered questions leave the list."""
+) -> tuple[dict, dict, list[K.Finding], list[str], list[dict]]:
+    """`finish`, and every question it knew (answered ones too, with the edits each answer makes): what `interpret`
+    needs to read free-text answers."""
     rd = copy.deepcopy(rd)
+    A.ensure_ids(rd)
     answers = answers or {}
     verify_diffs = verify_diffs or []
     scale = dict(scale or {})
@@ -97,12 +104,31 @@ def finish(
         records.append({"id": "scale", "text": "scale", "answer": answers["scale"], "applied": new is not None})
         if new:
             ppm, scale = new, {**scale, "method": "user", "areas_disagree_pct": None}
-    if "heating" in answers and (h := A.heating(answers["heating"])):
-        rd.setdefault("storey", {})["heating"] = h
-        records.append({"id": "heating", "text": "heating", "answer": answers["heating"], "applied": True})
-    vids = {i: questions.qid("verify", vocab.words(d["text"])[:40], d.get("at")) for i, d in enumerate(verify_diffs)}
+    areas_id = questions.qid("check", "scale_areas|", None)
+    if areas_id in answers and scale.get("areas_px_per_m"):  # printed areas disagree: keep the scale, or take theirs
+        pick = A.match_option(AREAS_OPTIONS, answers[areas_id], "choice")
+        records.append({"id": areas_id, "text": "scale from the printed areas", "answer": answers[areas_id],
+                        "applied": pick is not None})  # fmt: skip
+        if pick == AREAS_OPTIONS[1]:
+            ppm, scale = float(scale["areas_px_per_m"]), {**scale, "method": "areas", "areas_disagree_pct": None}
+    if "heating" in answers:
+        a = answers["heating"]
+        if isinstance(a, dict):
+            records.append(A._answer_one(rd, {"id": "heating", "text": "heating"}, a, ppm))
+        else:
+            h = A.heating(a)
+            if h:
+                rd.setdefault("storey", {})["heating"] = h
+            records.append({"id": "heating", "text": "heating", "answer": a, "applied": bool(h) or A._norm(a) in
+                            ("not sure", "unknown", "default")})  # fmt: skip
+    vids = {i: questions.verify_id(d) for i, d in enumerate(verify_diffs)}
     rd, recs = A.remove_proposed(rd, verify_diffs, answers, vids, ppm)
     records += recs
+    vq = questions.from_verify(verify_diffs)
+    records += A.answer_questions(rd, [q for q in vq if "proposal" not in q], answers, ppm)
+    # the reader's own questions: answered before the checks, so the checks see the answered reading
+    rq, dropped = questions.reader_questions(rd, _known_ids(rd))
+    records += A.answer_questions(rd, rq, answers, ppm)
     findings = K.check(rd, ppm)
     if scale.get("areas_disagree_pct"):
         findings.append(
@@ -111,8 +137,12 @@ def finish(
                 f"printed room areas put the scale {scale['areas_disagree_pct']:+.1f}% from the one used",
                 "asked",
                 None,
-                "Which length on the plan can you confirm (a printed dimension), to fix the scale?",
+                f"Printed room areas put the scale {scale['areas_disagree_pct']:+.1f}% from the one used. Keep the "
+                "scale measured from the drawing, or take the one the printed areas give?",
                 0.5,
+                options=list(AREAS_OPTIONS),
+                default=AREAS_OPTIONS[0],
+                kind="choice",
             )
         )
     if scale.get("method") in ("model", "areas", None):
@@ -135,22 +165,69 @@ def finish(
                 ["scale"],
                 proposal={"measure": measure} if measure else None,
                 default=round(measure["px"] / ppm, 2) if measure else None,
+                kind="number",
+                unit="m",
             )
         )
-    records += A.after_checks(findings, answers, questions.finding_id)
+    for f in findings:  # an area no room covers goes to the room beside it, unless someone says otherwise
+        if f.apply_default and f.question and questions.finding_id(f) not in answers:
+            A.apply_effects(rd, f.effects.get(f.default) or [], None, ppm)
+    records += A.after_checks(findings, answers, questions.finding_id, rd, ppm)
+    dropped += [
+        {"text": f.detail, "reason": "no answer changes the model (kept as a finding)"}
+        for f in findings
+        if f.rule == "area"
+    ]
     scale_method = scale.get("method")
     built = K.apply(rd)
-    ox_oy: dict[str, float] = {}
-
-    def to_m(p: Any) -> tuple[float, float]:
-        return ((p[0] - ox_oy["ox"]) / ppm, (ox_oy["oy"] - p[1]) / ppm)
-
     plan, removed = build.to_plan(built, ppm, source=source, scale_method=scale_method)
-    ox_oy["ox"], ox_oy["oy"] = plan["source"]["origin_px"]
+
+    def to_m_of(p: dict) -> Any:
+        ox, oy = p["source"]["origin_px"]
+        return lambda q: ((q[0] - ox) / ppm, (oy - q[1]) / ppm)
+
+    # the defaults register: every value the model assumed becomes a question; answers go onto the reading
+    ids = questions.plan_id_map(built, plan, to_m_of(plan))
+    dq = questions.default_questions(rd, plan, ids)
+    drecs = A.answer_questions(rd, dq, answers, ppm)
+    records += drecs
+    if drecs:
+        built = K.apply(rd)
+        plan, removed = build.to_plan(built, ppm, source=source, scale_method=scale_method)
+        ids = questions.plan_id_map(built, plan, to_m_of(plan))
+        questions.mark_answered(plan, dq, drecs)
+    recorded = {r["id"] for r in records}
+    for k, a in answers.items():
+        if k not in recorded and str(k) != "schema":
+            records.append({"id": k, "text": "", "answer": a, "applied": False,
+                            "note": "no question with this id in this reading"})  # fmt: skip
     answered = {r["id"] for r in records}
-    plan["questions"] = questions.collect(findings, rd.get("questions") or [], verify_diffs, to_m, answered)
+    asked = questions.collect(findings, rq, verify_diffs, to_m_of(plan), answered, dq, ids)
+    plan["questions"] = [questions.public(q) for q in asked]
     if records:
         plan["x_answers"] = records
+    if dropped:
+        plan["x_dropped"] = dropped
+    everything = [*questions.from_findings(findings), *rq, *vq, *dq]
+    return plan, built, findings, removed, everything
+
+
+AREAS_OPTIONS = ["keep the measured scale", "use the scale the printed areas give"]
+
+
+def finish(
+    rd: dict,
+    ppm: float,
+    verify_diffs: list[dict] | None = None,
+    source: dict | None = None,
+    scale: dict | None = None,
+    answers: dict[str, Any] | None = None,
+) -> tuple[dict, dict, list[K.Finding], list[str]]:
+    """answers, checks, questions and plan.json on a measured reading: (plan, the reading as built, findings,
+    removed). `answers` (question id -> answer, `answers.py`) are applied first, free text already turned into
+    edits by `interpret.interpret`; answered questions leave the list and are recorded in `x_answers`. Questions the
+    reader asked that change nothing are left out and listed in `x_dropped` (with the checks' notes, for report.md)."""
+    plan, built, findings, removed, _ = _finish(rd, ppm, verify_diffs, source, scale, answers)
     return plan, built, findings, removed
 
 
@@ -254,6 +331,14 @@ def run_code(
     """everything after the read: measure, checks, (verify with model calls when run is given), plan."""
     steps, ppm, scale, frame, notes = measure(rd, gray, text_items)
     cur = steps["rooms"]
+    if answers and run is not None and run.path(work, "drawing.png").exists():
+        # free-text answers become edits on the reading (one cached card); structured ones pass through
+        from plan_your_dreams.plan.v2 import interpret as IN
+
+        h, w = gray.shape
+        x0, y0, x1, y1 = region or (0, 0, w, h)
+        view = RD.View((x0, y0, x1, y1), RD.native_k((y1 - y0, x1 - x0)))
+        answers = IN.interpret(run, work, cur, answers, view, ppm=ppm, scale=scale, source=source, prefix=prefix)
     plan, built, findings, removed = finish(cur, ppm or 100.0, source=source, scale=scale, answers=answers)
     steps["checked"] = built
     vinfo: dict[str, Any] = {}

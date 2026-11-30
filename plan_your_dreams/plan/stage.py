@@ -68,11 +68,20 @@ def run_v2(run: Run, src: str, page: int, legend: str | None) -> None:
         VF.redraw(res.steps.get("verified") or res.steps["checked"], gray.shape[::-1]),
     )
     confirm.write(res.plan, gray, run.path(WORK), run.dir.name)
-    lines = ["# Plan reading (reader v2)", "", f"Scale: {res.scale}", "", "## Notes"]
+    lines = ["# Plan reading (reader v2)", "", f"Scale: {res.scale}", "", f"Sheet: {res.sheet}", "", "## Notes"]
     lines += [f"- {n['step']}: {n['detail']}" for n in res.notes.items]
     lines += ["", "## Findings"] + [f"- {f.rule} ({f.action}): {f.detail}" for f in res.findings]
     lines += ["", "## Open questions (most visible first)"]
     lines += [f"- {q['id']} ({q['impact']}, {q['source']}): {q['text']}" for q in res.plan.get("questions", [])]
+    lines += ["", "## What the model assumed (defaults register)"]
+    lines += [f"- {d['field']}: {d['value']} ({d['source']}{'; ' + d['evidence'] if d.get('evidence') else ''})"
+              for d in res.plan.get("x_defaults") or []]  # fmt: skip
+    lines += ["", "## Answers applied"]
+    for a in res.plan.get("x_answers") or []:
+        note = f"; {a['note']}" if a.get("note") else ""
+        lines.append(f"- {a['id']}: {a.get('answer')!r} -> applied {a.get('applied')}{note}")
+    lines += ["", "## Left out as noise (a question whose answer would change nothing built)"]
+    lines += [f"- {d.get('text')} ({d.get('reason')})" for d in res.plan.get("x_dropped") or []]
     if res.verify:
         lines += ["", f"Verify: {res.verify}"]
     run.path(WORK, "report.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
@@ -91,7 +100,8 @@ def checkpoint_hint(run: Run) -> str:
     return (
         f"{confirm.summary(run.load('plan'))}\n"
         f"check page: {run.path(WORK, 'check.html')} (picture: {WORK}/check.png). Answer the questions in "
-        f'{answers.FILE} ({{"answers": {{question id: answer}}}}) and run again; with no answers the defaults stand'
+        f'{answers.FILE} ({{"answers": {{question id: answer}}}}: an option, a number, or your own words) and run '
+        "again; a question left unanswered keeps the default shown with it"
     )
 
 

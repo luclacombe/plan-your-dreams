@@ -73,14 +73,15 @@ and what stays unsure becomes a question.
 | openings | `snap_doors`, `place_windows` | each door moved to the gap in its wall (0.5-1.7 m wide, within 0.4 m); windows put on their wall |
 | rooms | `rebuild_rooms` | free space between the snapped walls (doors closed), each part given to the read room it overlaps; a room split by a line drawn inside it keeps its whole floor |
 | scale | `measure_scale` | printed dimensions from the PDF text layer matched to wall spans (centre, inner-face and outer-face candidates; near-ties go to the value one convention explains, then to the model's reading); else the model's own reading, with a question at impact 0.9. Printed areas are only a check (rounded, +-2.5% per room) |
-| checks | `v2/checks.py` | door width, a door joins two spaces, exactly one front door, every room reachable, windows only on exterior walls, rooms at least 0.6 m wide, wet rooms have a sanitary fixture, measured vs printed areas, contradictions with what the reader called not a building element, free-standing items, heating. A check fixes only what is certain; it holds back an entry it doubts (not built) and asks about it |
+| checks | `v2/checks.py` | door width (a front door under 0.8 m is a question, any door under 0.5 m is held), exactly one front door, windows only on exterior walls, rooms at least 0.6 m wide, wet rooms (a bathroom has a shower or a bath, a basin alone does not count; a toilet room a toilet), measured vs printed areas, contradictions with what the reader called not a building element, free-standing items, heating. Doors are checked against the geometry, not the reader's labels: the rooms on either side of a door are the room polygons along its host wall's normal. From them: the reader's `between` is replaced where the geometry clearly disagrees (a finding), every indoor room must be reachable from the front door, a room no door leads into gets "where is its door?" (impact by room kind, a bathroom high), a door with no room on either side inside the outline of the home is a question. Also: indoor area no room covers (more than 0.5 m2) is given to the room it touches, or made a cupboard, unless someone says otherwise; a beam with nothing under an end asks for columns; a wall added only to host a door nobody drew a wall for is held with its door. A check fixes only what is certain, never invents geometry unasked (a door or column is added only on an answer), and holds back an entry it doubts (not built) with a question |
 | verify | `v2/verify.py` | the reading redrawn cleanly; role `plan_verifier` (Gemini, a different model family) lists where redraw and drawing differ; the reader re-reads a crop around each difference with the elements it has there, and says real / not real / unsure with fixes; the fixed reading is measured again. At most two rounds. Verify proposes, it never deletes: additions are made, a removal paired with an addition of the same kind within 1 m is a move (made), and a bare removal becomes a question (default "keep it") |
-| questions | `v2/questions.py` | the reader's questions, every held entry and broken rule, and the differences left after verify, ordered by how visible a wrong answer would be in 3D (facade and structure first, light points last). Ids are stable across reruns (a hash of source, rule and position to 20 px; `scale` and `heating` are fixed), and each question has a `default`: what the plan does when nobody answers |
+| questions | `v2/questions.py` | four sources: the reader's own questions (with options, a default, and what each option changes), every held entry and broken rule, the differences left after verify, and the defaults register (each value the model assumed because the sheet does not print it). Ordered by how visible a wrong answer would be in 3D (facade and structure first, light points last). Every question is structured: a stable id (a hash of source, rule and position to 20 px; `scale` and `heating` are fixed), `about` (plan ids), `at` in metres, a `kind` (choice, yes_no, number, text), `options`, a `default` that stands until someone answers, plain wording in rooms and metres (the reader's pixel coordinates are replaced by "(marked on the check page)"). A reader question whose options all build the same thing, or whose number goes nowhere, is noise: left out, and listed in `x_dropped` |
 | plan | `v2/build.py` | plan.json: walls with provenance, openings fitted into free wall stretches (clear of junctions), rooms to the wall faces, fixtures clipped to their room, structure outside rooms in `x_structure`, light points with `serves`, `storey.heating`, `questions` |
+| confirm | `v2/answers.py`, `v2/interpret.py`, `v2/confirm.py` | answers applied by code to the reading before the checks (see Confirm); free text turned into edits by one model card; the check page |
 
 Contract additions (`tools/gen_schemas.py`): `storey.heating` (underfloor, radiators, convector_pits, mixed,
-unknown), `points[].serves`, top-level `questions` [{id, text, about, at, impact, source, options, proposal,
-default}].
+unknown), `points[].serves`, top-level `questions` [{id, text, about, at, impact, source (reader, check, verify,
+default), kind, unit, options, proposal, default}].
 `x_structure` is an extension field (columns, beams and shafts that do not fit a room).
 
 A door with no wall within 0.15 m of it (read off its wall, or in a gap no wall reaches) is held as a question;
@@ -90,26 +91,52 @@ moved onto that line first. A window read across a door in the same wall gives w
 ### Confirm
 
 The plan stage writes a static check page, `work/plan/check.html` with `check.png`: the original drawing and a clean
-redraw of plan.json side by side, every wall, opening and room numbered, the counts, and the open questions sorted
-by impact with an orange marker at each one's place. No server. In guided mode the pause after the plan stage prints
-the counts, the first questions and the page's path; the skill shows the page at the same point.
+redraw of plan.json side by side, every wall, opening and room numbered, the counts, the open questions sorted by
+impact with an orange marker at each one's place (each with its options, the default marked, and what it changes), and
+the defaults register: every value that changes what renders with its source (printed, reader, default, unknown or
+user) and evidence. No server. In guided mode the pause after the plan stage prints the counts, the first questions
+with their defaults and the page's path; the skill shows the page at the same point.
 
-The user answers in chat. The host agent writes the answers to `plan_answers.json` at the run root,
+**The register becomes questions.** A value the sheet does not print and that changes what renders is a default
+(`x_defaults`), and each high-impact one is asked: the ceiling height (number, m), the storey (number; null means
+unknown, and the builder then puts the ground one storey below the floor), the door height, the height of railings and
+privacy screens (one question per kind), and, per wall, whether the glazing runs to the floor or sits on a sill (the
+default is a sill; a sill height in metres is also an answer). An answered default has source "user".
+
+**Answers.** The user answers in chat. The host agent writes the answers to `plan_answers.json` at the run root,
 `{"answers": {"<question id>": <answer>}}`, and reruns the plan stage. That file is an input of the stage, so the
-rerun happens on its own; the model cards are cached, so it costs nothing, and the checks run again on the answered
-reading. Code applies (`v2/answers.py`):
+rerun happens on its own; the model cards are cached, so it costs nothing. Code applies every answer to the reading
+before the checks run, so the checks see the answered reading (`v2/answers.py`). Each option of a question carries an
+effect, a list of edits on the reading: set a field of an element, remove it, add one, set a storey value, change a
+room, or give an area to a room. Code checks each edit (a known id, a field that kind of element has, a sane value, a
+position near the plan) and applies the valid ones.
 
+- a choice or yes/no question: the option named (the same words, yes or no, or the start of one option);
+- a number question: a number, or text such as "2.7", "2.7 m" or "2700 mm" (the unit is read against the range that
+  makes sense for the question); the question's edit is applied with the number in it;
+- a structured answer `{"effect": [...]}`, which is how the host agent states edits itself;
 - a held entry (a question with a `proposal`): "yes" builds it; anything else leaves it out (default "no");
 - a removal verify proposed: "remove it" removes it; default "keep it";
-- a question with `options`: the chosen option (thin line: "a wall" builds it; a wide door: its kind; front door:
-  "no" makes it an ordinary door; a thin room: "a room" keeps it; heating: the system);
-- `scale`, asked when no printed dimension could be matched: the true length in metres of the measure it names
-  (the front door's width by default, else the widest door or the longest wall), or `{"room": id, "area_m2": n}`.
-  Its default is the model's own estimate;
-- anything else is recorded in `x_answers` (applied false) and the host edits plan.json by hand.
+- `scale`, asked when no printed dimension could be matched: the true length in metres of the measure it names (the
+  front door's width by default, else the widest door or the longest wall), or `{"room": id, "area_m2": n}`. Its
+  default is the model's own estimate;
+- "default", "as read" or "unknown": the default stands.
 
-Held elements are shown as questions, never built until answered. `x_answers` records every answer and whether
-code applied it.
+**Free text.** Any other answer (an answer that is not an option and, for a number question, not a number; any answer
+to a question with no options, such as one from an old reading or from verify) is turned into edits by one model card
+for all of them (`v2/interpret.py`, role `plan_reader`, cached by input hash). The card sees the drawing the reader saw,
+the reading's elements with their ids, positions and plan metres, and each question with its free-text answer, and
+returns edits; code maps their positions to the page, validates them like any others and applies the valid ones. An
+edit code rejects is recorded with its reason. The host calls `interpret` before `finish`.
+
+**Records.** `x_answers` records every answer to every question, from any source: `{id, text, answer, applied,
+effects, rejected, note}`; an answered question is not asked again, and an answer to a question that no longer exists
+is recorded as not applied. A reader question that changes nothing whatever the answer is not asked; it and the
+checks' notes that no answer could change are listed in `x_dropped` (and `report.md`).
+
+Held elements are shown as questions, never built until answered. A check that finds area no room covers does give it
+to the room beside it (or makes it a cupboard) by default, because floor and ceiling beat a hole, and says so in its
+question; every other check leaves the plan as read until it is answered.
 
 ## Datasets
 

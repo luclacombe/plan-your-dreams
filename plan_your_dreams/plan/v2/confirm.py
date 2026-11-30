@@ -11,6 +11,7 @@ answer) in work/plan/.
 from __future__ import annotations
 
 import html
+import re
 from pathlib import Path
 from typing import Any
 
@@ -177,13 +178,59 @@ def pictures(plan: dict, gray: np.ndarray) -> np.ndarray:
 
 
 def _answer_hint(q: dict) -> str:
+    """how to answer, in words: the options (the default marked), or a number with its unit."""
+    kind = q.get("kind") or ("choice" if q.get("options") else "text")
+    default = q.get("default")
     if q["id"] == "scale":
-        return f"a length in metres (default {q.get('default')})"
+        return f"a length in metres (default {default})"
+    if kind == "number":
+        unit = f" in {q['unit']}" if q.get("unit") else ""
+        return f"a number{unit} (default {'unknown' if default is None else default})"
     if q.get("options"):
-        return " / ".join(q["options"])
-    if q.get("proposal"):
-        return "yes / no"
-    return "free answer"
+        return " / ".join(
+            f"<b>{html.escape(str(o))}</b>" if o == default else html.escape(str(o)) for o in q["options"]
+        )
+    return "in your own words"
+
+
+FIELD_WORDS = [  # (pattern, plain words); the register's field names are for code
+    (re.compile(r"^storey\.ceiling_height$"), "ceiling height"),
+    (re.compile(r"^storey\.floor_level$"), "storey (0 = ground floor)"),
+    (re.compile(r"^openings\.door\.height$"), "door height"),
+    (re.compile(r"^openings\.(\w+)\.sill$"), r"glass sill height, opening \1"),
+    (re.compile(r"^walls\.(\w+)\.height$"), r"railing or screen height, wall \1"),
+    (re.compile(r"^beam(\d+)\.depth$"), r"beam \1 depth"),
+    (re.compile(r"^fixtures\.(\w+)\.z$"), r"height above the floor of fixture \1"),
+]
+
+
+def field_words(field: str) -> str:
+    for pat, words in FIELD_WORDS:
+        if pat.match(field):
+            return pat.sub(words, field)
+    return field.replace("_", " ").replace(".", " ")
+
+
+def register_rows(plan: dict) -> str:
+    """the defaults register: every value that changes what renders, with where it came from."""
+    e = html.escape
+    rows = []
+    for d in sorted(plan.get("x_defaults") or [], key=lambda d: (d.get("source") == "printed", -d.get("impact", 0))):
+        v = d["value"]
+        shown = (
+            "unknown"
+            if v is None
+            else f"{v:g} m"
+            if isinstance(v, float | int) and "storey.floor" not in d["field"]
+            else str(v)
+        )
+        if d["field"] == "storey.floor_level" and v is not None:
+            shown = str(v)
+        rows.append(
+            f"<tr class='src-{e(str(d['source']))}'><td>{e(field_words(d['field']))}</td><td>{e(shown)}</td>"
+            f"<td>{e(str(d['source']))}</td><td>{e(str(d.get('evidence') or ''))}</td></tr>"
+        )
+    return "".join(rows)
 
 
 def page_html(plan: dict, run_name: str, png: str = "check.png") -> str:
@@ -193,17 +240,26 @@ def page_html(plan: dict, run_name: str, png: str = "check.png") -> str:
     qs = plan.get("questions") or []
     items = []
     for n, q in enumerate(qs, 1):
-        extra = f" <span class=d>default: {e(str(q['default']))}</span>" if "default" in q else ""
+        why = f"<br><span class=h>changes: {e(q['x_why'])}</span>" if q.get("x_why") else ""
+        about = f" <span class=h>about {e(', '.join(q['about']))}</span>" if q.get("about") else ""
         items.append(
-            f"<li><b>{n}.</b> <code>{e(q['id'])}</code> {e(q['text'])}<br><span class=h>answer: "
-            f"{e(_answer_hint(q))}</span>{extra} <span class=i>impact {q['impact']}</span></li>"
+            f"<li><b>{n}.</b> <code>{e(q['id'])}</code> {e(q['text'])}{about}<br><span class=h>answer: "
+            f"{_answer_hint(q)}</span> <span class=i>{e(q['source'])}, impact {q['impact']}</span>{why}</li>"
         )
     answered = plan.get("x_answers") or []
     done = "".join(
-        f"<li><code>{e(r['id'])}</code> {e(str(r['answer']))}"
-        + ("" if r.get("applied") else " <span class=w>(not applied by code: edit plan.json)</span>")
+        f"<li><code>{e(r['id'])}</code> {e(str(r['answer']))[:160]}"
+        + (
+            " <span class=h>(applied)</span>"
+            if r.get("applied")
+            else " <span class=w>(not applied by code: edit plan.json)</span>"
+        )
+        + "".join(f"<br><span class=w>rejected: {e(x['reason'])}</span>" for x in r.get("rejected") or [])
         + "</li>"
         for r in answered
+    )
+    dropped = "".join(
+        f"<li>{e(d['text'])} <span class=h>({e(d['reason'])})</span></li>" for d in plan.get("x_dropped") or []
     )
     rooms = "".join(
         f"<tr><td><code>{e(r['id'])}</code></td><td>{e(r['kind'])}</td><td>{Polygon(r['polygon']).area:.1f}</td>"
@@ -227,7 +283,8 @@ padding:16px}}
 img{{max-width:100%;height:auto;border:1px solid var(--line);background:#fff}}
 table{{border-collapse:collapse;margin:4px 0 16px}}td,th{{border-bottom:1px solid var(--line);padding:3px 10px;
 text-align:left}}
-.h,.d,.i{{color:var(--mute);font-size:13px}}.w{{color:var(--accent)}}li{{margin:6px 0}}
+.h,.d,.i{{color:var(--mute);font-size:13px}}.w,.src-default td,.src-unknown td{{color:var(--accent)}}
+li{{margin:6px 0}}
 .cols{{display:flex;flex-wrap:wrap;gap:24px}}code{{font-size:13px}}
 </style></head><body>
 <h1>Plan check: {e(run_name)}</h1>
@@ -240,11 +297,17 @@ questions below. Entries the checks held back are not drawn: they are questions 
         "".join(items) or "<li>none</li>"
     }</ol>
 {f"<h3>Answered</h3><ul>{done}</ul>" if done else ""}</div></div>
+<h2>What the model assumed</h2>
+<p class=h>Every value that changes what renders and the sheet does not print is a default: it stands until someone
+answers its question above. Printed values and the reader's own are listed too, so nothing is assumed silently.</p>
+<table><tr><th>value</th><th>now</th><th>source</th><th>evidence</th></tr>{register_rows(plan)}</table>
+{f"<h3>Left out as noise</h3><ul class=h>{dropped}</ul>" if dropped else ""}
 <h2>How to answer</h2>
 <p>Answer in chat. The agent writes the answers to <code>plan_answers.json</code> in the run folder,
 <code>{{"answers": {{"&lt;question id&gt;": "&lt;answer&gt;"}}}}</code>, and runs the plan stage again
-(free: the model's reading is cached). Questions not answered keep their default. Anything the answers cannot say
-(a wall in the wrong place, a missing fixture) is a hand edit of <code>plan.json</code>.</p>
+(free: the model's reading is cached). Pick an option, give a number (a height in metres: 2.7, "2.7 m" or "2700 mm"),
+or say it in your own words: a model reads the words against the drawing and turns them into edits that code checks
+and applies. Questions not answered keep their default.</p>
 <div class=cols><div><h2>Spaces</h2><table><tr><th>id</th><th>kind</th><th>m2</th><th>ceiling</th></tr>{rooms}
 </table></div><div><h2>Doors and windows</h2><table><tr><th>id</th><th>kind</th><th>width</th><th>joins</th></tr>
 {ops}</table></div></div>
@@ -268,7 +331,8 @@ def summary(plan: dict) -> str:
     qs = plan.get("questions") or []
     lines = [f"plan read: {line}; {len(qs)} open question(s)"]
     for n, q in enumerate(qs[:8], 1):
-        lines.append(f"  {n}. [{q['id']}] {q['text']}")
+        d = f" (default: {'unknown' if q.get('default') is None else q['default']})" if "default" in q else ""
+        lines.append(f"  {n}. [{q['id']}] {q['text']}{d}")
     if len(qs) > 8:
         lines.append(f"  ... and {len(qs) - 8} more in work/plan/check.html")
     return "\n".join(lines)
