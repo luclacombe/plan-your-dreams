@@ -25,6 +25,8 @@ DEFAULT_EYE_OUTDOOR = 1.5
 DEFAULT_DOOR_OPEN = 90.0
 DOOR_KINDS = {"door", "front_door", "double_door"}
 SILL_DEFAULT = {"window": 0.9}  # every other opening kind starts at the floor
+HEIGHT_DEFAULT = {"window": 1.2}  # m: an opening the plan gives no height for; every other kind is a door, 2.1 m
+DOOR_HEIGHT = 2.1  # m, and never above the storey's ceiling less its sill
 
 
 # ---- vectors -------------------------------------------------------------------------------------------------------
@@ -213,6 +215,7 @@ def normalize(
                 w["height"] = ceiling if w["kind"] not in ("railing", "parapet", "low") else 1.0
         for o in p["openings"]:
             o.setdefault("sill", SILL_DEFAULT.get(o["kind"], 0.0))
+            o.setdefault("height", min(HEIGHT_DEFAULT.get(o["kind"], DOOR_HEIGHT), max(ceiling - o["sill"], 0.1)))
         for r in p["rooms"]:
             r.setdefault("outdoor", r["kind"] in ("balcony", "terrace", "loggia", "garden"))
             if not r["outdoor"]:

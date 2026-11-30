@@ -268,3 +268,139 @@ def test_a_shower_has_a_tray_and_a_glass_screen(scene):
     tray, glass = fixture_z(scene, "shower", "tray"), find(scene, ref="shower", part="glass")
     assert tray[1] == pytest.approx(0.05) and len(glass) == 1 and glass[0].glass
     assert zrange(glass[0])[1] == pytest.approx(2.0)
+
+
+# ---- 4. glazing -----------------------------------------------------------------------------------------------------
+def xr(o: Obj) -> tuple[float, float]:
+    xs = [v[0] for m in o.meshes() for v in m[0]]
+    return min(xs), max(xs)
+
+
+def test_floor_to_ceiling_glazing_has_thin_frames_and_no_wall_under_it(scene):
+    (frame,) = find(scene, ref="win_a", kind="window_frame")
+    (glass,) = find(scene, ref="win_a", kind="glass")
+    assert zrange(frame) == (pytest.approx(0.0), pytest.approx(2.6))  # sill 0, head at the ceiling
+    assert zrange(glass) == (pytest.approx(0.0), pytest.approx(2.56))  # glass from the floor to the head bar
+    assert xr(frame) == (pytest.approx(0.3), pytest.approx(2.5))
+    jamb = min(
+        xr(Obj("x", None, "x", "x", pieces=[p]))[1] - xr(Obj("x", None, "x", "x", pieces=[p]))[0] for p in frame.pieces
+    )
+    assert jamb == pytest.approx(0.03)  # the thinnest piece is a mullion (3 cm); jambs and head are 4 cm
+    assert len(frame.pieces) == 4  # two jambs, the head, one mullion: 2.2 m of glass is two panes
+    skins = [o for o in find(scene, kind="wall") if o.opening == "win_a"]
+    assert not [o for o in skins if o.part == "lintel"]  # the head is the top of the wall
+    below = [o for o in skins if o.part == "sill"]  # only the step down to the balcony floor, outside
+    assert below and all(o.room == "balcony" and zrange(o) == (pytest.approx(-0.1), pytest.approx(0.0)) for o in below)
+
+
+def test_a_window_with_a_sill_keeps_wall_below_and_above_and_a_bottom_bar(scene):
+    (frame,) = find(scene, ref="win_bed", kind="window_frame")
+    (glass,) = find(scene, ref="win_bed", kind="glass")
+    assert zrange(frame) == (pytest.approx(0.9), pytest.approx(2.1))
+    assert zrange(glass) == (pytest.approx(0.94), pytest.approx(2.06))  # inside the bottom and top bars
+    assert len(frame.pieces) == 4  # two jambs, head, bottom bar: 1.4 m is one pane
+    parts = {o.part: zrange(o) for o in find(scene, kind="wall") if o.opening == "win_bed" and o.room == "bedroom"}
+    assert parts["sill"] == (pytest.approx(0.0), pytest.approx(0.9)) and parts["lintel"][0] == pytest.approx(2.1)
+
+
+def test_a_glass_door_in_the_glazing_is_a_door_panel_with_a_sash_and_a_handle(scene):
+    (frame,) = find(scene, ref="gd", kind="window_frame")
+    (glass,) = find(scene, ref="gd", kind="glass")
+    assert glass.glass and find(scene, ref="win_a", kind="glass")[0].glass
+    assert zrange(frame) == (pytest.approx(0.0), pytest.approx(2.3))
+    # glass inside the sash: 4 cm frame + 5 cm stiles at the sides, 10 cm bottom rail, 4 + 5 cm at the top
+    assert xr(glass) == (pytest.approx(2.5 + 0.09), pytest.approx(3.4 - 0.09))
+    assert zrange(glass) == (pytest.approx(0.1), pytest.approx(2.3 - 0.09))
+    handles = [p for p in frame.pieces if p.color == (0.07, 0.07, 0.08)]
+    assert len(handles) == 2  # one each side of the leaf
+    assert all(min(v[2] for v in p.mesh[0]) > 0.85 and max(v[2] for v in p.mesh[0]) < 1.2 for p in handles)
+    # it sits flush in the facade next to the window: the frames meet at x 2.5 and 3.4
+    assert xr(find(scene, ref="win_a", kind="window_frame")[0])[1] == pytest.approx(2.5)
+    assert xr(find(scene, ref="win_b", kind="window_frame")[0])[0] == pytest.approx(3.4)
+
+
+def test_an_opening_taller_than_its_wall_stops_at_the_wall_top(specs):
+    s = copy.deepcopy(specs)
+    next(o for o in s["plan"]["openings"] if o["id"] == "win_a")["height"] = 4.0
+    sc = build_scene(s)
+    assert zrange(find(sc, ref="win_a", kind="window_frame")[0])[1] == pytest.approx(2.6)
+
+
+# ---- 6. heights -----------------------------------------------------------------------------------------------------
+def test_door_frames_and_leaves_use_the_openings_height(specs, scene):
+    assert zrange(find(scene, ref="d_front", kind="door_frame")[0])[1] == pytest.approx(2.2)
+    assert zrange(find(scene, ref="d_living", kind="door_frame")[0])[1] == pytest.approx(2.1)
+    leaf_top = lambda sc, oid: max(v[2] for p in sc.shots["hall"]["leaf_pieces"][oid] for v in p.mesh[0])
+    assert leaf_top(scene, "d_front") == pytest.approx(2.2 - 0.05)
+    assert leaf_top(scene, "d_living") == pytest.approx(2.1 - 0.05)
+    s = copy.deepcopy(specs)
+    next(o for o in s["plan"]["openings"] if o["id"] == "d_living")["height"] = 2.4
+    assert zrange(find(build_scene(s), ref="d_living", kind="door_frame")[0])[1] == pytest.approx(2.4)
+
+
+def test_an_opening_without_a_height_gets_a_default_from_its_kind_and_the_storey():
+    plan = {
+        "storey": {"ceiling_height": 2.5},
+        "walls": [],
+        "rooms": [],
+        "openings": [
+            {"id": "d", "kind": "door"},
+            {"id": "w", "kind": "window", "sill": 0.9},
+            {"id": "t", "kind": "door", "sill": 2.0},
+        ],
+    }
+    heights = {o["id"]: o["height"] for o in geom.normalize(plan)["plan"]["openings"]}
+    assert heights == {"d": geom.DOOR_HEIGHT, "w": 1.2, "t": pytest.approx(0.5)}  # never above the ceiling
+
+
+def test_a_lowered_ceiling_uses_its_given_height(specs):
+    s = copy.deepcopy(specs)
+    next(r for r in s["plan"]["rooms"] if r["id"] == "bath")["ceiling_height"] = 2.3
+    sc = build_scene(s)
+    assert zrange(find(sc, ref="bath", kind="ceiling")[0])[0] == pytest.approx(2.3)
+    assert zrange(find(sc, ref="hall", kind="ceiling")[0])[0] == pytest.approx(2.6)
+    assert checked(s, sc)["mismatches"] == checked(specs)["mismatches"]
+
+
+# ---- 5. railings and privacy screens --------------------------------------------------------------------------------
+def test_a_railing_is_glass_between_posts_with_a_handrail_not_a_wall(scene):
+    assert not find(scene, ref="r_s", kind="wall")
+    posts_etc = next(o for o in find(scene, ref="r_s", kind="railing") if o.part is None)
+    (glass,) = [o for o in find(scene, ref="r_s", kind="railing") if o.part == "glass"]
+    assert glass.glass and len(glass.pieces) == 3  # 4.5 m: three panes between four posts
+    assert zrange(posts_etc)[1] == pytest.approx(-0.1 + 1.1)  # the plan's height above the balcony floor
+    top = max(v[2] for p in posts_etc.pieces for v in p.mesh[0])
+    assert zrange(glass)[1] < top - 0.04 and zrange(glass)[0] > -0.1  # glass between the foot and the handrail
+    assert max(xr(o)[1] - xr(o)[0] for o in [glass]) > 4.0  # it runs the whole length
+
+
+def test_a_tall_railing_is_a_frosted_privacy_screen(scene):
+    parts = {o.part: o for o in find(scene, ref="scr_w", kind="railing")}
+    assert set(parts) == {None, "screen"} and not parts["screen"].glass
+    assert zrange(parts["screen"])[1] == pytest.approx(-0.1 + 1.8 - 0.05)
+    assert all(p.color[2] > 0.85 for p in parts["screen"].pieces)  # pale and opaque in the clay
+    assert not find(scene, ref="scr_w", kind="wall")
+
+
+def test_a_style_that_says_metal_gives_bars_not_glass(specs):
+    s = copy.deepcopy(specs)
+    s["style"]["materials"]["railing"] = "black powder-coated steel balusters"
+    sc = build_scene(s)
+    assert not [o for o in find(sc, ref="r_e", kind="railing") if o.part == "glass"]
+    bars = next(o for o in find(sc, ref="r_e", kind="railing") if o.part is None)
+    assert len(bars.pieces) > 15  # posts, rails and many balusters
+
+
+def test_a_parapet_is_a_wall_with_a_coping_cap(specs):
+    s = copy.deepcopy(specs)
+    next(w for w in s["plan"]["walls"] if w["id"] == "r_e")["kind"] = "parapet"
+    sc = build_scene(s)
+    assert find(sc, ref="r_e", kind="wall")
+    (cap,) = [o for o in find(sc, ref="r_e", kind="railing") if o.part == "coping"]
+    assert zrange(cap) == (pytest.approx(1.1), pytest.approx(1.1 + 0.03))
+    assert not any("r_e" in m for m in checked(s, sc)["mismatches"])
+
+
+def test_the_feature_plan_has_no_problem_but_its_void(specs):
+    msgs = checked(specs)["mismatches"]
+    assert len(msgs) == 1 and msgs[0].startswith("unassigned area")

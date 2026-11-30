@@ -10,10 +10,10 @@
    "id": "living_glazing",
    "room": "living",
    "at": [
-    2.8,
-    3.3
+    2.2,
+    2.9
    ],
-   "eye": 1.6,
+   "eye": 1.5,
    "heading": -90,
    "pitch": 0,
    "lens": 16,
@@ -22,31 +22,46 @@
    "user_directed": false
   },
   {
-   "id": "bath",
+   "id": "bath_basin",
+   "room": "bath",
+   "at": [
+    1.75,
+    4.15
+   ],
+   "eye": 1.5,
+   "heading": 75,
+   "pitch": -12,
+   "lens": 14,
+   "kind": "interior",
+   "intent": "bath_basin",
+   "user_directed": false
+  },
+  {
+   "id": "bath_shower",
    "room": "bath",
    "at": [
     2.0,
-    4.5
+    5.55
    ],
-   "eye": 1.6,
-   "heading": 90,
-   "pitch": 0,
-   "lens": 18,
+   "eye": 1.5,
+   "heading": -145,
+   "pitch": -8,
+   "lens": 14,
    "kind": "interior",
-   "intent": "bath",
+   "intent": "bath_shower",
    "user_directed": false
   },
   {
    "id": "store",
    "room": "store",
    "at": [
-    5.5,
-    4.2
+    6.0,
+    3.5
    ],
-   "eye": 1.6,
-   "heading": -15,
-   "pitch": 0,
-   "lens": 18,
+   "eye": 1.5,
+   "heading": 90,
+   "pitch": -5,
+   "lens": 16,
    "kind": "interior",
    "intent": "store",
    "user_directed": false

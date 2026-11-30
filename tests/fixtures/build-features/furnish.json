@@ -7,15 +7,15 @@
    "room": "living",
    "box": {
     "at": [
-     2.2,
-     2.6
+     4.35,
+     1.9
     ],
     "size": [
      2.0,
      0.9,
      0.8
     ],
-    "facing": -90
+    "facing": 180
    },
    "desc": "a three-seat sofa in oatmeal linen",
    "layer": "style",
