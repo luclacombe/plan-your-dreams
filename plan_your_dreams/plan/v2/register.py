@@ -69,6 +69,9 @@ def apply(rd: dict, f: Any) -> dict:
                 o["width_px"] = float(o["width_px"]) * k
     for o in out.get("windows") or []:
         o["a"], o["b"] = list(f(o["a"])), list(f(o["b"]))
+    for o in out.get("railings") or []:
+        if o.get("a") is not None and o.get("b") is not None:
+            o["a"], o["b"] = list(f(o["a"])), list(f(o["b"]))
     for r in out.get("rooms") or []:
         r["polygon"] = [list(f(q)) for q in r.get("polygon") or []]
     for key in ("columns", "beams", "shafts"):
@@ -83,12 +86,33 @@ def apply(rd: dict, f: Any) -> dict:
         if isinstance(x, dict) and x.get("at") is not None:
             with contextlib.suppress(TypeError, ValueError, IndexError):
                 x["at"] = list(f(x["at"]))
+        for opt in (x.get("options") or []) if isinstance(x, dict) else []:
+            for e in (opt.get("effect") or []) if isinstance(opt, dict) else []:
+                if isinstance(e, dict) and isinstance(e.get("item"), dict):
+                    e["item"] = map_item(e["item"], f, k)
     for x in out.get("dimensions") or []:
         if x.get("a") is not None and x.get("b") is not None:
             x["a"], x["b"] = list(f(x["a"])), list(f(x["b"]))
     if (out.get("scale") or {}).get("px_per_m"):
         out["scale"]["px_per_m"] = float(out["scale"]["px_per_m"]) * k
     return out
+
+
+def map_item(e: dict, f: Any, k: float) -> dict:
+    """one reading element (a wall, door, window, railing, room, box item) with its positions mapped by f."""
+    e = copy.deepcopy(e)
+    with contextlib.suppress(TypeError, ValueError, IndexError):
+        for key in ("a", "b", "at"):
+            if e.get(key) is not None:
+                e[key] = list(f(e[key]))
+        if e.get("polygon"):
+            e["polygon"] = [list(f(q)) for q in e["polygon"]]
+        if _ok_box(e.get("box")):
+            e["box"] = _map_box(e["box"], f)
+        for key in ("thickness_px", "width_px"):
+            if e.get(key):
+                e[key] = float(e[key]) * k
+    return e
 
 
 def _ok_box(b: Any) -> bool:

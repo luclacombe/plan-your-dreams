@@ -137,6 +137,17 @@ def model_ids() -> set[str]:
 
 
 # ---- inputs and records --------------------------------------------------------------------------------------------
+def image_size(p: Path) -> dict:
+    """{"size": [w, h]} of an image file as sent (what the model was shown, before any resize of its own), or {}."""
+    try:
+        from PIL import Image
+
+        with Image.open(p) as im:
+            return {"size": [int(im.width), int(im.height)]}
+    except (OSError, ValueError):
+        return {}
+
+
 def _image_part(item: str | Path) -> tuple[dict, dict]:
     """(message part, input record) for an image path or URL."""
     s = str(item)
@@ -146,7 +157,11 @@ def _image_part(item: str | Path) -> tuple[dict, dict]:
     data = p.read_bytes()
     mime = mimetypes.guess_type(p.name)[0] or "image/png"
     url = f"data:{mime};base64," + base64.b64encode(data).decode()
-    return {"type": "image_url", "image_url": {"url": url}}, {"path": p.as_posix(), "sha256": sha256_bytes(data)}
+    return {"type": "image_url", "image_url": {"url": url}}, {
+        "path": p.as_posix(),
+        "sha256": sha256_bytes(data),
+        **image_size(p),
+    }
 
 
 def _record_path(run: Run, call_id: str) -> Path:

@@ -89,6 +89,16 @@
      },
      "sha256": {
       "$ref": "#/$defs/sha256"
+     },
+     "size": {
+      "type": "array",
+      "items": {
+       "type": "integer",
+       "minimum": 1
+      },
+      "minItems": 2,
+      "maxItems": 2,
+      "description": "[w, h] px as sent"
      }
     },
     "required": [

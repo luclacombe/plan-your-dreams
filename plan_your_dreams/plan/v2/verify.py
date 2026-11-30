@@ -369,18 +369,26 @@ def remeasure(rd: dict, ink: np.ndarray, size: tuple[int, int], ppm: float) -> d
 
 
 def verify(
-    run: Run, gray: np.ndarray, rd: dict, plan: dict, ppm: float, work: str, prefix: str = ""
+    run: Run,
+    gray: np.ndarray,
+    rd: dict,
+    plan: dict,
+    ppm: float,
+    work: str,
+    prefix: str = "",
+    region: tuple[int, int, int, int] | None = None,
 ) -> tuple[dict, list[dict], dict]:
-    """(the reading after the re-reads, the differences left as {text, at} in page px, info per round)."""
+    """(the reading after the re-reads, the differences left as {text, at} in page px, info per round). `region`:
+    the drawing's box on the page (ingest), shown at the same detail as the read."""
     h, w = gray.shape
     ink = G.ink_mask(gray)
-    region = (0, 0, w, h)
+    region = region or (0, 0, w, h)
     info: dict[str, Any] = {"rounds": []}
     left: list[dict] = []
     asked: list[dict] = []  # unsure verdicts and proposed removals, kept from every round
     for rnd in range(1, ROUNDS + 1):
         view, images = RD.write_inputs(run, gray, region, work)
-        W, H = round(w * view.k), round(h * view.k)
+        W, H = round((region[2] - region[0]) * view.k), round((region[3] - region[1]) * view.k)
         rel = f"{work}/redraw{rnd}.png"
         cv2.imwrite(str(run.path(rel)), redraw(rd, (w, h), view))
         card = {

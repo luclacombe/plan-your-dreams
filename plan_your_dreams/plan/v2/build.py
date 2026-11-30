@@ -23,7 +23,14 @@ from plan_your_dreams.plan import vocab
 from plan_your_dreams.plan.pipeline import place_symbols, repair
 
 DEFAULT_CEILING = 2.6
+DEFAULT_DOOR = 2.1  # m: an interior door's height when the sheet prints none
+DEFAULT_SILL = 0.9  # m: a window with a sill, when the sheet gives no height
+DEFAULT_WINDOW = 1.2  # m: that window's glass height
+DEFAULT_RAILING = 1.0  # m: a balcony railing, when the sheet prints none
+DEFAULT_BEAM_DEPTH = 0.3  # m
 SCREEN_HEIGHT = 1.8  # m: a privacy screen between balconies
+VENT_Z = 1.2  # m: a wall-mounted ventilation unit's base, when the legend gives none
+VENT_H = 0.8  # m: its height
 KITCHEN_DEPTH = 0.62  # m: a worktop run's depth (kinds.json kitchen_run)
 WALL_LIGHT_OVER = 1.8  # m: a wall light over a mirror or basin, when the legend gives no height
 HEATING = {"underfloor", "radiators", "convector_pits", "mixed", "unknown"}
@@ -62,10 +69,41 @@ def to_plan(
     ch = st.get("ceiling_height_m")
     ceiling = float(ch) if isinstance(ch, int | float) and 2.0 <= ch <= 4.5 else DEFAULT_CEILING
     heating = str(st.get("heating") or "unknown").lower().replace(" ", "_")
+    # the defaults register: every fact that changes what renders, with its value and where it came from
+    defaults: list[dict] = []
+
+    def register(field: str, value: Any, source: str, evidence: str = "", impact: float = 0.5) -> None:
+        defaults.append({"field": field, "value": value, "source": source, "evidence": evidence,
+                         "impact": impact})  # fmt: skip
+
+    printed_ch = isinstance(ch, int | float) and 2.0 <= ch <= 4.5
+    register("storey.ceiling_height", ceiling, "printed" if printed_ch else "default",
+             str(st.get("ceiling_evidence") or "") if printed_ch else "not printed", 0.7)  # fmt: skip
+    fl = st.get("floor_level")
+    try:
+        floor_level = int(fl) if fl is not None and str(fl).strip() not in ("", "None") else None
+    except (TypeError, ValueError):
+        floor_level = None
+    register("storey.floor_level", floor_level, "printed" if floor_level is not None else "unknown",
+             str(st.get("floor_level_evidence") or ""), 0.7)  # fmt: skip
+    dh = st.get("door_height_m")
+    door_h = float(dh) if isinstance(dh, int | float) and 1.9 <= dh <= min(3.2, ceiling) else min(DEFAULT_DOOR, ceiling)
+    printed_dh = isinstance(dh, int | float) and 1.9 <= dh <= min(3.2, ceiling)
+    register("openings.door.height", door_h, "printed" if printed_dh else "default", "" if printed_dh else
+             "not printed", 0.5)  # fmt: skip
+    full = [o for o in rd.get("windows") or [] if str(o.get("glazing") or "").lower() == "full_height"]
+    heads = [
+        float(o["head_m"]) for o in full if isinstance(o.get("head_m"), int | float) and 1.8 <= o["head_m"] <= ceiling
+    ]
+    glass_head = max(heads) if heads else (ceiling if full else None)  # a glass door in a full-height facade
     plan: dict[str, Any] = {
         "schema": spec.tag("plan"),
         "source": {**(source or {}), "px_per_m": round(k, 4), "origin_px": [round(ox, 2), round(oy, 2)]},
-        "storey": {"ceiling_height": ceiling, "heating": heating if heating in HEATING else "unknown"},
+        "storey": {
+            "ceiling_height": ceiling,
+            "heating": heating if heating in HEATING else "unknown",
+            **({"floor_level": floor_level} if floor_level is not None else {}),
+        },
         "walls": [],
         "openings": [],
         "rooms": [],
@@ -83,7 +121,7 @@ def to_plan(
         kind = vocab.wall_kind(w.get("type", ""))
         screen = _has_word(w.get("type", ""), ("screen", "privacy"))
         if screen:
-            kind = "low"
+            kind = "railing"
         sure = w.get("sure") is not False
         plan["walls"].append(
             {
@@ -93,7 +131,7 @@ def to_plan(
                 "thickness": round(max(0.05, float(w.get("thickness_px") or 0.1 * k) / k), 3),
                 "kind": kind,
                 **({"height": None} if kind not in ("railing", "parapet", "low") else {}),
-                **({"height": SCREEN_HEIGHT} if screen else {}),
+                **({"height": SCREEN_HEIGHT, "x_screen": True} if screen else {}),
                 "prov": {
                     "src": "vision",
                     "conf": (0.9 if w.get("snapped") else 0.7) if sure else 0.4,
@@ -104,6 +142,26 @@ def to_plan(
     for w in plan["walls"]:
         if w.get("height", 0) is None:
             del w["height"]
+    # railings, privacy screens and parapets: low or see-through walls at the height the sheet prints
+    for r in rd.get("railings") or []:
+        if r.get("a") is None or r.get("b") is None or r.get("held"):
+            continue
+        rk = vocab.words(str(r.get("kind") or "railing"))
+        screen = any(x in rk for x in ("screen", "privacy"))
+        parapet = "parapet" in rk or "low_wall" in rk
+        h = r.get("height_m")
+        given = isinstance(h, int | float) and 0.3 <= h <= 3.0
+        height = float(h) if given else (SCREEN_HEIGHT if screen else DEFAULT_RAILING)
+        wid = f"w{len(plan['walls']) + 1}"
+        plan["walls"].append({
+            "id": wid, "a": list(m(r["a"])), "b": list(m(r["b"])),
+            "thickness": 0.2 if parapet else 0.05, "kind": "parapet" if parapet else "railing", "height": height,
+            **({"x_screen": True} if screen else {}),
+            "prov": {"src": "vision", "conf": 0.7, "note": str(r.get("evidence") or "")[:120]},
+        })  # fmt: skip
+        what = "privacy screen" if screen else "parapet" if parapet else "railing"
+        register(f"walls.{wid}.height", height, "printed" if given else "default",
+                 str(r.get("evidence") or "") if given else f"{what}: no height printed", 0.5)  # fmt: skip
 
     # rooms (ids from the reading's labels; the reading's ids are mapped for doors and fixtures)
     used: set[str] = set()
@@ -266,7 +324,7 @@ def to_plan(
             "kind": kind,
             "at": round(s, 3),
             "width": round(width, 3),
-            "height": 2.3 if kind in ("glass_door", "sliding_door") else 2.1,
+            "height": _door_height(o, kind, door_h, ceiling, glass_head),
             "sill": 0.0,
             "prov": {"src": "vision", "conf": 0.9 if o.get("snapped") else 0.6},
         }
@@ -291,7 +349,7 @@ def to_plan(
         pieces = [(s0, s1)]
         for b0, b1 in sorted(blocked(w)):
             pieces = [q for a0, a1 in pieces for q in ((a0, min(a1, b0)), (max(a0, b1), a1)) if q[1] - q[0] > 0]
-        full = bool(o.get("floor_to_ceiling"))
+        sill, height, band_src = _glazing_band(o, ceiling)
         for p0, p1 in pieces:
             if p1 - p0 < 0.2:
                 continue
@@ -303,11 +361,12 @@ def to_plan(
                     "kind": "window",
                     "at": round((p0 + p1) / 2, 3),
                     "width": round(p1 - p0, 3),
-                    "height": round(ceiling - 0.1, 2) if full else 1.2,
-                    "sill": 0.0 if full else 0.9,
+                    "height": height,
+                    "sill": sill,
                     "prov": {"src": "vision", "conf": 0.7},
                 }
             )
+            register(f"openings.o{n}.sill", sill, band_src[0], band_src[1], 0.85)
     _trim_windows(plan)
     _fix_swings(plan)
 
@@ -326,35 +385,43 @@ def to_plan(
             structure.append((kind, f["box"], f.get("sure") is not False))
             continue
         bm = _fit_box(plan, f["box"], m)
+        extra = _fixture_extra(f, kind, rd.get("fixtures") or [])
         for piece in _kitchen_runs(plan, bm) if kind == "kitchen_run" else [bm]:
-            syms.append({"what": "fixture", "kind": kind, "box": piece, "call": None})
+            syms.append({"what": "fixture", "kind": kind, "box": piece, "call": None, **extra})
     notes: list[dict] = []
     for sym in syms:  # one at a time, so a fixture that does not fit gets a second try clipped to its room
         n0, k0 = len(plan["fixtures"]), len(notes)
-        place_symbols(plan, [sym], lambda p: p, notes)  # boxes are in metres already
-        if len(plan["fixtures"]) > n0:
-            continue
-        clipped = _clip_to_room(plan, sym["box"])
-        if clipped is not None:
-            place_symbols(plan, [{**sym, "box": clipped}], lambda p: p, [])
-            if len(plan["fixtures"]) == n0:
-                _place_as_drawn(plan, sym["kind"], clipped)  # pushing it to a wall took it out of its room
-            if len(plan["fixtures"]) > n0:
-                del notes[k0:]
+        _place_one(plan, sym, notes, n0, k0)
     for i, fx in enumerate(plan["fixtures"], 1):
         fx["id"] = f"f{i}_{fx['kind']}"
+    for fx in plan["fixtures"]:
+        z = (fx.get("box") or {}).get("z")
+        if fx["kind"] == "boiler" and "ventilation" in str(fx.get("desc", "")):
+            why = "legend height" if fx.get("x_z_printed") else "wall-mounted unit, no height in the legend"
+            register(f"fixtures.{fx['id']}.z", z, "printed" if fx.get("x_z_printed") else "default", why, 0.3)
+        fx.pop("x_z_printed", None)
     polys = geom.room_polygons(plan)
     xs_: list[dict] = []
+    beam_info = [x for x in rd.get("beam_info") or [] if isinstance(x, dict)]
+    n_beam = 0
     for kind, b, _sure in structure:
         p0, p1 = m((b[0], b[1])), m((b[2], b[3]))
         x0, x1 = sorted((p0[0], p1[0]))
         y0, y1 = sorted((p0[1], p1[1]))
         if x1 - x0 < 0.03 or y1 - y0 < 0.03:
             continue
-        size = [round(x1 - x0, 3), round(y1 - y0, 3), 0.3 if kind == "beam" else ceiling]
+        depth = DEFAULT_BEAM_DEPTH
+        if kind == "beam":
+            dm = beam_info[n_beam].get("depth_m") if n_beam < len(beam_info) else None
+            n_beam += 1
+            given = isinstance(dm, int | float) and 0.1 <= dm <= 1.2
+            depth = float(dm) if given else DEFAULT_BEAM_DEPTH
+            register(f"beam{n_beam}.depth", depth, "printed" if given else "default",
+                     "" if given else "not printed", 0.6)  # fmt: skip
+        size = [round(x1 - x0, 3), round(y1 - y0, 3), depth if kind == "beam" else ceiling]
         bx = {"at": [round((x0 + x1) / 2, 3), round((y0 + y1) / 2, 3)], "size": size, "facing": 90.0}
         if kind == "beam":
-            bx["z"] = round(ceiling - 0.3, 3)
+            bx["z"] = round(ceiling - depth, 3)
         room = geom.room_at(plan, tuple(bx["at"]), polys)
         fits = room != "outside" and polys[room].buffer(0.06).contains(geom.box_polygon(bx))
         item = {
@@ -390,7 +457,111 @@ def to_plan(
             pt["height"] = float(p["height_m"])
         plan["points"].append(pt)
     removed = repair(plan)
+    for fx in plan["fixtures"]:
+        fx.pop("x_z_printed", None)
+    plan["x_defaults"] = defaults
     return plan, lost + removed + [n["detail"] for n in notes]
+
+
+def _place_one(plan: dict, sym: dict, notes: list[dict], n0: int, k0: int) -> None:
+    """one fixture placed against its wall; if it does not fit, again clipped to its room, else as drawn. The
+    reading's mounting words and height go onto the placed fixture (`desc`, `box.z`)."""
+    base = {k: sym[k] for k in ("what", "kind", "box", "call")}
+    place_symbols(plan, [base], lambda p: p, notes)  # boxes are in metres already
+    if len(plan["fixtures"]) == n0:
+        clipped = _clip_to_room(plan, sym["box"])
+        if clipped is not None:
+            place_symbols(plan, [{**base, "box": clipped}], lambda p: p, [])
+            if len(plan["fixtures"]) == n0:
+                _place_as_drawn(plan, sym["kind"], clipped)  # pushing it to a wall took it out of its room
+            if len(plan["fixtures"]) > n0:
+                del notes[k0:]
+    if len(plan["fixtures"]) > n0:
+        fx = plan["fixtures"][-1]
+        if sym.get("desc"):
+            fx["desc"] = sym["desc"]
+        if sym.get("z") is not None:
+            fx["box"]["z"] = round(float(sym["z"]), 3)
+        if sym.get("height") is not None:
+            fx["box"]["size"][2] = round(float(sym["height"]), 3)
+        if sym.get("z_printed"):
+            fx["x_z_printed"] = True
+
+
+def _fixture_extra(f: dict, kind: str, fixtures: list[dict]) -> dict:
+    """what the reading says about a fixture beyond its box: mounting words for `desc`, a ventilation unit's height
+    on the wall, a dryer stacked on the washer."""
+    note = str(f.get("note") or "")
+    words = vocab.words(f"{f.get('kind', '')} {note}")
+    mount = str(f.get("mount") or "").lower()
+    desc = []
+    if ("wall" in mount and "hung" in mount) or "wall_hung" in words or "wall_mounted" in words:
+        desc.append("wall-hung")
+    elif mount == "floor":
+        desc.append("floor-standing")
+    out: dict[str, Any] = {}
+    h = f.get("height_m")
+    if kind == "boiler" and any(x in words for x in ("ventilation", "heat_recovery", "mvhr", "hrv", "wtw")):
+        desc.append("ventilation unit (heat recovery), wall-mounted")
+        given = isinstance(h, int | float) and 0.3 <= h <= 2.5
+        out.update(z=float(h) if given else VENT_Z, height=VENT_H, z_printed=given)
+    if kind == "washer":
+        stacked = "stack" in words or any(
+            vocab.fixture_kind(x.get("kind", "")) == "dryer" and _touch(x.get("box"), f.get("box")) for x in fixtures
+        )
+        if stacked or "dryer" in words:
+            desc.append("washer with a dryer stacked on top")
+            out["height"] = 1.7
+    if note and not desc:
+        desc.append(note[:80])
+    if desc:
+        out["desc"] = "; ".join(desc)
+    return out
+
+
+def _touch(a: Any, b: Any) -> bool:
+    """two px boxes that overlap or touch (a dryer drawn on the washer's spot)."""
+    try:
+        pa = box(min(a[0], a[2]), min(a[1], a[3]), max(a[0], a[2]), max(a[1], a[3]))
+        pb = box(min(b[0], b[2]), min(b[1], b[3]), max(b[0], b[2]), max(b[1], b[3]))
+    except (TypeError, IndexError, ValueError):
+        return False
+    return bool(pa.buffer(5).intersects(pb))
+
+
+def _glazing_band(o: dict, ceiling: float) -> tuple[float, float, tuple[str, str]]:
+    """(sill, glass height, (source, evidence)) of a stretch of glazing: the heights the sheet gives, else full
+    height for glass to the floor, else a window on a 0.9 m sill."""
+    g = str(o.get("glazing") or "").lower()
+    s_m, h_m = o.get("sill_m"), o.get("head_m")
+    s_ok = isinstance(s_m, int | float) and 0 <= s_m <= 1.5
+    h_ok = isinstance(h_m, int | float) and 1.0 <= h_m <= ceiling
+    if g == "full_height" or (not g and o.get("floor_to_ceiling")):
+        sill = float(s_m) if s_ok and s_m <= 0.5 else 0.0
+        head = float(h_m) if h_ok else ceiling
+        src = (
+            ("printed", "heights from the sheet") if (s_ok or h_ok) else ("reader", "full-height glass; to the ceiling")
+        )
+    else:
+        sill = float(s_m) if s_ok else DEFAULT_SILL
+        head = float(h_m) if h_ok and h_m > sill + 0.3 else min(sill + DEFAULT_WINDOW, ceiling - 0.1)
+        src = (
+            ("printed", "heights from the sheet")
+            if (s_ok or h_ok)
+            else ("default", "window with a sill: no heights printed" if g == "window" else "glazing type not read")
+        )
+    return round(sill, 3), round(max(0.3, head - sill), 3), src
+
+
+def _door_height(o: dict, kind: str, door_h: float, ceiling: float, glass_head: float | None) -> float:
+    """a door's height: printed for it, else a glass door to the head of its full-height facade, else the storey's
+    door height."""
+    h = o.get("height_m")
+    if isinstance(h, int | float) and 1.8 <= h <= ceiling:
+        return round(float(h), 3)
+    if kind in ("glass_door", "sliding_door"):
+        return round(glass_head if glass_head else max(door_h, min(2.3, ceiling)), 3)
+    return round(door_h, 3)
 
 
 def _has_word(text: Any, keys: tuple[str, ...]) -> bool:

@@ -295,7 +295,13 @@ S["plan"] = schema(
                     "about": arr(s(), description="ids of the plan entries it concerns"),
                     "at": nullable(ref("xy")),
                     "impact": num(minimum=0, maximum=1, description="how visible a wrong answer would be in 3D"),
-                    "source": enum(["reader", "check", "verify"]),
+                    "source": enum(["reader", "check", "verify", "default"]),
+                    "kind": enum(
+                        ["choice", "yes_no", "number", "position", "text"],
+                        description="how it is answered: one of the options, yes or no, a number (unit), a "
+                        "position (metres along the element it is about), or free text (recorded, not applied)",
+                    ),
+                    "unit": s(description="the unit of a number or position answer (m)"),
                     "options": arr(s()),
                     "proposal": {
                         "type": "object",
@@ -604,7 +610,16 @@ S["call"] = schema(
         "params": {"type": "object"},
         "prompt_sha256": ref("sha256"),
         "system_sha256": nullable(ref("sha256")),
-        "inputs": arr(obj({"path": s(), "sha256": ref("sha256")}, ["path", "sha256"])),
+        "inputs": arr(
+            obj(
+                {
+                    "path": s(),
+                    "sha256": ref("sha256"),
+                    "size": arr(integer(minimum=1), minItems=2, maxItems=2, description="[w, h] px as sent"),
+                },
+                ["path", "sha256"],
+            )
+        ),
         "request_text": s(),
         "reply_text": nullable(s()),
         "reply_image": nullable(

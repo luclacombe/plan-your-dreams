@@ -457,8 +457,23 @@
       "enum": [
        "reader",
        "check",
-       "verify"
+       "verify",
+       "default"
       ]
+     },
+     "kind": {
+      "enum": [
+       "choice",
+       "yes_no",
+       "number",
+       "position",
+       "text"
+      ],
+      "description": "how it is answered: one of the options, yes or no, a number (unit), a position (metres along the element it is about), or free text (recorded, not applied)"
+     },
+     "unit": {
+      "type": "string",
+      "description": "the unit of a number or position answer (m)"
      },
      "options": {
       "type": "array",

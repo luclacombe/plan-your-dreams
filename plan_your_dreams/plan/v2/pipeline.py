@@ -20,6 +20,7 @@ from plan_your_dreams.plan import vocab
 from plan_your_dreams.plan.v2 import answers as A
 from plan_your_dreams.plan.v2 import build, questions
 from plan_your_dreams.plan.v2 import checks as K
+from plan_your_dreams.plan.v2 import ingest as ING
 from plan_your_dreams.plan.v2 import read as RD
 from plan_your_dreams.plan.v2 import register as G
 
@@ -39,6 +40,7 @@ class Result:
     verify: dict = field(default_factory=dict)
     measured: dict = field(default_factory=dict)  # the reading after measure (and verify), before checks
     left: list[dict] = field(default_factory=list)  # verify's open differences (questions, some with proposals)
+    sheet: dict = field(default_factory=dict)  # ingest: where the drawing and legend were found, the zoomed re-reads
 
 
 def measure(
@@ -158,25 +160,31 @@ def read(
     region: tuple[int, int, int, int],
     work: str,
     text_items: list[dict] | None = None,
-    legend: Path | None = None,
+    legend: Path | str | None = None,
     prefix: str = "",
+    notes: list[str] | None = None,
 ) -> dict:
-    """the model's reading of the drawing, in page px (one plan_reader card, cached by input hash)."""
+    """the model's reading of the drawing, in page px (one plan_reader card, cached by input hash). `region` is the
+    drawing's box on the page (ingest), `legend` an image of the legend (a path, or run-relative), `notes` the
+    sheet's other text (title block, notes)."""
     view, images = RD.write_inputs(run, gray, region, work)
     if legend is not None:
+        src = Path(legend) if Path(legend).is_absolute() else run.path(str(legend))
         dst = run.path(work, "legend.png")
-        dst.write_bytes(Path(legend).read_bytes())
+        if src.resolve() != dst.resolve():
+            dst.write_bytes(src.read_bytes())
         images.append(f"{work}/legend.png")
+    text_items = ING.drawing_text(text_items, region)
     shown = [
         {"text": t["text"], "x": view.to_view((t["x"], t["y"]))[0], "y": view.to_view((t["x"], t["y"]))[1]}
         for t in text_items or []
     ]
     x0, y0, x1, y1 = region
     W, H = round((x1 - x0) * view.k), round((y1 - y0) * view.k)
-    text = RD.prompt(W, H, shown if text_items else None, legend is not None)
+    text = RD.prompt(W, H, shown if text_items else None, legend is not None, notes)
     card = RD.card(f"{prefix}read", work, images, text)
     [ans] = run_tasks(run, [card], check=RD.check((W, H)))
-    return RD.to_page(ans, view)
+    return RD.to_page(RD.normalize(ans), view)
 
 
 def read_plan(
@@ -191,14 +199,30 @@ def read_plan(
     verify: bool = True,
     prefix: str = "",
     answers: dict[str, Any] | None = None,
+    triage: bool = True,
+    detail: bool = True,
 ) -> Result:
+    """read one page: ingest (drawing and legend found on the sheet, unless `region` is given), the read at full
+    detail, zoomed re-reads where small elements need them, then the code steps (`run_code`)."""
     gray = V.load_page(run.path(page_rel), page=page)
     if float((gray < 200).mean()) < 0.001:
         raise InputError(f"{page_rel}: the page is blank")
-    h, w = gray.shape
-    region = region or (0, 0, w, h)
-    rd = read(run, gray, region, work, text_items, legend, prefix)
-    return run_code(
+    if region is None:
+        sheet = ING.find(run, gray, work, text_items, prefix, use_triage=triage)
+    else:
+        sheet = ING.Sheet(tuple(region), "given")  # type: ignore[arg-type]
+    leg: Path | str | None = legend
+    if leg is None and sheet.legend is not None:
+        leg = ING.write_legend(run, gray, sheet.legend, work)
+    rd = read(run, gray, sheet.drawing, work, text_items, leg, prefix, sheet.notes + sheet.legend_text)
+    rd = RD.storey_fallback(rd, sheet.triage)
+    if detail:
+        from plan_your_dreams.plan.v2 import detail as DT
+
+        rd, dinfo = DT.zoom(run, gray, rd, sheet.drawing, work, prefix, legend=leg)
+    else:
+        dinfo = {}
+    res = run_code(
         rd,
         gray,
         text_items,
@@ -208,7 +232,10 @@ def read_plan(
         verify=verify,
         prefix=prefix,
         answers=answers,
+        region=sheet.drawing,
     )
+    res.sheet = {**sheet.info(), "detail": dinfo}
+    return res
 
 
 def run_code(
@@ -222,6 +249,7 @@ def run_code(
     verify: bool = False,
     prefix: str = "",
     answers: dict[str, Any] | None = None,
+    region: tuple[int, int, int, int] | None = None,
 ) -> Result:
     """everything after the read: measure, checks, (verify with model calls when run is given), plan."""
     steps, ppm, scale, frame, notes = measure(rd, gray, text_items)
@@ -233,7 +261,7 @@ def run_code(
     if verify and run is not None:
         from plan_your_dreams.plan.v2 import verify as VF
 
-        cur, left, vinfo = VF.verify(run, gray, cur, plan, ppm or 100.0, work, prefix)
+        cur, left, vinfo = VF.verify(run, gray, cur, plan, ppm or 100.0, work, prefix, region=region)
         plan, built, findings, removed = finish(cur, ppm or 100.0, left, source=source, scale=scale, answers=answers)
         steps["verified"] = built
     steps["plan"] = plan

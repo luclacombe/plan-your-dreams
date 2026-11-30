@@ -341,7 +341,9 @@ def _cli_chat(
         "params": {"cli_model": model, **({"effort": r.effort} if r.effort else {})},
         "prompt_sha256": sha256_bytes(text.encode()),
         "system_sha256": sha256_bytes((system or CLAUDE_SYSTEM).encode()),
-        "inputs": [{"path": run.rel(p), "sha256": sha256_path(Path(p))} for p in images],
+        "inputs": [
+            {"path": run.rel(p), "sha256": sha256_path(Path(p)), **openrouter.image_size(Path(p))} for p in images
+        ],
         "request_text": text,
         "reply_text": None,
         "reply_image": None,
