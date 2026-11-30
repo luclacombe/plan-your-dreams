@@ -204,6 +204,32 @@ def to_page(rd: dict, view: View) -> dict:
     return apply(rd, view.to_page)
 
 
+def text_layer(path: Path | str, page: int = 1) -> list[dict] | None:
+    """a PDF page's text runs as [{text, x, y}] (centre, in the px of `vision.load_page` for that page); None for an
+    image or a PDF page without text."""
+    path = Path(path)
+    if path.suffix.lower() != ".pdf":
+        return None
+    import pypdfium2 as pdfium
+
+    from plan_your_dreams.plan.vision import MAX_PAGE_SIDE
+
+    pdf = pdfium.PdfDocument(str(path))
+    pg = pdf[page - 1]
+    w_pt, h_pt = pg.get_size()
+    k = min(300 / 72, MAX_PAGE_SIDE / max(w_pt, h_pt, 1.0))  # the same scale load_page rasterises at
+    tp = pg.get_textpage()
+    out = []
+    for i in range(tp.count_rects()):
+        left, bottom, right, top = tp.get_rect(i)
+        text = tp.get_text_bounded(left, bottom, right, top).strip()
+        if text:
+            out.append(
+                {"text": text, "x": round((left + right) / 2 * k, 1), "y": round((h_pt - (top + bottom) / 2) * k, 1)}
+            )
+    return out or None
+
+
 def load_text_layer(path: Path | None) -> list[dict] | None:
     if path is None or not Path(path).exists():
         return None

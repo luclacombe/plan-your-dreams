@@ -156,3 +156,58 @@ def test_verify_applies_the_reread_and_redraws(monkeypatch: pytest.MonkeyPatch) 
     out, unsure, n = VF.apply_fixes(rd, fixes, crops)
     assert n == 2 and len(out["walls"]) == len(rd["walls"]) - 1 and out["columns"] == [[300.0, 300.0, 320.0, 320.0]]
     assert unsure == [{"text": "Is there a step here?", "at": [500, 300]}]
+
+
+def test_the_plan_stage_runs_reader_v2_when_asked(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from plan_your_dreams.core import stages
+    from plan_your_dreams.core.runfolder import new_run
+
+    img = tmp_path / "plan.png"
+    cv2.imwrite(str(img), drawing())
+    run = new_run(tmp_path / "run", plan=str(img))
+
+    def fake_read_plan(run, page_rel, work, **kw):  # the model read replaced by a fixed reading
+        assert kw.get("text_items") is None  # an image has no text layer
+        return P.run_code(reading(), drawing(), source={"file": page_rel, "page": 1})
+
+    monkeypatch.setattr(P, "read_plan", fake_read_plan)
+    assert stages.run_stage(run, "plan", reader="v2") == "ran"
+    plan = spec.load(run.path("plan.json"), "plan")
+    assert plan["questions"] and run.path("work", "plan", "overlay.png").exists()
+    assert "Open questions" in run.path("work", "plan", "report.md").read_text()
+
+
+def _pdf_with_text(path, text: str, x: float, y: float) -> None:
+    """a one-page 200 x 100 pt PDF with `text` at (x, y) in PDF points (origin bottom left)."""
+    content = f"BT /F1 12 Tf {x} {y} Td ({text}) Tj ET".encode()
+    objs = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] /Contents 4 0 R "
+        b"/Resources << /Font << /F1 5 0 R >> >> >>",
+        b"<< /Length %d >>\nstream\n" % len(content) + content + b"\nendstream",
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    ]
+    out, offs = b"%PDF-1.4\n", []
+    for i, o in enumerate(objs, 1):
+        offs.append(len(out))
+        out += b"%d 0 obj\n" % i + o + b"\nendobj\n"
+    xref = len(out)
+    out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objs) + 1)
+    out += b"".join(b"%010d 00000 n \n" % o for o in offs)
+    out += b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(objs) + 1, xref)
+    path.write_bytes(out)
+
+
+def test_the_pdf_text_layer_comes_in_page_pixels(tmp_path) -> None:
+    from plan_your_dreams.plan import vision as V
+    from plan_your_dreams.plan.v2 import read as RD
+
+    pdf = tmp_path / "sheet.pdf"
+    _pdf_with_text(pdf, "6000", 50, 40)
+    items = RD.text_layer(pdf)
+    gray = V.load_page(pdf)
+    assert items and items[0]["text"] == "6000"
+    k = gray.shape[1] / 200  # px per pt of the rasterised page
+    assert 50 * k < items[0]["x"] < 90 * k and abs(items[0]["y"] - (100 - 44) * k) < 8 * k
+    assert RD.text_layer(tmp_path / "plan.png") is None
