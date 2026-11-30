@@ -1,0 +1,115 @@
+{
+ "schema": "dreams.shots/0.1",
+ "resolution": [
+  960,
+  540
+ ],
+ "sensor_mm": 36,
+ "shots": [
+  {
+   "id": "living_glazing",
+   "room": "living",
+   "at": [
+    2.2,
+    2.9
+   ],
+   "eye": 1.5,
+   "heading": -90,
+   "pitch": 0,
+   "lens": 16,
+   "kind": "interior",
+   "intent": "living_glazing",
+   "user_directed": false
+  },
+  {
+   "id": "bath_basin",
+   "room": "bath",
+   "at": [
+    1.75,
+    4.15
+   ],
+   "eye": 1.5,
+   "heading": 75,
+   "pitch": -12,
+   "lens": 14,
+   "kind": "interior",
+   "intent": "bath_basin",
+   "user_directed": false
+  },
+  {
+   "id": "bath_shower",
+   "room": "bath",
+   "at": [
+    2.0,
+    5.55
+   ],
+   "eye": 1.5,
+   "heading": -145,
+   "pitch": -8,
+   "lens": 14,
+   "kind": "interior",
+   "intent": "bath_shower",
+   "user_directed": false
+  },
+  {
+   "id": "store",
+   "room": "store",
+   "at": [
+    6.0,
+    3.5
+   ],
+   "eye": 1.5,
+   "heading": 90,
+   "pitch": -5,
+   "lens": 16,
+   "kind": "interior",
+   "intent": "store",
+   "user_directed": false
+  },
+  {
+   "id": "balcony",
+   "room": "balcony",
+   "at": [
+    3.6,
+    -0.5
+   ],
+   "eye": 1.5,
+   "heading": -150,
+   "pitch": -8,
+   "lens": 16,
+   "kind": "outdoor",
+   "intent": "balcony",
+   "user_directed": false
+  },
+  {
+   "id": "hall",
+   "room": "hall",
+   "at": [
+    3.0,
+    5.6
+   ],
+   "eye": 1.6,
+   "heading": -20,
+   "pitch": 0,
+   "lens": 18,
+   "kind": "interior",
+   "intent": "hall",
+   "user_directed": false
+  },
+  {
+   "id": "bed",
+   "room": "bedroom",
+   "at": [
+    7.5,
+    2.6
+   ],
+   "eye": 1.6,
+   "heading": 180,
+   "pitch": 0,
+   "lens": 18,
+   "kind": "interior",
+   "intent": "bed",
+   "user_directed": false
+  }
+ ]
+}

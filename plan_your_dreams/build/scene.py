@@ -10,15 +10,16 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
+from itertools import pairwise
 from typing import Any
 
-from shapely.geometry import MultiPolygon, Polygon
+from shapely.geometry import MultiPolygon, Point, Polygon
 from shapely.ops import unary_union
 
 from plan_your_dreams import spec
 from plan_your_dreams.build import colors
 from plan_your_dreams.build.mesh import Mesh, frustum, prism, rounded
-from plan_your_dreams.build.shapes import DARK, GLASS, METAL, Piece, build_shape
+from plan_your_dreams.build.shapes import DARK, GLASS, METAL, VENT_Z, Piece, build_shape
 from plan_your_dreams.core import geom
 
 RGB = colors.RGB
@@ -28,6 +29,20 @@ NEAR = 0.1  # depth range start (m)
 SUN_BEARING = 200.0  # compass bearing of the sun: the afternoon south-west, so facades and rooms differ in light
 SUN_ELEVATION = 38.0
 OUTDOOR_STEP = 0.1  # m: a balcony or terrace floor lies this far below the floor inside (the door threshold)
+GROUND_GAP = (
+    0.02  # m: the ground lies at least this far below the lowest outdoor floor, never in the plane of any floor
+)
+VOID_MIN = 0.1  # m2: a smaller indoor area that no room covers is a rounding sliver, not a void
+VOID_SLIVER = 0.04  # m: a strip narrower than twice this between walls and rooms is a gap in the drawing, not an area
+COPING = 0.03  # m: thickness of the cap on a parapet or low wall
+SCREEN_MIN = 1.5  # m: a "railing" wall at least this tall is a privacy screen (frosted panels), not a railing
+RAIL_POST = 0.05  # m: post and handrail section of a railing or screen
+POST_SPACING = 1.5  # m: at most this between railing posts
+METAL_WORDS = ("metal", "steel", "iron", "bar", "wire", "picket", "baluster", "balustrade", "aluminium", "aluminum")
+FROSTED: RGB = (0.84, 0.88, 0.9)
+MAX_PANE = 1.8  # m: wider glazing is split into panes by thin mullions
+SASH = 0.05  # m: stile and top rail of a glass door's sash
+SASH_FOOT = 0.1  # m: its bottom rail
 BEAM_DEPTH = 0.3  # m: a beam's depth below the ceiling when the plan gives none
 CATEGORY_KIND = {
     "fixture": "fixture",
@@ -133,6 +148,48 @@ def structure_box(kind: str, box: dict, ceiling: float) -> dict:
     return out
 
 
+def unassigned_areas(plan: dict) -> list[Polygon]:
+    """areas inside the outer walls that no room and no wall covers (a plan read with rooms missing or split leaves
+    them): the builder floors and ceils them as bare unassigned areas, and the build check reports each with its
+    area. Needs a closed ring of exterior, facade or party walls; with an open shell nothing is inside."""
+    solid = [w for w in plan["walls"] if w["kind"] in ("exterior", "facade", "party", "interior")]
+    if not solid:
+        return []
+    shapes = geom.wall_shapes({"walls": solid})
+    shell = [s for w, s in zip(solid, shapes, strict=True) if w["kind"] != "interior"]
+    if not shell:
+        return []
+    closed = unary_union(shell).buffer(0.05).buffer(-0.05)
+    envelope = unary_union([Polygon(g.exterior) for g in getattr(closed, "geoms", [closed]) if not g.is_empty])
+    solids = [f for f in (*plan.get("fixtures", []), *plan.get("x_structure", [])) if f["kind"] in ("shaft", "column")]
+    covered = unary_union(
+        [*shapes, *(Polygon(r["polygon"]) for r in plan["rooms"]), *(geom.box_polygon(f["box"]) for f in solids)]
+    )
+    gap = envelope.difference(covered).buffer(-VOID_SLIVER).buffer(VOID_SLIVER)
+    out = [g for g in getattr(gap, "geoms", [gap]) if not g.is_empty and g.area >= VOID_MIN]
+    return sorted(out, key=lambda g: (round(g.centroid.y, 2), round(g.centroid.x, 2)))
+
+
+def ground_level(plan: dict, warnings: list[str] | None = None) -> float:
+    """height of the ground top. The home's floor is at z 0 and a balcony or terrace floor a step below it, so the
+    ground is always below that step: it is never in the plane of a floor and never above one. With the storey
+    known (storey.floor_level) it lies that many storeys down; with it unknown it lies one storey down (and the
+    build report says so), so a floor never z-fights the ground and the outdoor floors show."""
+    st = plan["storey"]
+    storey = st["ceiling_height"] + st.get("slab", 0.3)
+    level = st.get("floor_level")
+    if level is None:
+        ground = -storey
+        if warnings is not None:
+            warnings.append(
+                f"storey unknown (storey.floor_level is missing): the ground is placed one storey ({storey:.2f} m) "
+                "below the floor, so that it cannot cut the floors; the home's real height above the street is unknown"
+            )
+    else:
+        ground = -level * storey
+    return min(ground, -(OUTDOOR_STEP + GROUND_GAP))
+
+
 def cross2(a: tuple[float, float], b: tuple[float, float]) -> float:
     return a[0] * b[1] - a[1] * b[0]
 
@@ -202,7 +259,9 @@ class Builder:
         st = self.plan["storey"]
         self.ceiling = st["ceiling_height"]
         self.slab = st.get("slab", 0.3)
-        self.ground = -st.get("floor_level", 0) * (self.ceiling + self.slab)
+        self.ground = ground_level(self.plan, self.warnings)
+        self.voids = unassigned_areas(self.plan)
+        self.void_area = unary_union(self.voids) if self.voids else Polygon()
         self.materials = self.style.get("materials", {})
 
     # ---- helpers
@@ -213,9 +272,10 @@ class Builder:
     def color(self, kind: str, *texts: str | None) -> RGB:
         return colors.main_and_accent(*texts, self.materials.get(kind), kind=kind)[0]
 
-    def surface_color(self, room_id: str, which: str) -> RGB:
-        room = self.rooms.get(room_id)
-        text = geom.surface(self.style, room, which) if room else None
+    def surface_color(self, room_id: str | None, which: str) -> RGB:
+        """clay colour of a room's wall, floor or ceiling from the style; no room: the style's own default surface."""
+        room = self.rooms.get(room_id) or {"id": "", "kind": "other"}
+        text = geom.surface(self.style, room, which)
         return colors.main_and_accent(text, kind={"wall": "wall", "floor": "floor", "ceiling": "ceiling"}[which])[0]
 
     def room_of_opening(self, o: dict) -> str:
@@ -241,7 +301,11 @@ class Builder:
                     if room == "outside":  # close the notch at an outside corner, once
                         a, b = (a - ext_a if a == 0.0 else a), (b + ext_b if b == geom.wall_len(w) else b)
                     colour = (
-                        self.surface_color(room, "wall") if room != "outside" else colors.DEFAULT_BY_KIND["building"]
+                        self.surface_color(room, "wall")
+                        if room != "outside"
+                        else colors.DEFAULT_BY_KIND["wall"]
+                        if self.faces_void(w, side, (a + b) / 2)
+                        else colors.DEFAULT_BY_KIND["building"]
                     )
                     o0, o1 = (0.0, w["thickness"] / 2) if side == "left" else (-w["thickness"] / 2, 0.0)
                     # on a balcony or terrace the skin reaches down to its floor, a step below the floor inside
@@ -261,7 +325,7 @@ class Builder:
                             )
                             seg_i += 1
                             continue
-                        top = op["sill"] + op["height"]
+                        top = self.opening_z(w, op)[1]
                         if top < w["height"] - SKIN_MIN:
                             skins.append(
                                 self.skin(
@@ -290,6 +354,15 @@ class Builder:
             self.objs += skins
             for o in by_wall.get(w["id"], []):
                 self.opening(w, o)
+            if w["kind"] in ("parapet", "low"):
+                self.coping(w)
+
+    def faces_void(self, w: dict, side: str, t: float) -> bool:
+        """is the face of w at distance t along it, on this side, an indoor area that no room covers?"""
+        if self.void_area.is_empty:
+            return False
+        p = geom.add(geom.along(w, t), geom.mul(geom.side_vec(w, side), w["thickness"] / 2 + 0.05))
+        return self.void_area.buffer(0.02).contains(Point(p))
 
     def corner_fill(self, w: dict) -> tuple[float, float]:
         """how far to extend the outside skins at the start and end of w, so that two walls meeting at a corner
@@ -346,21 +419,74 @@ class Builder:
                     s.name += f" {i}"
 
     def railing(self, w: dict) -> None:
+        """a railing wall is a glass balustrade (or metal bars when the style says metal) between posts, with a
+        handrail, at the wall's height; one that is SCREEN_MIN tall or more is a privacy screen: frosted panels in
+        a thin frame. Neither is a wall."""
         rooms = [geom.probe(self.plan, w, geom.wall_len(w) / 2, s, self.polys) for s in ("left", "right")]
         room = next((r for r in rooms if r != "outside"), "outside")
         z0 = -OUTDOOR_STEP if room == "outside" or self.rooms[room]["outdoor"] else 0.0
-        mesh = wall_box(w, 0, geom.wall_len(w), -w["thickness"] / 2, w["thickness"] / 2, z0, z0 + w["height"])
+        length, h = geom.wall_len(w), w["height"]
+        screen = bool(w.get("x_screen")) or h >= SCREEN_MIN
+        text = (self.materials.get("railing") or "").lower()
+        bars = not screen and any(k in text for k in METAL_WORDS) and "glass" not in text
+        half = RAIL_POST / 2
+
+        def box(a: float, b: float, za: float, zb: float, t: float = RAIL_POST) -> Mesh:
+            return wall_box(w, a, b, -t / 2, t / 2, z0 + za, z0 + zb)
+
+        n = max(1, math.ceil(length / POST_SPACING))
+        posts = [length * i / n for i in range(n + 1)]
+        metal = [box(max(0.0, x - half), min(length, x + half), 0.0, h) for x in posts]  # the posts
+        metal.append(box(0.0, length, h - RAIL_POST, h))  # the handrail
+        pieces: list[Piece] = []
+        if bars:
+            metal.append(box(0.0, length, 0.05, 0.05 + 0.03))  # the bottom rail
+            k = max(1, math.ceil(length / 0.12))
+            metal += [
+                box(length * (i + 0.5) / k - 0.008, length * (i + 0.5) / k + 0.008, 0.08, h - RAIL_POST, 0.016)
+                for i in range(k)
+            ]
+        else:
+            metal.append(box(0.0, length, 0.0, 0.06 if not screen else RAIL_POST))  # the foot channel
+            pane = [
+                wall_box(w, a + half, b - half, -0.006, 0.006, z0 + 0.06, z0 + h - RAIL_POST)
+                for a, b in pairwise(posts)
+            ]
+            pieces = [Piece(m, FROSTED if screen else GLASS, not screen) for m in pane]
+        col = self.color("railing") if not screen else colors.shade(self.color("railing"), 1.6)
+        self.add(
+            Obj("plan", w["id"], "railing", f"railing {w['id']}", room=room, pieces=[Piece(m, col) for m in metal])
+        )
+        if pieces:
+            part = "screen" if screen else "glass"
+            name = f"{part} {w['id']}"
+            self.add(Obj("plan", w["id"], "railing", name, part, room=room, glass=not screen, pieces=pieces))
+
+    def coping(self, w: dict) -> None:
+        """a parapet or low wall is capped: a slightly wider slab on top, so it reads as a parapet, not a plain wall."""
+        t = w["thickness"] + 0.06
+        mesh = wall_box(w, 0.0, geom.wall_len(w), -t / 2, t / 2, w["height"], w["height"] + COPING)
         self.add(
             Obj(
-                "plan", w["id"], "railing", f"railing {w['id']}", room=room, pieces=[Piece(mesh, self.color("railing"))]
+                "plan",
+                w["id"],
+                "railing",
+                f"coping {w['id']}",
+                "coping",
+                pieces=[Piece(mesh, colors.WORDS["concrete"])],
             )
         )
+
+    @staticmethod
+    def opening_z(w: dict, o: dict) -> tuple[float, float]:
+        """(sill, head) of an opening: from the plan, the head never above the top of its wall."""
+        return o["sill"], min(o["sill"] + o["height"], w["height"])
 
     def opening(self, w: dict, o: dict) -> None:
         s0, s1 = geom.opening_span(o)
         t = w["thickness"]
         room = self.room_of_opening(o)
-        z0, z1 = o["sill"], o["sill"] + o["height"]
+        z0, z1 = self.opening_z(w, o)
         if o["kind"] == "opening":
             return
         if o["kind"] in geom.DOOR_KINDS:
@@ -377,20 +503,36 @@ class Builder:
             wall_box(w, s1 - bar, s1, -d, d, z0, z1),
             wall_box(w, s0 + bar, s1 - bar, -d, d, z1 - bar, z1),
         ]
+        gx0, gx1, gz0, gz1 = s0 + bar, s1 - bar, z0 + (bar if z0 > SKIN_MIN else 0.0), z1 - bar
+        pieces = [Piece(m, col) for m in meshes]
         if kind == "window_frame":
             if z0 > SKIN_MIN:
-                meshes.append(wall_box(w, s0 + bar, s1 - bar, -d, d, z0, z0 + bar))
-            if o["kind"] == "sliding_door":
-                mid = (s0 + s1) / 2
-                meshes.append(wall_box(w, mid - bar / 2, mid + bar / 2, -d, d, z0, z1))
-        self.add(
-            Obj(
-                "plan", o["id"], kind, name, "frame", room=room, opening=o["id"], pieces=[Piece(m, col) for m in meshes]
-            )
-        )
+                pieces.append(Piece(wall_box(w, gx0, gx1, -d, d, z0, z0 + bar), col))
+            # wide glazing is a row of panes between thin mullions (a sliding door is at least two)
+            panes = max(2 if o["kind"] == "sliding_door" else 1, math.ceil((gx1 - gx0) / MAX_PANE))
+            for i in range(1, panes):
+                mid = gx0 + (gx1 - gx0) * i / panes
+                pieces.append(Piece(wall_box(w, mid - 0.015, mid + 0.015, -d, d, z0, z1), col))
+            if o["kind"] == "glass_door":
+                # a glass door is a door panel in the glazing: a sash (stiles, top and bottom rail) and a handle
+                gx0, gx1, gz0, gz1 = gx0 + SASH, gx1 - SASH, max(gz0, z0) + SASH_FOOT, gz1 - SASH
+                for a, b in ((s0 + bar, gx0), (gx1, s1 - bar)):
+                    pieces.append(Piece(wall_box(w, a, b, -d, d, z0, z1 - bar), col))
+                pieces.append(Piece(wall_box(w, gx0, gx1, -d, d, gz1, z1 - bar), col))
+                pieces.append(Piece(wall_box(w, gx0, gx1, -d, d, z0, gz0), col))
+                free = (
+                    gx0 if o.get("door", {}).get("hinge") == "b" else gx1
+                )  # the handle at the end away from the hinge
+                hx = free - 0.04 if free == gx1 else free + 0.04
+                for side in (1, -1):
+                    pieces.append(
+                        Piece(
+                            wall_box(w, hx - 0.01, hx + 0.01, *sorted((side * d, side * (d + 0.04))), 0.9, 1.15), DARK
+                        )
+                    )
+        self.add(Obj("plan", o["id"], kind, name, "frame", room=room, opening=o["id"], pieces=pieces))
         if kind == "window_frame":
-            gz0 = z0 + (bar if z0 > SKIN_MIN else 0.0)
-            glass = wall_box(w, s0 + bar, s1 - bar, -0.006, 0.006, gz0, z1 - bar)
+            glass = wall_box(w, gx0, gx1, -0.006, 0.006, gz0, gz1)
             self.add(
                 Obj(
                     "plan",
@@ -413,7 +555,8 @@ class Builder:
             leaves.append(geom.door_leaf(self.plan, other, angle))
         col = self.color("door")
         out: list[Piece] = []
-        h = o["height"] - 0.05
+        z0, z1 = self.opening_z(self.walls[o["wall"]], o)
+        h = z1 - 0.05  # the leaf stops a little under the frame head
         for lf in leaves:
             if lf is None:
                 continue
@@ -425,8 +568,8 @@ class Builder:
                 p = lambda s, o_: (lf.hinge[0] + u[0] * s + n[0] * o_, lf.hinge[1] + u[1] * s + n[1] * o_)
                 return prism([p(t0, -half), p(t1, -half), p(t1, half), p(t0, half)], z0, z1)
 
-            out.append(Piece(rect(0, length, 0.02, 0.0, h), col))
-            out.append(Piece(rect(length - 0.14, length - 0.06, 0.05, 0.98, 1.02), DARK))  # handle through the leaf
+            out.append(Piece(rect(0, length, 0.02, z0, h), col))
+            out.append(Piece(rect(length - 0.14, length - 0.06, 0.05, z0 + 0.98, z0 + 1.02), DARK))  # handle
         return out
 
     def rooms_floors_ceilings(self) -> None:
@@ -457,6 +600,22 @@ class Builder:
                         pieces=[Piece(prism(poly, ch, ch + 0.02), self.surface_color(r["id"], "ceiling"))],
                     )
                 )
+        # indoor area that no room covers: a bare floor and ceiling (the build check reports it with its area)
+        for i, g in enumerate(self.voids):
+            ring = list(g.exterior.coords)[:-1]
+            for kind, z0, z1, col in (
+                ("floor", -0.01, 0.0, self.surface_color(None, "floor")),
+                ("ceiling", self.ceiling, self.ceiling + 0.02, self.surface_color(None, "ceiling")),
+            ):
+                self.add(
+                    Obj(
+                        "context",
+                        f"unassigned{i}",
+                        kind,
+                        f"unassigned {kind} {i}",
+                        pieces=[Piece(prism(ring, z0, z1), col)],
+                    )
+                )
 
     # ---- items
     def items(self) -> None:
@@ -464,6 +623,8 @@ class Builder:
         sources = [("plan", f) for f in [*self.plan["fixtures"], *self.plan.get("x_structure", [])]]
         sources += [("furnish", f) for f in self.furnish["items"]]
         heating = self.plan["storey"].get("heating")
+        mirrored = self.mirrored_basins()
+        defaults: dict[str, list[str]] = {}
         for spec_name, it in sources:
             room = self.rooms.get(it["room"])
             ceiling = room.get("ceiling_height", self.ceiling) if room else self.ceiling
@@ -478,7 +639,12 @@ class Builder:
             if kind not in spec.kinds():
                 self.warnings.append(f"{it['id']}: unknown kind {kind!r}, built as a plain box")
             info = geom.kind_info(kind)
-            shape = build_shape(kind, it["box"], it.get("parts"), it.get("desc"), self.materials.get(kind), ceiling)
+            opts = {"hung_default": self.site.get("dwelling") != "house", "mirror": it["id"] in mirrored}
+            shape = build_shape(
+                kind, it["box"], it.get("parts"), it.get("desc"), self.materials.get(kind), ceiling, opts
+            )
+            for d in shape.defaults:
+                defaults.setdefault(d, []).append(it["id"])
             for p in shape.missing:
                 self.warnings.append(f"{it['id']}: part {p!r} is not drawn by the {kind} shape")
             okind = CATEGORY_KIND.get(info["category"], "other")
@@ -498,6 +664,27 @@ class Builder:
                         pieces=pieces,
                     )
                 )
+
+        said = {
+            "toilet": "wall-hung (the plan gives no hint; the default for an apartment)",
+            "basin": "wall-hung (the plan gives no hint)",
+            "vent": f"wall-mounted at {VENT_Z} m (the plan gives no height)",
+        }
+        for what, ids in defaults.items():
+            self.warnings.append(f"{what} {', '.join(ids)}: built {said[what]}")
+
+    def mirrored_basins(self) -> set[str]:
+        """ids of the basins a mirror light serves: the nearest basin in the light's room, for each light."""
+        basins = [f for f in self.plan["fixtures"] if f["kind"] == "basin"]
+        out: set[str] = set()
+        for p in self.plan["points"]:
+            if p["kind"] != "wall_light" or "mirror" not in (p.get("serves") or "").lower():
+                continue
+            room = p.get("room") or geom.room_at(self.plan, tuple(p["at"]), self.polys, tol=0.1)
+            near = [b for b in basins if b["room"] == room] or basins
+            if near:
+                out.add(min(near, key=lambda b: math.dist(b["box"]["at"], p["at"]))["id"])
+        return out
 
     def point_lights(self) -> None:
         for p in self.plan["points"]:
@@ -527,7 +714,8 @@ class Builder:
                     z - 0.1,
                     z + 0.1,
                 )
-                self.add(Obj("plan", p["id"], "light", f"wall light {p['id']}", room=room, pieces=[Piece(m, METAL)]))
+                lamp = (0.9, 0.89, 0.85) if "mirror" in (p.get("serves") or "").lower() else METAL
+                self.add(Obj("plan", p["id"], "light", f"wall light {p['id']}", room=room, pieces=[Piece(m, lamp)]))
 
     # ---- context
     def footprint(self, outdoor: bool = False) -> Polygon | MultiPolygon:

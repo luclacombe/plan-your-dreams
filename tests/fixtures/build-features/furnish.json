@@ -1,0 +1,27 @@
+{
+ "schema": "dreams.furnish/0.1",
+ "items": [
+  {
+   "id": "sofa",
+   "kind": "sofa",
+   "room": "living",
+   "box": {
+    "at": [
+     4.35,
+     1.9
+    ],
+    "size": [
+     2.0,
+     0.9,
+     0.8
+    ],
+    "facing": 180
+   },
+   "desc": "a three-seat sofa in oatmeal linen",
+   "layer": "style",
+   "prov": {
+    "src": "hand"
+   }
+  }
+ ]
+}

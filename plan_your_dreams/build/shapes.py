@@ -37,18 +37,32 @@ class Piece:
     glass: bool = False
 
 
+# words in an item's description or parts that say how it is mounted or what it is
+HUNG_WORDS = ("wall-hung", "wall hung", "wall-mounted", "wall mounted", "suspended", "floating")
+FLOOR_WORDS = ("floor-standing", "floor standing", "free-standing", "freestanding", "pedestal", "close-coupled")
+VENT_WORDS = ("ventilation", "heat recovery", "heat-recovery", "wtw", "hrv", "mvhr", "ventilator")
+STACK_WORDS = ("stack", "tower", "dryer on top", "dryer above")
+VENT_Z = 1.2  # m: base height of a wall-mounted ventilation unit when the plan gives none
+HUNG_GAP = 0.2  # m: a wall-hung toilet bowl hangs this far above the floor
+
+
 @dataclass
 class Shape:
     main: list[Piece] = field(default_factory=list)
     parts: dict[str, list[Piece]] = field(default_factory=dict)
     missing: list[str] = field(default_factory=list)  # declared parts this shape cannot draw
+    defaults: list[str] = field(default_factory=list)  # choices made because the plan said nothing (the build report)
 
 
 class Ctx:
     """one item's local frame, colours and the primitives the builders use."""
 
-    def __init__(self, kind: str, box: dict, parts: dict, desc: str, mat: str, ceiling: float):
+    def __init__(
+        self, kind: str, box: dict, parts: dict, desc: str, mat: str, ceiling: float, opts: dict | None = None
+    ):
         self.kind, self.parts, self.desc, self.ceiling = kind, parts, (desc or "").lower(), ceiling
+        self.opts = opts or {}
+        self.text = " ".join([self.desc, *(str(v).lower() for v in parts.values())])
         self.cx, self.cy = box["at"]
         self.w, self.d, self.h = box["size"]
         self.z0 = box.get("z", 0.0)
@@ -77,6 +91,19 @@ class Ctx:
 
     def want(self, part: str) -> bool:
         return part in self.parts or part in self.desc
+
+    def says(self, *words: str) -> bool:
+        return any(w in self.text for w in words)
+
+    def hung(self, default: bool) -> tuple[bool, bool]:
+        """(wall-hung?, only by default?): the plan's words first, then a raised base (box z), then the default."""
+        if self.says(*HUNG_WORDS):
+            return True, False
+        if self.says(*FLOOR_WORDS):
+            return False, False
+        if self.z0 > 0.05:
+            return True, False
+        return default, True
 
     # output
     def add(self, mesh: Mesh, color: RGB | None = None, part: str | None = None, glass: bool = False) -> None:
@@ -145,13 +172,34 @@ def _hob(c: Ctx) -> None:
     c.add(c.box(-c.w / 2, c.w / 2, -c.d / 2, c.d / 2, 0, c.h + 0.004), DARK)
 
 
+def _drum_door(c: Ctx, za: float, zb: float) -> None:
+    c.add(c.box(-c.w * 0.4, c.w * 0.4, c.d / 2, c.d / 2 + 0.01, za + (zb - za) * 0.15, za + (zb - za) * 0.85), DARK)
+
+
 @builder("oven", "dishwasher", "washer", "dryer", "fridge", "boiler", "extractor")
 def _appliance(c: Ctx) -> None:
+    if c.kind in ("washer", "dryer") and (c.h >= 1.5 or (c.kind == "washer" and c.says("dryer", *STACK_WORDS))):
+        # a washer and a dryer stacked: two units. A box 1.5 m or taller is the pair; a lower one is the washer
+        # with the dryer on top of it.
+        unit = c.h / 2 if c.h >= 1.5 else c.h
+        for i in range(2):
+            za, zb = i * (unit + 0.01), i * (unit + 0.01) + unit
+            c.add(c.box(-c.w / 2, c.w / 2, -c.d / 2, c.d / 2, za, zb))
+            _drum_door(c, za, zb)
+        return
     c.add(c.box(-c.w / 2, c.w / 2, -c.d / 2, c.d / 2, 0, c.h))
     if c.kind in ("oven", "dishwasher", "washer", "dryer"):
-        c.add(c.box(-c.w * 0.4, c.w * 0.4, c.d / 2, c.d / 2 + 0.01, c.h * 0.15, c.h * 0.85), DARK)
+        _drum_door(c, 0, c.h)
     if c.kind == "fridge":
         c.add(c.box(c.w / 2 - 0.07, c.w / 2 - 0.05, c.d / 2, c.d / 2 + 0.03, c.h * 0.3, c.h * 0.7), DARK)
+
+
+def _vent(c: Ctx) -> None:
+    """a ventilation or heat-recovery unit hangs on the wall at its height: a box with a front panel and duct stubs."""
+    c.add(c.box(-c.w / 2, c.w / 2, -c.d / 2, c.d / 2, 0, c.h))
+    c.add(c.box(-c.w * 0.4, c.w * 0.4, c.d / 2, c.d / 2 + 0.01, c.h * 0.15, c.h * 0.85), colors.shade(c.main, 0.85))
+    for u in (-0.25, 0.25):
+        c.add(c.cyl(u * c.w * 1.6, -c.d * 0.1, 0.06, 0.06, c.h, c.h + 0.12), METAL)
 
 
 @builder("radiator", "column", "beam", "shaft")
@@ -184,20 +232,40 @@ def _bath(c: Ctx) -> None:
 
 @builder("toilet")
 def _toilet(c: Ctx) -> None:
-    c.add(c.box(-c.w * 0.45, c.w * 0.45, -c.d * 0.1, c.d / 2, c.h - 0.04, c.h), LIGHT)  # seat
-    c.add(c.box(-c.w * 0.4, c.w * 0.4, -c.d * 0.1, c.d / 2 - 0.04, 0.02, c.h - 0.04), LIGHT, "bowl")
-    c.add(c.box(-c.w * 0.45, c.w * 0.45, -c.d / 2, -c.d / 2 + 0.2, c.h - 0.1, c.h + 0.4), LIGHT, "cistern")
+    hung, default = c.hung(c.opts.get("hung_default", True))
+    if default and hung:
+        c.out.defaults.append("toilet")
+    if not hung:
+        c.add(c.box(-c.w * 0.45, c.w * 0.45, -c.d * 0.1, c.d / 2, c.h - 0.04, c.h), LIGHT)  # seat
+        c.add(c.box(-c.w * 0.4, c.w * 0.4, -c.d * 0.1, c.d / 2 - 0.04, 0.02, c.h - 0.04), LIGHT, "bowl")
+        c.add(c.box(-c.w * 0.45, c.w * 0.45, -c.d / 2, -c.d / 2 + 0.2, c.h - 0.1, c.h + 0.4), LIGHT, "cistern")
+        return
+    # wall-hung: the bowl hangs clear of the floor on a concealed cistern, a pre-wall panel with a flush plate
+    low = HUNG_GAP if c.z0 < 0.05 else 0.02
+    c.add(c.box(-c.w * 0.45, c.w * 0.45, -c.d * 0.1, c.d / 2, c.h - 0.04, c.h), LIGHT)
+    c.add(c.box(-c.w * 0.4, c.w * 0.4, -c.d * 0.1, c.d / 2 - 0.04, low, c.h - 0.04), LIGHT, "bowl")
+    c.add(c.box(-c.w * 0.4, c.w * 0.4, -c.d / 2, -c.d / 2 + 0.15, -c.z0, 1.15 - c.z0), LIGHT, "cistern")
+    c.add(c.box(-0.09, 0.09, -c.d / 2 + 0.15, -c.d / 2 + 0.157, 0.9 - c.z0, 1.0 - c.z0), DARK, "cistern")
 
 
 @builder("basin")
 def _basin(c: Ctx) -> None:
-    c.add(c.box(-c.w / 2, c.w / 2, -c.d / 2, c.d / 2, 0, c.h), LIGHT)
+    """wall-hung by default (a slim unit under the worktop, floor clear below); floor-standing only when the plan
+    says pedestal or a vanity cabinet on the floor, or when its base (box z) is raised, as given."""
+    hung, default = c.hung(not c.want("vanity"))
+    if default and hung:
+        c.out.defaults.append("basin")
+    if c.z0 > 0.05 or not hung:
+        c.add(c.box(-c.w / 2, c.w / 2, -c.d / 2, c.d / 2, 0, c.h), LIGHT)
+    else:
+        depth = 0.45 if c.want("vanity") else 0.2  # a hung vanity unit or a slim hung basin
+        c.add(c.box(-c.w / 2, c.w / 2, -c.d / 2, c.d / 2, c.h - depth, c.h), LIGHT)
     c.add(c.box(-c.w * 0.38, c.w * 0.38, -c.d * 0.34, c.d * 0.34, c.h - 0.012, c.h + 0.004), (0.8, 0.8, 0.8), "basin")
     c.add(c.box(-0.015, 0.015, -c.d / 2 + 0.03, -c.d / 2 + 0.06, c.h, c.h + 0.2), METAL, "tap")
     if c.want("vanity") and c.z0 > 0.1:
         c.add(c.box(-c.w / 2, c.w / 2, -c.d / 2, c.d / 2, -c.z0, 0), c.accent, "vanity")
-    if c.want("mirror"):
-        c.add(c.box(-c.w / 2, c.w / 2, -c.d / 2 - 0.02, -c.d / 2, c.h + 0.2, c.h + 1.0), (0.72, 0.78, 0.8), "mirror")
+    if c.want("mirror") or c.opts.get("mirror"):  # on the wall above the basin, in front of the wall face
+        c.add(c.box(-c.w / 2, c.w / 2, -c.d / 2, -c.d / 2 + 0.015, c.h + 0.2, c.h + 1.05), (0.72, 0.78, 0.8), "mirror")
 
 
 @builder("stair")
@@ -410,10 +478,26 @@ def _other(c: Ctx) -> None:
 
 
 # ---- entry point ---------------------------------------------------------------------------------------------------
-def build_shape(kind: str, box: dict, parts: dict | None, desc: str | None, mat: str | None, ceiling: float) -> Shape:
-    """the pieces of one fixture or furniture item. A kind without a builder becomes a plain box."""
+def build_shape(
+    kind: str,
+    box: dict,
+    parts: dict | None,
+    desc: str | None,
+    mat: str | None,
+    ceiling: float,
+    opts: dict | None = None,
+) -> Shape:
+    """the pieces of one fixture or furniture item. A kind without a builder becomes a plain box.
+
+    opts: what the plan around the item says: `mirror` (a mirror light serves this basin) and `hung_default`
+    (a toilet or basin with no mounting words is wall-hung)."""
     fn = BUILDERS.get(kind, _other)
-    c = Ctx(kind, box, parts or {}, desc or "", mat or "", ceiling)
+    c = Ctx(kind, box, parts or {}, desc or "", mat or "", ceiling, opts)
+    if kind in ("boiler", "extractor") and c.says(*VENT_WORDS):  # a ventilation unit hangs on the wall
+        if c.z0 < 0.05:
+            c.z0 = VENT_Z
+            c.out.defaults.append("vent")
+        fn = _vent
     fn(c)
     c.out.missing = [p for p in (parts or {}) if p not in c.out.parts]
     return c.out

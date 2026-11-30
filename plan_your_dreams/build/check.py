@@ -18,13 +18,15 @@ from typing import Any
 
 import cv2
 import numpy as np
-from shapely.geometry import MultiPoint, Polygon
+from shapely.geometry import MultiPoint, Point, Polygon
 from shapely.ops import unary_union
 
-from plan_your_dreams.build.scene import Obj, Scene
+from plan_your_dreams.build.scene import OUTDOOR_STEP, Obj, Scene, unassigned_areas
 from plan_your_dreams.core import geom
 
 TOL = 0.03  # m
+ACCESS_KINDS = geom.DOOR_KINDS | {"sliding_door", "glass_door", "opening"}  # openings a person can walk through
+DRAWN_POINTS = ("ceiling_light", "wall_light")  # the other point kinds (sockets, switches, data) are not modelled
 
 
 def _hull(o: Obj) -> Polygon | None:
@@ -141,6 +143,32 @@ def check(plan: dict, scene: Scene) -> dict[str, Any]:
     if stray:
         out.append(f"built objects not in plan.json: {', '.join(stray[:10])}")
 
+    # rooms and doors, from the measured sides of each opening (not the reader's labels)
+    joined = {o["id"]: geom.rooms_joined(plan, o) for o in plan["openings"]}
+    out += access_problems(plan, rooms, joined)
+
+    # indoor area that no room covers, and the ground against the floors
+    voids = unassigned_areas(plan)
+    for g in voids:
+        c = g.representative_point()
+        out.append(
+            f"unassigned area: {g.area:.2f} m2 inside the outer walls is in no room (near {c.x:.1f}, {c.y:.1f}); "
+            "built as a bare floor and ceiling"
+        )
+    ground = scene.world.get("ground")
+    if ground is not None and ground > -OUTDOOR_STEP - 1e-6:
+        out.append(
+            f"ground: its top is at z {ground:.2f} m, level with or above a floor (floors are at 0 and -{OUTDOOR_STEP})"
+        )
+
+    # plan entries with nothing built, and entries held back by an open question
+    unbuilt = unbuilt_items(plan, by_ref)
+    flagged = "\n".join(out)
+    for u in unbuilt:
+        if f" {u['id']}:" not in flagged:
+            out.append(f"{u['kind']} {u['id']}: not built")
+    held = held_items(plan)
+
     counts = {
         "walls": len(plan["walls"]),
         "openings": len(plan["openings"]),
@@ -149,7 +177,83 @@ def check(plan: dict, scene: Scene) -> dict[str, Any]:
         "structure_outside_rooms": len(plan.get("x_structure", [])),
         "points": len(plan.get("points", [])),
     }
-    return {"ok": not out, "mismatches": out, "counts": counts, "walls": walls}
+    return {
+        "ok": not out,
+        "mismatches": out,
+        "counts": counts,
+        "walls": walls,
+        "voids": [{"m2": round(g.area, 2), "at": [round(c.x, 2), round(c.y, 2)]} for g in voids for c in [g.centroid]],
+        "unbuilt": unbuilt,
+        "held_back": held,
+        "not_modelled": not_modelled(plan),
+        "notes": list(scene.warnings),
+    }
+
+
+def access_problems(plan: dict, rooms: dict[str, dict], joined: dict[str, dict[str, str]]) -> list[str]:
+    """rooms nobody can enter (no door, glass door or opening on any side) and doors that join nothing indoors
+    (both sides outdoors). Sides come from where the opening sits in the drawing, not from labels the reader wrote."""
+    out: list[str] = []
+    doors = [o for o in plan["openings"] if o["kind"] in ACCESS_KINDS]
+    for r in plan["rooms"]:
+        if not any(r["id"] in joined[o["id"]].values() for o in doors):
+            name = r.get("name") or r["kind"]
+            out.append(f"room {r['id']} ({name}): no door; nobody can enter it")
+    voids = unary_union(unassigned_areas(plan))
+    walls = geom.walls_by_id(plan)
+    for o in doors:
+        if o["kind"] == "opening":
+            continue
+        sides = joined[o["id"]]
+        outdoors = [x == "outside" or rooms[x].get("outdoor") for x in sides.values()]
+        if all(outdoors):
+            at = geom.along(walls[o["wall"]], o["at"])
+            where = "opens onto an unassigned indoor area" if voids.buffer(0.3).contains(Point(at)) else "joins nothing"
+            out.append(f"door {o['id']}: both sides are outdoors ({sides['left']} / {sides['right']}); {where}")
+    return out
+
+
+def unbuilt_items(plan: dict, by_ref: dict[str, list[Obj]]) -> list[dict[str, str]]:
+    """every entry of plan.json that has no object in the scene (an opening that is only a gap has nothing to build)."""
+    out = []
+    for coll, label in (
+        ("walls", "wall"),
+        ("openings", "opening"),
+        ("rooms", "room"),
+        ("fixtures", "fixture"),
+        ("x_structure", "structure"),
+        ("points", "point"),
+    ):
+        for x in plan.get(coll, []):
+            if x.get("kind") == "opening" and coll == "openings":
+                continue
+            if coll == "points" and x["kind"] not in DRAWN_POINTS:
+                continue
+            if not by_ref.get(x["id"]):
+                out.append({"kind": x.get("kind", label), "id": x["id"], "list": coll})
+    return out
+
+
+def not_modelled(plan: dict) -> dict[str, int]:
+    """plan entries that are not modelled by design: points that are not lights (sockets, switches, data, tv...)."""
+    n: dict[str, int] = {}
+    for p in plan.get("points", []):
+        if p["kind"] not in DRAWN_POINTS:
+            n[p["kind"]] = n.get(p["kind"], 0) + 1
+    return n
+
+
+def held_items(plan: dict) -> list[str]:
+    """entries a still-open question holds back (not built until someone confirms them)."""
+    out = []
+    for q in plan.get("questions", []):
+        prop = q.get("proposal") or {}
+        if prop.get("list") and prop.get("item") is not None and not prop.get("action"):
+            item = prop["item"]
+            out.append(
+                f"{item.get('kind', prop['list'])} {item.get('id', '')}: held back, question {q['id']}: {q['text']}"
+            )
+    return out
 
 
 def topview(plan: dict, scene: Scene, path: Path, px_per_m: float = 60.0) -> None:
@@ -191,8 +295,25 @@ def topview(plan: dict, scene: Scene, path: Path, px_per_m: float = 60.0) -> Non
 
 def markdown(res: dict[str, Any]) -> str:
     lines = ["# Build check: the built scene against plan.json", ""]
-    lines.append("All plan entries are built where and as the plan says." if res["ok"] else "Mismatches:")
+    lines.append("All plan entries are built where and as the plan says." if res["ok"] else "Problems:")
     lines += [f"- {m}" for m in res["mismatches"]]
+    if res.get("voids"):
+        total = sum(v["m2"] for v in res["voids"])
+        lines += ["", f"Unassigned indoor area: {total:.2f} m2 in {len(res['voids'])} piece(s), in no room."]
+    if res.get("unbuilt"):
+        lines += ["", "Plan items not built:"]
+        lines += [f"- {u['kind']} {u['id']}" for u in res["unbuilt"]]
+    if res.get("held_back"):
+        lines += ["", "Held back until confirmed (not built):"]
+        lines += [f"- {h}" for h in res["held_back"]]
+    if res.get("not_modelled"):
+        lines += [
+            "",
+            "Not modelled by design: " + ", ".join(f"{n} {k}" for k, n in sorted(res["not_modelled"].items())),
+        ]
+    if res.get("notes"):
+        lines += ["", "Assumptions and notes:"]
+        lines += [f"- {n}" for n in res["notes"]]
     w = res["walls"]
     lines += ["", f"Walls from above: plan {w['plan_m2']} m2, built {w['built_m2']} m2, missing {w['missing_m2']} m2, "
               f"extra {w['extra_m2']} m2.", f"Counts: {res['counts']}"]  # fmt: skip
