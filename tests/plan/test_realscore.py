@@ -384,3 +384,25 @@ def test_screens_and_mounting_are_read_as_the_builder_reads_them() -> None:
     px = RS.from_plan(plan, (800, 600))
     assert sorted(r["kind"] for r in px["railings"]) == ["railing", "screen"]
     assert [f["mount"] for f in px["fixtures"]] == ["wall_hung", "floor"]
+
+
+def test_the_hinge_side_of_a_door_is_scored_where_the_truth_knows_it() -> None:
+    t = truth_plan()
+    t["doors"][0]["hinge"] = (300, 155)  # the inner door turns on its north post
+    p = copy.deepcopy(t)
+    p["doors"][0]["hinge"] = (300, 250)  # read on the south post: wrong
+    hinge = lambda p: RS.score(p, t, RS.ALL)["door_hinge_right"]
+    assert hinge(p) == 0.0
+    p["doors"][0]["hinge"] = (302, 160)
+    assert hinge(p) == 1.0
+    assert score(truth_plan())["door_hinge_right"] is None  # the truth does not know any hinge
+    plan = {
+        "walls": [{"id": "w1", "a": [0, 0], "b": [6, 0], "thickness": 0.2, "kind": "exterior"}],
+        "openings": [{"id": "d1", "wall": "w1", "kind": "door", "at": 2.0, "width": 1.0, "height": 2.1,
+                      "door": {"hinge": "b", "swing": "outside"}}],
+        "rooms": [],
+    }  # fmt: skip
+    px = RS.from_truth({"plan": plan, "affine": [[100, 0, 0], [0, 100, 0]], "px_per_m": 100, "size": [700, 500]})
+    assert px["doors"][0]["hinge"] == (250, 0)  # the end nearer wall b
+    reading = RS.from_reading({"scale": {"px_per_m": 100}, "doors": [{"at": [1, 1], "hinge_at": [5, 6]}]})
+    assert reading["doors"][0]["hinge"] == (5.0, 6.0)

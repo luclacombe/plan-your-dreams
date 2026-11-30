@@ -16,7 +16,7 @@ Honest-metrics additions (what a render would show; each is scored only where th
 - glazing by height band (sill and head), glass area, glazing over solid wall, glass doors found;
 - beams by length and depth, columns by size, shaft IoU;
 - ceiling height, lowered-ceiling height, storey level;
-- door widths and heights, the front door's width;
+- door widths and heights, the front door's width, and the hinge side of single hinged doors;
 - railings and privacy screens (length found, height right);
 - fixtures by kind (the wet ones pooled) and basin mounting;
 - and, from the read plan alone, indoor voids (floor area no room covers), rooms no door reaches and doors that join
@@ -47,16 +47,18 @@ DOORS = {"door", "front_door", "double_door", "sliding_door", "glass_door", "ope
 ALL = [
     "walls", "doors", "windows", "rooms", "columns", "beams", "shafts", "lowered", "fixtures", "lights",
     "glazing_band", "door_height", "door_width", "storey", "ceiling", "railings", "beam_size", "column_size",
-    "fixture_kinds", "fixture_mount",
+    "fixture_kinds", "fixture_mount", "door_hinge",
 ]  # fmt: skip
-# an annotation that follows from another, so truth files written before it existed need no edit
-IMPLIED = {"doors": "door_width", "fixtures": "fixture_kinds"}
+# annotations that follow from another, so truth files written before them need no edit (a door hinge is scored
+# only where the truth knows it)
+IMPLIED = {"doors": ("door_width", "door_hinge"), "fixtures": ("fixture_kinds",)}
 # annotation -> the metrics it switches on (all others are on whenever their element kind is annotated)
 NEW_METRICS = {
     "glazing_band": ["glazing_band_recall", "glazing_area_ratio"],
     "windows": ["glazing_over_solid_m", "glass_door_recall"],
     "door_height": ["door_height_err_m"],
     "door_width": ["door_width_mae_m", "front_door_width_err_m"],
+    "door_hinge": ["door_hinge_right"],
     "storey": ["floor_level_right"],
     "ceiling": ["ceiling_err_m", "lowered_height_right"],
     "railings": ["railing_recall", "railing_height_right", "screen_recall", "screen_height_right"],
@@ -134,7 +136,8 @@ def empty(px_per_m: float | None = None, size: tuple[int, int] | None = None) ->
         "px_per_m": px_per_m,
         "size": size,
         "walls": [],  # {a, b, t (px), kind}
-        "doors": [],  # {at, w (px), between [room ids], kind, height (m), width_m, sill (m), [a, b], [head (m)]}
+        "doors": [],  # {at, w (px), between [room ids], kind, height (m), width_m, sill (m), [a, b], [head (m)],
+        #              hinge (px: the post the leaf turns on, or None)}
         "windows": [],  # {a, b, sill (m), head (m)}; None where unknown
         "rooms": [],  # {id, kind, polygon, outdoor}
         "columns": [],  # boxes [x0, y0, x1, y1]
@@ -189,6 +192,7 @@ def from_reading(d: dict) -> dict[str, Any]:
                     "height": _num(o.get("height_m")),
                     "width_m": wpx / ppm if wpx and ppm else None,
                     "sill": _num(o.get("sill_m")) or 0.0,
+                    "hinge": _pt(o.get("hinge_at")),
                 }
             )
     for o in d.get("windows") or []:
@@ -293,6 +297,9 @@ def _from_metres(plan: dict, to_px: Any, px_per_m: float, size: Any) -> dict[str
             out["windows"].append({"a": to_px(a), "b": to_px(b), "sill": sill, "head": head, "height": height})
             continue
         j = o.get("x_between") or list(geom.rooms_joined(plan, o).values())
+        hinge = None
+        if isinstance(o.get("door"), dict) and o["door"].get("hinge") in ("a", "b") and not o.get("x_swing_unknown"):
+            hinge = to_px(a if o["door"]["hinge"] == "a" else b)
         out["doors"].append(
             {
                 "at": to_px(((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)),
@@ -304,6 +311,7 @@ def _from_metres(plan: dict, to_px: Any, px_per_m: float, size: Any) -> dict[str
                 "height": height,
                 "width_m": float(o["width"]),
                 "sill": sill or 0.0,
+                "hinge": hinge,
             }
         )
     storey = st.get("ceiling_height") or 2.6
@@ -356,6 +364,8 @@ def shifted(px: dict, dx: float = 0.0, dy: float = 0.0, k: float = 1.0) -> dict[
         d = {**o, "at": f(o["at"]), "w": o["w"] * k if o.get("w") else o.get("w")}
         if o.get("a"):
             d.update(a=f(o["a"]), b=f(o["b"]))
+        if o.get("hinge"):
+            d["hinge"] = f(o["hinge"])
         out["doors"].append(d)
     out["rooms"] = [{**r, "polygon": [f(p) for p in r["polygon"]]} for r in px["rooms"]]
     for key in ("columns", "beams", "shafts"):
@@ -564,6 +574,17 @@ def _door_sizes(pred: dict, truth: dict, ppm: float, ann: set[str]) -> dict[str,
         ws = [(o, t) for o, t in both if o.get("w") and t.get("w")]
         out["door_width_mae_m"] = _mean([abs(o["w"] - t["w"]) / ppm for o, t in ws])
         out["front_door_width_err_m"] = _mean([(o["w"] - t["w"]) / ppm for o, t in ws if t["kind"] == "front_door"])
+    if "door_hinge" in ann:
+        # single hinged doors where both know the hinge: right when the read hinge is nearer the true hinge post than
+        # the true free end (the post across the opening)
+        hs = [(o["hinge"], t) for o, t in both
+              if o.get("hinge") and t.get("hinge") and t["kind"] in ("door", "front_door")]  # fmt: skip
+        ok = sum(
+            math.dist(h, t["hinge"]) < math.dist(h, (2 * t["at"][0] - t["hinge"][0], 2 * t["at"][1] - t["hinge"][1]))
+            for h, t in hs
+        )
+        out["door_hinge_right"] = round(ok / len(hs), 3) if hs else None
+        out["_hinge"] = (ok, len(hs))
     if "door_height" in ann:
         hs = [
             (o["height"], t["height"]) for o, t in both if o.get("height") is not None and t.get("height") is not None
@@ -807,7 +828,7 @@ def _doors_outside_outside(plan: dict, ppm: float) -> int:
 def score(pred: dict, truth: dict, annotated: list[str] | None = None, region: Any = None, groups: Any = None) -> dict:
     """per-sheet metrics: pred and truth are px plans (from_reading / from_plan / from_truth)."""
     ann = set(annotated or ALL)
-    ann |= {v for k, v in IMPLIED.items() if k in ann}
+    ann |= {v for k, vs in IMPLIED.items() if k in ann for v in vs}
     ppm = float(truth["px_per_m"])
     size = tuple(truth["size"]) if truth.get("size") else None
     if size is None:  # big enough for both
@@ -1041,6 +1062,8 @@ def _summarize_honest(ok: list[dict], mean: Any, pooled: Any) -> dict[str, Any]:
         return round(sum(a for a, _ in v) / n, 3) if n else None
 
     out["glass_door_recall"] = ratio("_gd")
+    out["door_hinge_right"] = ratio("_hinge")
+    out["door_hinge_n"] = kn("_hinge")
     beams = [r for r in ok if r.get("beam_found_80") is not None]
     out["beam_found_80"] = (
         f"{sum(r['beam_found_80'] for r in beams)}/{sum(r['_beams_n'] for r in beams)}" if beams else None
