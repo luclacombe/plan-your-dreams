@@ -103,6 +103,8 @@ def check(plan: dict, scene: Scene) -> dict[str, Any]:
     items = [*plan.get("fixtures", []), *plan.get("x_structure", [])]
     for it in items:
         built = by_ref.get(it["id"], [])
+        if not built and it["id"] in scene.merged:
+            continue  # the plan lists it twice; it is built once, as the element it lies inside (said in the notes)
         if not built:
             out.append(f"{it['kind']} {it['id']}: not built")
             continue
@@ -162,7 +164,7 @@ def check(plan: dict, scene: Scene) -> dict[str, Any]:
         )
 
     # plan entries with nothing built, and entries held back by an open question
-    unbuilt = unbuilt_items(plan, by_ref)
+    unbuilt = [u for u in unbuilt_items(plan, by_ref) if u["id"] not in scene.merged]
     flagged = "\n".join(out)
     for u in unbuilt:
         if f" {u['id']}:" not in flagged:
@@ -186,6 +188,7 @@ def check(plan: dict, scene: Scene) -> dict[str, Any]:
         "unbuilt": unbuilt,
         "held_back": held,
         "not_modelled": not_modelled(plan),
+        "built_once": [{"id": a, "inside": b} for a, b in sorted(scene.merged.items())],
         "notes": list(scene.warnings),
     }
 
@@ -306,6 +309,9 @@ def markdown(res: dict[str, Any]) -> str:
     if res.get("held_back"):
         lines += ["", "Held back until confirmed (not built):"]
         lines += [f"- {h}" for h in res["held_back"]]
+    if res.get("built_once"):
+        lines += ["", "Listed twice in the plan, built once (the repeat lies inside the other element):"]
+        lines += [f"- {m['id']} inside {m['inside']}" for m in res["built_once"]]
     if res.get("not_modelled"):
         lines += [
             "",

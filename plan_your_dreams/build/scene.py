@@ -28,6 +28,7 @@ WALL_KINDS_SOLID = ("exterior", "facade", "party", "interior", "parapet", "low")
 NEAR = 0.1  # depth range start (m)
 SUN_BEARING = 200.0  # compass bearing of the sun: the afternoon south-west, so facades and rooms differ in light
 SUN_ELEVATION = 38.0
+REPEAT_TOL = 0.03  # m: slack when one column, shaft or beam is found to lie inside another
 OUTDOOR_STEP = 0.1  # m: a balcony or terrace floor lies this far below the floor inside (the door threshold)
 GROUND_GAP = (
     0.02  # m: the ground lies at least this far below the lowest outdoor floor, never in the plane of any floor
@@ -90,6 +91,7 @@ class Scene:
     sun: dict[str, float]
     world: dict[str, Any]
     warnings: list[str]
+    merged: dict[str, str] = field(default_factory=dict)  # structure the plan repeats -> the element built for both
 
     def shot_objects(self, shot_id: str) -> list[Obj]:
         """every object of one shot (static objects and that shot's door leaves), in key order."""
@@ -260,6 +262,7 @@ class Builder:
         self.ceiling = st["ceiling_height"]
         self.slab = st.get("slab", 0.3)
         self.ground = ground_level(self.plan, self.warnings)
+        self.merged: dict[str, str] = {}
         self.voids = unassigned_areas(self.plan)
         self.void_area = unary_union(self.voids) if self.voids else Polygon()
         self.materials = self.style.get("materials", {})
@@ -625,7 +628,10 @@ class Builder:
         heating = self.plan["storey"].get("heating")
         mirrored = self.mirrored_basins()
         defaults: dict[str, list[str]] = {}
+        self.merged = self.repeated_structure(sources)
         for spec_name, it in sources:
+            if it["id"] in self.merged and spec_name == "plan":
+                continue  # built once, as the element it repeats
             room = self.rooms.get(it["room"])
             ceiling = room.get("ceiling_height", self.ceiling) if room else self.ceiling
             kind = it["kind"]
@@ -672,6 +678,35 @@ class Builder:
         }
         for what, ids in defaults.items():
             self.warnings.append(f"{what} {', '.join(ids)}: built {said[what]}")
+
+    def repeated_structure(self, sources: list[tuple[str, dict]]) -> dict[str, str]:
+        """structure the plan lists twice: a column, shaft or beam of the same kind and height whose footprint lies
+        inside another's is the same piece of building read twice (a shaft drawn inside the shaft that holds it).
+        It would be built over the other, unseen and wasteful: it is built once, and the build says so.
+        -> {repeated id: id of the element that is built}."""
+        cands = []
+        for spec_name, it in sources:
+            if spec_name != "plan" or it["kind"] not in ("column", "shaft", "beam"):
+                continue
+            room = self.rooms.get(it["room"])
+            ch = room.get("ceiling_height", self.ceiling) if room else self.ceiling
+            box = structure_box(it["kind"], it["box"], ch)
+            cands.append((it, geom.box_polygon(box), round(box.get("z", 0.0), 2), round(box["size"][2], 2)))
+        # the larger footprint is kept; on a tie the earlier entry
+        cands.sort(key=lambda c: -c[1].area)
+        merged: dict[str, str] = {}
+        for i, (it, fp, z, h) in enumerate(cands):
+            for other, ofp, oz, oh in cands[:i]:
+                if other["id"] in merged or other["kind"] != it["kind"] or (z, h) != (oz, oh):
+                    continue
+                if fp.area > 0 and fp.difference(ofp.buffer(REPEAT_TOL)).area <= 0.02 * fp.area:
+                    merged[it["id"]] = other["id"]
+                    self.warnings.append(
+                        f"{it['kind']} {it['id']}: lies inside {other['kind']} {other['id']} (same kind and height): "
+                        f"built once, as {other['id']}"
+                    )
+                    break
+        return merged
 
     def mirrored_basins(self) -> set[str]:
         """ids of the basins a mirror light serves: the nearest basin in the light's room, for each light."""
@@ -872,6 +907,7 @@ class Builder:
             sun=sun,
             world={"ground": self.ground},
             warnings=self.warnings,
+            merged=dict(self.merged),
         )
 
 

@@ -1,0 +1,221 @@
+{
+ "schema": "dreams.plan/0.1",
+ "storey": {
+  "ceiling_height": 2.6,
+  "floor_level": 1
+ },
+ "walls": [
+  {
+   "id": "w_s",
+   "a": [
+    0.1,
+    0.1
+   ],
+   "b": [
+    3.2,
+    0.1
+   ],
+   "thickness": 0.1,
+   "kind": "exterior"
+  },
+  {
+   "id": "w_e",
+   "a": [
+    3.2,
+    0.1
+   ],
+   "b": [
+    3.2,
+    2.8
+   ],
+   "thickness": 0.1,
+   "kind": "exterior"
+  },
+  {
+   "id": "w_n",
+   "a": [
+    3.2,
+    2.8
+   ],
+   "b": [
+    0.1,
+    2.8
+   ],
+   "thickness": 0.1,
+   "kind": "exterior"
+  },
+  {
+   "id": "w_w",
+   "a": [
+    0.1,
+    2.8
+   ],
+   "b": [
+    0.1,
+    0.1
+   ],
+   "thickness": 0.1,
+   "kind": "exterior"
+  },
+  {
+   "id": "w_mid",
+   "a": [
+    0.1,
+    1.4
+   ],
+   "b": [
+    1.4,
+    1.4
+   ],
+   "thickness": 0.1,
+   "kind": "interior"
+  },
+  {
+   "id": "w_wc",
+   "a": [
+    1.4,
+    1.4
+   ],
+   "b": [
+    1.4,
+    2.8
+   ],
+   "thickness": 0.1,
+   "kind": "interior"
+  }
+ ],
+ "openings": [
+  {
+   "id": "d_front",
+   "wall": "w_s",
+   "kind": "front_door",
+   "at": 2.4,
+   "width": 0.9,
+   "height": 2.1,
+   "door": {
+    "hinge": "a",
+    "swing": "main"
+   }
+  },
+  {
+   "id": "d_wc",
+   "wall": "w_mid",
+   "kind": "door",
+   "at": 0.65,
+   "width": 0.8,
+   "height": 2.1,
+   "door": {
+    "hinge": "a",
+    "swing": "main"
+   }
+  }
+ ],
+ "rooms": [
+  {
+   "id": "hall",
+   "kind": "corridor",
+   "name": "Hall",
+   "polygon": [
+    [
+     0.15,
+     0.15
+    ],
+    [
+     3.15,
+     0.15
+    ],
+    [
+     3.15,
+     1.35
+    ],
+    [
+     0.15,
+     1.35
+    ]
+   ]
+  },
+  {
+   "id": "wc",
+   "kind": "toilet",
+   "name": "Toilet",
+   "polygon": [
+    [
+     0.15,
+     1.45
+    ],
+    [
+     1.35,
+     1.45
+    ],
+    [
+     1.35,
+     2.75
+    ],
+    [
+     0.15,
+     2.75
+    ]
+   ]
+  },
+  {
+   "id": "rest",
+   "kind": "storage",
+   "name": "Rest",
+   "polygon": [
+    [
+     1.45,
+     1.45
+    ],
+    [
+     3.15,
+     1.45
+    ],
+    [
+     3.15,
+     2.75
+    ],
+    [
+     1.45,
+     2.75
+    ]
+   ]
+  }
+ ],
+ "fixtures": [
+  {
+   "id": "f_toilet",
+   "kind": "toilet",
+   "room": "wc",
+   "box": {
+    "at": [
+     0.377,
+     2.1
+    ],
+    "size": [
+     0.39,
+     0.45,
+     0.4
+    ],
+    "facing": 0
+   }
+  },
+  {
+   "id": "f_basin",
+   "kind": "basin",
+   "room": "wc",
+   "box": {
+    "at": [
+     1.166,
+     2.55
+    ],
+    "size": [
+     0.28,
+     0.37,
+     0.85
+    ],
+    "facing": 180
+   }
+  }
+ ],
+ "points": []
+}

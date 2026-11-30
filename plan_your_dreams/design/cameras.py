@@ -44,6 +44,15 @@ LOW_WALL = 0.6  # walls and railings at least this tall count for the clearance 
 TALL_ITEM = 1.0  # solid items at least this tall count too
 PITCHES = (-4.0, -8.0, -12.0)  # indoors: small tilts only
 PITCHES_OUTDOOR = (-4.0, -8.0, -12.0, -18.0, -24.0, -30.0)
+PITCHES_SMALL = (
+    -8.0,
+    -12.0,
+    -18.0,
+    -24.0,
+    -30.0,
+    -36.0,
+)  # a small room's fixtures sit below a level frame: tilt to show them
+TILT_COST = 0.01  # per degree: of two tilts that show the same fixtures the smaller one wins
 FLOOR_TARGET = 0.5  # share of the floor in view that should fall inside the frame
 FRAME_MARGIN = 2.0  # degrees of slack at the frame edges
 BINS = 180  # horizontal view profile, 2 degrees each
@@ -62,6 +71,7 @@ UNPHOTOGRAPHED = {"storage", "other"}  # cupboards and unnamed leftovers are ski
 UNPHOTOGRAPHED_BELOW = 4.0
 NEAR_WALL = 1.0  # m: a wall this close fills the frame ...
 MOSTLY_WALL = 0.5  # ... and when it does across this share of the view the picture is mostly wall
+KEYS_SHOWN = 0.4  # share of the key items' weight in frame at which a close wall no longer makes a picture of nothing
 MIN_COVERAGE = 0.3  # share of the room's floor in view below which the camera is warned about
 
 
@@ -296,23 +306,34 @@ class RoomPlanner:
                 y += step
             x += step
         solids = [footprint(i) for i in sc_solid(self.scene, self.id)]
-        for gap in (ITEM_MIN, 0.1) if self.small else (ITEM_MIN,):  # a small room may have to squeeze past its fixtures
+
+        def clear_of(gap: float) -> list[Spot]:
             near = unary_union([f.buffer(gap) for f in solids])
-            free = [
+            return [
                 s
                 for s in out
                 if not near.contains(Point(s.at))
                 and not any(c.distance(Point(s.at)) < COLUMN_MIN for c in self.columns)
             ]
-            if self.small and any(s.kind != "grid" for s in free):  # a corner or a doorway, never mid-room
-                free = [s for s in free if s.kind != "grid"]
+
+        def dedupe(spots: list[Spot]) -> list[Spot]:
             keep: list[Spot] = []
-            for s in free:
+            for s in spots:
                 if not any(math.dist(s.at, k.at) < 0.25 for k in keep):
                     keep.append(s)
-            if keep:
-                return keep
-        return []
+            return keep
+
+        free = clear_of(ITEM_MIN)
+        if self.small:
+            # a small room may have to squeeze past its fixtures; and the view from the door looking in, which shows
+            # the fixtures best, stands where a fixture beside the doorway leaves less than ITEM_MIN
+            squeezed = clear_of(0.1)
+            free = free + [s for s in squeezed if s.kind == "doorway" and s not in free]
+            if not free:
+                free = squeezed
+            if any(s.kind != "grid" for s in free):  # a corner or a doorway, never mid-room
+                free = [s for s in free if s.kind != "grid"]
+        return dedupe(free)
 
     def headings(self, spot: Spot) -> list[float]:
         hs = list(self.axes)
@@ -325,6 +346,12 @@ class RoomPlanner:
         if self.small:  # look across the room's longest diagonal: toward the two corners farthest from the lens
             far = sorted(coords_of(self.poly), key=lambda p: -math.dist(spot.at, p))[:2]
             spot.diag = [norm_deg(bearing(spot.at, p)) for p in far if math.dist(spot.at, p) > 0.5]
+            if (
+                len(self.keys) > 1
+            ):  # ... and toward the middle of the fixtures, so that a wide lens takes in all of them
+                ang = [math.radians(bearing(spot.at, tuple(k["box"]["at"]))) for k in self.keys]
+                mid = math.degrees(math.atan2(sum(map(math.sin, ang)), sum(map(math.cos, ang))))
+                spot.diag.append(norm_deg(mid))
             hs += spot.diag
         out: list[float] = []
         for h in hs:
@@ -382,7 +409,7 @@ class RoomPlanner:
         )
         return View(spot, variant, grid_seen, item_seen, win_seen, bearings, t_hit, elsewhere & ~own, clear_t)
 
-    def score(self, v: View, heading: float, lens: float) -> Shot:
+    def score(self, v: View, heading: float, lens: float, pitch: float | None = None) -> Shot:
         cam = np.asarray(v.spot.at)
         hfov = 2 * math.degrees(math.atan(SENSOR / 2 / lens))
         vfov = 2 * math.degrees(math.atan(SENSOR * RESOLUTION[1] / RESOLUTION[0] / 2 / lens))
@@ -395,22 +422,29 @@ class RoomPlanner:
 
         seen = v.grid_seen & in_fov(self.grid)
         coverage = float(seen.mean()) if len(seen) else 0.0
-        keys, in_frame, cut = 0.0, [], 0.0
-        if len(self.keys):
-            tot = float(self.key_w.sum())
-            for i, it in enumerate(self.keys):
-                pts = self.key_pts[i]
-                d = np.hypot(*(pts - cam).T)
-                z0, z1 = z_range(it)
-                dd = np.maximum(d, 0.1)
-                # in the frame vertically when its top is above the bottom edge and its base below the top edge
-                vert = in_frame_vertically(z0, z1, dd, self.eye, 0.0, vfov)
-                vis = float((v.item_seen[i] & in_fov(pts) & vert).mean())
-                keys += self.key_w[i] * vis / tot
-                if vis >= 0.6:
-                    in_frame.append(it["kind"])
-                elif vis > 0:
-                    cut += self.key_w[i] / tot
+        # a small room's fixtures sit below a level frame at close range: when no tilt is given, the tilt that shows
+        # the most key items (then the smaller one) is the camera's pitch, and the items are scored at that tilt
+        tilts = (0.0, *PITCHES_SMALL) if (self.small and pitch is None) else (0.0 if pitch is None else pitch,)
+        keys, in_frame, cut, best_tilt = -1.0, [], 0.0, tilts[0]
+        for tilt in tilts:
+            k_sum, k_frame, k_cut = 0.0, [], 0.0
+            if len(self.keys):
+                tot = float(self.key_w.sum())
+                for i, it in enumerate(self.keys):
+                    pts = self.key_pts[i]
+                    d = np.hypot(*(pts - cam).T)
+                    z0, z1 = z_range(it)
+                    dd = np.maximum(d, 0.1)
+                    # in the frame vertically when its top is above the bottom edge and its base below the top edge
+                    vert = in_frame_vertically(z0, z1, dd, self.eye, tilt, vfov)
+                    vis = float((v.item_seen[i] & in_fov(pts) & vert).mean())
+                    k_sum += self.key_w[i] * vis / tot
+                    if vis >= 0.6:
+                        k_frame.append(it["kind"])
+                    elif vis > 0:
+                        k_cut += self.key_w[i] / tot
+            if k_sum - TILT_COST * abs(tilt) > keys - TILT_COST * abs(best_tilt) + 1e-9 or keys < 0:
+                keys, in_frame, cut, best_tilt = k_sum, k_frame, k_cut, tilt
         window = float((v.win_seen & in_fov(self.win_pts)).mean()) if len(self.win_pts) else 0.0
         # the view profile: things too close to the lens, slices of other rooms
         a = (v.bearings - heading + 180) % 360 - 180
@@ -451,7 +485,7 @@ class RoomPlanner:
         }  # fmt: skip
         return Shot(
             v.spot, norm_deg(heading), lens, v.variant.doors, v.variant.forced_closed, breakdown, seen, total, in_frame,
-            clear=clear, view=v,
+            clear=clear, view=v, pitch=best_tilt if pitch is None else pitch,
         )  # fmt: skip
 
     def framing(
@@ -623,7 +657,13 @@ def plan_room(scene: Scene, room_id: str, count: int) -> list[tuple[Shot, str]]:
     out = []
     for c in chosen:
         assert c.view is not None
-        c.pitch, why = p.choose_pitch(c.view, c.heading, c.lens)
+        if p.small and c.pitch != 0.0:  # a small room's tilt was chosen to show its fixtures
+            why = {
+                "pitch": c.pitch,
+                "pitch_why": f"fixtures in a small room sit below a level frame: tilted {abs(c.pitch):g} degrees down",
+            }
+        else:
+            c.pitch, why = p.choose_pitch(c.view, c.heading, c.lens)
         if why:
             c.score.update(why)
             c.in_frame = p.framing(c.view, c.heading, c.lens, c.pitch)[2] or c.in_frame
@@ -663,7 +703,7 @@ def warnings_for(scene: Scene, shot: dict) -> list[str]:
 def view_warnings(score: dict[str, Any]) -> list[str]:
     """what the camera's score says about a picture that would show mostly wall, or little of the room."""
     out: list[str] = []
-    if score.get("wall_close_share", 0.0) >= MOSTLY_WALL:
+    if score.get("wall_close_share", 0.0) >= MOSTLY_WALL and score.get("key_items", 0.0) < KEYS_SHOWN:
         out.append(
             f"mostly wall: {score['wall_close_share']:.0%} of the view looks at a wall closer than {NEAR_WALL:g} m, "
             "so little of the room will show; move the camera back or aim it across the room"
@@ -693,7 +733,7 @@ def framing_warnings(scene: Scene, shot: dict) -> list[str]:
             f"a wall, railing or tall item is {clear:.2f} m from the lens inside the view (keep {CLEAR} m): "
             "it fills part of the frame"
         )
-    out += view_warnings(p.score(view, heading, lens).score)
+    out += view_warnings(p.score(view, heading, lens, shot["pitch"]).score)
     floor, _, _ = p.framing(view, heading, lens, shot["pitch"], shot["eye"])
     if floor < FLOOR_TARGET / 2:
         tilt, _ = p.choose_pitch(view, heading, lens, shot["eye"]) if shot["pitch"] == 0 else (0.0, {})

@@ -72,7 +72,8 @@ def test_shot_defaults_follow_the_contract(planned: dict, name: str) -> None:
     for s in shots:
         assert (14 <= s["lens"] <= 16) if s["room"] in small else (16 <= s["lens"] <= 24)
         assert s["user_directed"] is False
-        assert (-30 if s["room"] in outdoor else -12) <= s["pitch"] <= 0, "tilt down only, a little indoors"
+        floor = -30 if s["room"] in outdoor else C.PITCHES_SMALL[-1] if s["room"] in small else -12
+        assert floor <= s["pitch"] <= 0, "tilt down only, a little indoors (more in a small room with fixtures)"
         assert (s["pitch"] != 0) == ("pitch_why" in s["score"])
         assert (s["kind"] == "outdoor") == (s["room"] in outdoor)
         assert s["eye"] == (1.5 if s["room"] in outdoor else 1.6)
@@ -183,6 +184,43 @@ def test_a_small_room_camera_is_wide_in_a_corner_or_doorway_looking_across_the_r
         assert not any("mostly wall" in w for w in s["warnings"]), s["warnings"]
     bath = next(s for s in shots if s["room"] == "bath")
     assert bath["lens"] == min(C.WIDE_LENSES) and bath["score"]["spot"] == "corner"
+
+
+def small_wc() -> tuple[dict, dict, list[dict]]:
+    """a 1.2 x 1.3 m toilet off a hall: toilet on the west wall, basin on the east wall, the door in the south."""
+    plan = load_plan("wc_small")
+    items, _ = layout.layout(plan)
+    furnish = {"schema": spec.tag("furnish"), "items": items}
+    return plan, furnish, C.plan_shots(plan, furnish)[0]
+
+
+def test_a_tiny_toilet_is_shot_to_show_its_fixtures_not_a_wall() -> None:
+    plan, furnish, shots = small_wc()
+    wc = next(s for s in shots if s["room"] == "wc")
+    # a level lens at eye height only sees the walls of a 1.2 m room: the tilt that shows the fixtures is chosen
+    assert wc["pitch"] < 0 and wc["pitch"] >= C.PITCHES_SMALL[-1] and "pitch_why" in wc["score"]
+    assert "toilet" in wc["intent"] and "basin" in wc["intent"], wc["intent"]
+    assert wc["score"]["key_items"] >= C.KEYS_SHOWN
+    assert not any("mostly wall" in w for w in wc["warnings"]), wc["warnings"]
+    assert wc["lens"] in C.WIDE_LENSES
+    scene = C.Scene(plan, furnish)
+    p = C.RoomPlanner(scene, "wc")
+    view = p.view(C.Spot(tuple(wc["at"]), "user"), scene.variant({**scene.default_doors, **wc["doors"]}))
+    _, _, kinds = p.framing(view, wc["heading"], wc["lens"], wc["pitch"])
+    assert {"toilet", "basin"} <= set(kinds)
+    level = p.score(view, wc["heading"], wc["lens"], 0.0)  # the same camera level shows less of them
+    assert level.score["key_items"] < wc["score"]["key_items"]
+
+
+def test_a_small_room_considers_the_view_from_its_door_even_when_a_fixture_stands_beside_it() -> None:
+    _, furnish, _ = small_wc()
+    scene = C.Scene(load_plan("wc_small"), furnish)
+    spots = C.RoomPlanner(scene, "wc").spots()
+    assert any(s.kind == "doorway" for s in spots), [(s.kind, s.at) for s in spots]
+    doorway = next(s for s in spots if s.kind == "doorway")
+    assert abs(doorway.at[0] - 0.75) < 1e-6 and doorway.toward == pytest.approx(
+        90.0
+    )  # in line with the door, looking in
 
 
 def test_a_hand_placed_camera_facing_a_near_wall_in_a_small_room_is_warned() -> None:

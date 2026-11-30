@@ -404,3 +404,46 @@ def test_a_parapet_is_a_wall_with_a_coping_cap(specs):
 def test_the_feature_plan_has_no_problem_but_its_void(specs):
     msgs = checked(specs)["mismatches"]
     assert len(msgs) == 1 and msgs[0].startswith("unassigned area")
+
+
+# ---- 8. structure the plan lists twice ------------------------------------------------------------------------------
+def shaft(id: str, at: list[float], size: list[float], kind: str = "shaft") -> dict:
+    return {"id": id, "kind": kind, "room": "outside", "box": {"at": at, "size": size, "facing": 0}}
+
+
+def with_structure(specs: dict, *items: dict) -> dict:
+    s = copy.deepcopy(specs)
+    s["plan"]["x_structure"] = list(items)
+    return s
+
+
+def test_a_shaft_inside_another_shaft_is_built_once_and_the_check_says_so(specs):
+    s = with_structure(
+        specs, shaft("sh", [7.45, 4.5], [2.8, 0.9, 2.6]), shaft("sh_again", [7.45, 4.9], [0.4, 0.5, 2.6])
+    )
+    sc = build_scene(s)
+    assert find(sc, ref="sh") and not find(sc, ref="sh_again")
+    assert sc.merged == {"sh_again": "sh"}
+    assert any("sh_again" in w and "built once" in w for w in sc.warnings)
+    res = checked(s, sc)
+    assert res["built_once"] == [{"id": "sh_again", "inside": "sh"}]
+    assert not any("sh_again" in m for m in res["mismatches"]) and res["unbuilt"] == []
+    assert "built once" in check.markdown(res) and "sh_again inside sh" in check.markdown(res)
+
+
+def test_identical_structure_is_built_once_the_earlier_entry_kept(specs):
+    s = with_structure(specs, shaft("a", [7.45, 4.5], [1.0, 1.0, 2.6]), shaft("b", [7.45, 4.5], [1.0, 1.0, 2.6]))
+    sc = build_scene(s)
+    assert sc.merged == {"b": "a"} and find(sc, ref="a") and not find(sc, ref="b")
+
+
+def test_structure_that_only_overlaps_or_differs_is_all_built(specs):
+    s = with_structure(
+        specs,
+        shaft("big", [7.45, 4.5], [2.8, 0.9, 2.6]),
+        shaft("poking_out", [7.45, 5.9], [0.8, 0.5, 2.6]),  # half of it lies outside the big one
+        shaft("a_column", [7.45, 4.2], [0.4, 0.5, 2.6], kind="column"),  # another kind of structure
+    )
+    sc = build_scene(s)
+    assert sc.merged == {} and all(find(sc, ref=r) for r in ("big", "poking_out", "a_column"))
+    assert checked(s, sc)["built_once"] == []
