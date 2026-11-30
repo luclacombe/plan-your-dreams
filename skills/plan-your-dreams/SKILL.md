@@ -110,12 +110,20 @@ The stage name is in the message. Show the user the output and ask whether it is
     `{"room": "<id>", "area_m2": <printed area>}`. If the user does not know a number, leave the question out (or
     give the default shown): the default then stays an assumption and follows their other answers.
   - Some questions ask for the facts a sale plan leaves out (ceiling height, door height for every door, glass to the
-    floor or on a sill, how high full-height glass reaches ("with a frame", "to the ceiling" or a height), railing and
-    screen heights, lowered ceilings). They matter for the renders: ask them even when the drawing
-    looks complete.
+    floor or on a sill, how high full-height glass reaches ("with a frame", "to the ceiling" or a height; asked also
+    when only the foot of the glass is printed), railing and screen heights, lowered ceilings). They matter for the
+    renders: ask them even when the drawing looks complete.
+  - Glass panels in a facade that may be doors are asked one panel at a time ("a door" or "a window"): answer each
+    on its own, so two or three panels can all be doors.
+  - A cupboard with no door (a meter cupboard, say) is asked like any room: a door to a neighbouring room, or "no
+    access". A light the reader was unsure of is asked before it is built.
   - Anything the user tells you that no question asks (the heating, a light over the mirror, a door that opens the
     other way) goes under `notes`, in their words. An answer in free text is fine too: a model turns it into edits.
-    Every answer is recorded in `plan.json` `x_answers` (applied or not, and why) and is not asked again.
+    A note never removes or moves a wall, door, window, railing, column, beam, shaft or room by itself: such an edit
+    comes back as its own question on the next check page ("remove the beam b1 here?", default keep), and a note
+    whose place does not match the element is refused. Ask the user that question like any other.
+    Every answer is recorded in `plan.json` `x_answers` (applied or not, and why) and is not asked again. Element ids
+    stay the same between check pages, so the labels on the old and the new page name the same things.
   - Run `dreams run runs/<name>` again: the plan stage reruns from its cached reading (free), applies the answers and
     the checks run again; it pauses again with the new check page. When the user is happy, run again to continue.
   - What the answers cannot say (a wall in the wrong place, a missing fixture) is a hand edit of `plan.json`, made with
