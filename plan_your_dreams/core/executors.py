@@ -180,16 +180,46 @@ def available(executor: str) -> tuple[bool, str]:
     return _available(executor)
 
 
-def resolve(r: Role) -> str:
-    """the executor this role's calls use now."""
+def resolution(r: Role) -> tuple[str, str | None]:
+    """(the executor this role's calls use now, the fallback reason). The reason is set only when the role's
+    preferred executor is a subscription one that is unavailable and the call goes to a paid executor instead (the
+    claude CLI missing or logged out, so a Claude model runs on OpenRouter). Forcing an executor by environment
+    variable is a choice, never a fallback."""
     for var in (f"DREAMS_EXECUTOR_{r.name.upper()}", "DREAMS_EXECUTOR"):
         want = os.environ.get(var)
         if want:
             if want not in EXECUTORS:
                 raise ValueError(f"{var}={want}: not one of {', '.join(EXECUTORS)}")
             if can_serve(want, r.model):
-                return want
-    return next((e for e in preference(r.model) if available(e)[0]), "openrouter")
+                return want, None
+    missed: str | None = None  # the first preferred subscription executor that could not serve, and why
+    for e in preference(r.model):
+        ok, detail = available(e)
+        if ok:
+            return e, missed if e not in SUBSCRIPTION else None  # a paid executor after a missed subscription one
+        if e in SUBSCRIPTION and missed is None:
+            missed = f"{e} unavailable ({detail})"
+    return "openrouter", missed
+
+
+def resolve(r: Role) -> str:
+    """the executor this role's calls use now."""
+    return resolution(r)[0]
+
+
+_WARNED: set[str] = set()  # roles whose paid fallback was already announced in this process
+
+
+def warn_fallback(r: Role, reason: str | None) -> None:
+    """once per role and process, on stderr: a role that prefers a subscription executor now runs on a paid one."""
+    if not reason or r.name in _WARNED:
+        return
+    _WARNED.add(r.name)
+    print(
+        f"warning: role {r.name}: {reason}; its calls now run on OpenRouter and are PAID "
+        f"(about ${r.usd_estimate:.2f} per call, counted against the run budget).",
+        file=sys.stderr,
+    )
 
 
 def executor_of(role_name: str) -> str:
@@ -213,10 +243,12 @@ def chat(
     """one text reply through the role's executor (same contract as openrouter.chat)."""
     r = get_role(role) if isinstance(role, str) else role
     ex = resolve(r)
+    fallback = resolution(r)[1] if ex == "openrouter" else None
+    warn_fallback(r, fallback)
     if ex == "openrouter":
         return openrouter.chat(
             run, r, text, images, system=system, schema=schema, stage=stage, ref=ref, attempt=attempt,
-            max_tokens=max_tokens, timeout=timeout,
+            max_tokens=max_tokens, timeout=timeout, fallback=fallback,
         )  # fmt: skip
     return _cli_chat(run, r, ex, text, list(images), system, stage=stage, ref=ref, attempt=attempt, timeout=timeout)
 
@@ -354,6 +386,7 @@ def _cli_chat(
         "usd_equiv": None,
         "executor": ex,
         "billing": billing,
+        "fallback": None,
         "latency_s": 0.0,
         "attempt": attempt,
         "error": None,

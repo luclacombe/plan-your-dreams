@@ -202,6 +202,7 @@ def _call(
     system: str | None,
     timeout: float,
     retry_timeouts: bool,
+    fallback: str | None = None,
 ) -> tuple[dict | None, dict]:
     """reserve, post, record, settle. Returns (response or None on error, record)."""
     call_id = f"{dt_compact()}-{stage or 'x'}-{uuid.uuid4().hex[:6]}"
@@ -229,6 +230,7 @@ def _call(
         "usd_estimate": r.usd_estimate,
         "executor": "openrouter",
         "billing": "api",
+        "fallback": fallback,
         "latency_s": 0.0,
         "attempt": attempt,
         "error": None,
@@ -319,6 +321,7 @@ def chat(
     attempt: int = 1,
     max_tokens: int = 8000,
     timeout: float = 600,
+    fallback: str | None = None,
 ) -> ChatReply:
     """one text reply. With schema, asks for structured output (falls back to the prompt when the model's
     providers do not support it). A reply cut off by the token limit raises BadReply."""
@@ -346,6 +349,7 @@ def chat(
             system=system,
             timeout=timeout,
             retry_timeouts=True,
+            fallback=fallback,
         )
     except ProviderError as e:
         if schema is None or ("response_format" not in str(e) and "parameters" not in str(e)):
@@ -365,6 +369,7 @@ def chat(
             system=system,
             timeout=timeout,
             retry_timeouts=True,
+            fallback=fallback,
         )
     if rec["finish_reason"] == "length":
         raise BadReply(f"reply cut off at {max_tokens} tokens (call {rec['id']}): answer more briefly")

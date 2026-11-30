@@ -283,8 +283,9 @@ def cmd_doctor(a: argparse.Namespace) -> int:
         checks_.append({"check": f"executor {ex}", "ok": True, "detail": detail if ok else f"not used ({detail})"})
     for r in ROLES:
         rr = role(r)
-        ex = executors.resolve(rr)
+        ex, fallback = executors.resolution(rr)
         ok = ex != "openrouter" or known is None or rr.model in known
+        free = ex in executors.SUBSCRIPTION and executors.billing_of(ex) == "subscription"
         add(
             f"model {r}",
             ok,
@@ -292,12 +293,13 @@ def cmd_doctor(a: argparse.Namespace) -> int:
             + (" (overridden)" if rr.overridden else "")
             + f" via {ex}"
             + (
-                ""
-                if ex not in executors.SUBSCRIPTION
-                else " (subscription)"
-                if executors.billing_of(ex) == "subscription"
-                else " (billed per token to the CLI's login: counts against the budget)"
+                " (subscription: costs no money)"
+                if free
+                else f" (paid: about ${rr.usd_estimate:.2f} per call"
+                + ("; the CLI's login bills per token" if ex in executors.SUBSCRIPTION else "")
+                + ")"
             )
+            + (f". FALLBACK: {fallback}, so this role is paid" if fallback else "")
             + ("" if ok else ": not offered"),
             f"set DREAMS_MODEL_{r.upper()} to a model OpenRouter offers",
         )

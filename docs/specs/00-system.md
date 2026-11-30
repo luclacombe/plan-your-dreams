@@ -101,7 +101,7 @@ for the model's family (`codex` is never picked this way).
 |---|---|---|---|
 | `claude` | Claude models, through headless Claude Code (`claude -p`) on the user's Claude login | the user's subscription | default for Claude models when the CLI is logged in |
 | `codex` | OpenAI models, through `codex exec` on a ChatGPT plan | the user's subscription | experimental and unconfined (a read-only sandbox still lets the agent read any file, and its config loads); only with an explicit `DREAMS_EXECUTOR[_<ROLE>]=codex`; a seam with a test double, untested against the real CLI |
-| `openrouter` | every model | per call, from the key | default for everything else, and the fallback |
+| `openrouter` | every model | per call, from the key | default for everything else, and the fallback (never a silent one, see below) |
 
 Why: a user who already pays for Claude or ChatGPT should not pay again per token for the same model, and Opus reads
 are the plan reader's main cost. The claude executor keeps each call lean (its own short system prompt instead of
@@ -117,7 +117,14 @@ its calls are recorded as `billing: api` and reserve and settle against the run 
 
 The executor is part of what is measured: eval results record each role's executor, a calibration entry matches only
 the same model, executor and prompt, and a cached card answer is reused only from the same executor. `dreams doctor`
-shows which executor each role uses.
+shows which executor each role uses and whether that costs money.
+
+**No silent paid fallback.** When a role prefers a subscription executor and it is unavailable (the `claude` CLI
+missing or logged out), its calls go to OpenRouter and cost money. That is announced once per role and process on
+stderr (the role, the reason, that calls are now paid and the estimated cost per call), recorded as `fallback` in every
+call record it covers, and shown by `dreams doctor` ("FALLBACK ... paid"). Forcing an executor with
+`DREAMS_EXECUTOR[_<ROLE>]` is a choice, not a fallback. A failed call never overwrites a good cached task card: its
+failure is written to `tasks/<id>.failed` and the card and its answer stay as they were.
 
 **Every call is a record.** Whatever the executor, `calls/<id>.json` holds the full request text, input file hashes, parameters, the reply,
 the model that actually served it, the generation id, token usage, real cost and latency, and is written even when

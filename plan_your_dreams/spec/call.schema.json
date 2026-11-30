@@ -208,6 +208,17 @@
     "subscription"
    ]
   },
+  "fallback": {
+   "anyOf": [
+    {
+     "type": "string",
+     "description": "why this paid call ran: the role's preferred subscription executor was unavailable"
+    },
+    {
+     "type": "null"
+    }
+   ]
+  },
   "latency_s": {
    "type": "number",
    "minimum": 0

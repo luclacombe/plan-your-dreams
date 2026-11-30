@@ -632,6 +632,9 @@ S["call"] = schema(
         "usd_equiv": nullable(nonneg(description="API-equivalent cost of a subscription call (not spent)")),
         "executor": enum(EXECUTORS),
         "billing": enum(["api", "subscription"]),
+        "fallback": nullable(
+            s(description="why this paid call ran: the role's preferred subscription executor was unavailable")
+        ),
         "latency_s": nonneg(),
         "attempt": integer(minimum=1),
         "error": nullable(s()),

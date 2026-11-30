@@ -86,6 +86,35 @@ def test_without_a_logged_in_cli_claude_models_fall_back_to_openrouter(monkeypat
     assert executors.executor_of("plan_reader") == "openrouter"
 
 
+def test_a_fallback_to_a_paid_executor_is_visible_once_per_role_and_recorded(
+    run: Run, fake, monkeypatch, capsys
+) -> None:
+    monkeypatch.delenv("DREAMS_EXECUTOR", raising=False)
+    monkeypatch.setattr(executors, "_WARNED", set())
+    monkeypatch.setattr(executors, "_available", lambda ex: (ex == "openrouter", "claude CLI not found"))
+    r = models.role("plan_reader")
+    assert executors.resolution(r) == ("openrouter", "claude unavailable (claude CLI not found)")
+    assert executors.resolution(models.role("plan_verifier")) == ("openrouter", None)  # never had a subscription
+    fake.replies = ["one", "two", "three"]
+    first = executors.chat(run, "plan_reader", "hi", stage="plan", ref="a")
+    executors.chat(run, "plan_reader", "hi again", stage="plan", ref="b")
+    executors.chat(run, "plan_verifier", "hi", stage="plan", ref="c")
+    err = capsys.readouterr().err
+    assert err.count("warning: role plan_reader") == 1 and "claude CLI not found" in err and "PAID" in err
+    assert "plan_verifier" not in err
+    rec = spec.load(run.path("calls", f"{first.call_id}.json"), "call")
+    assert rec["executor"] == "openrouter" and rec["fallback"] == "claude unavailable (claude CLI not found)"
+    recs = [read_json(p) for p in sorted(run.path("calls").glob("*.json"))]
+    assert [x["fallback"] for x in recs if x["ref"] == "c"] == [None]
+
+
+def test_forcing_openrouter_is_a_choice_not_a_fallback(claude_cli, monkeypatch) -> None:
+    monkeypatch.setenv("DREAMS_EXECUTOR", "openrouter")
+    assert executors.resolution(models.role("plan_reader")) == ("openrouter", None)
+    monkeypatch.delenv("DREAMS_EXECUTOR")
+    assert executors.resolution(models.role("plan_reader")) == ("claude", None)
+
+
 def test_cli_model_ids() -> None:
     assert executors.cli_model("anthropic/claude-opus-5.5", "claude") == "claude-opus-5-5"
     assert executors.cli_model("openai/gpt-5.6-sol", "codex") == "gpt-5.6-sol"
