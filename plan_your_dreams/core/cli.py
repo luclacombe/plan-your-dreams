@@ -291,7 +291,13 @@ def cmd_doctor(a: argparse.Namespace) -> int:
             rr.model
             + (" (overridden)" if rr.overridden else "")
             + f" via {ex}"
-            + (" (subscription)" if ex in executors.SUBSCRIPTION else "")
+            + (
+                ""
+                if ex not in executors.SUBSCRIPTION
+                else " (subscription)"
+                if executors.billing_of(ex) == "subscription"
+                else " (billed per token to the CLI's login: counts against the budget)"
+            )
             + ("" if ok else ": not offered"),
             f"set DREAMS_MODEL_{r.upper()} to a model OpenRouter offers",
         )
