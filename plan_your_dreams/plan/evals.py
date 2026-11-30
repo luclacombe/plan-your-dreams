@@ -27,6 +27,8 @@ import traceback
 from pathlib import Path
 from typing import Any
 
+from shapely.geometry import LineString, Point
+
 from plan_your_dreams.core.evals import Eval
 from plan_your_dreams.core.runfolder import BudgetExceeded, Run
 from plan_your_dreams.core.tasks import TaskFailed
@@ -271,6 +273,16 @@ def real_eval(run: Run, items: list[dict[str, Any]], verify: bool = False) -> tu
             for k, x in res.steps.items():
                 px = RS.from_plan(x, (w, h)) if k == "plan" else RS.from_reading(x)
                 row[k] = RS.score(px, truth, ann, region=it.get("region"), groups=groups)
+            # the confirm step, with a user who answers the door and window questions truthfully (the gate counts
+            # doors after the confirm step): held entries they would confirm are built, removals they would accept
+            # are made; every other question keeps its default
+            sim = simulate_answers(res.plan, truth)
+            plan_c, *_ = P2.finish(res.measured, res.px_per_m or 100.0, res.left, source=res.plan.get("source"),
+                                   scale=res.scale, answers=sim)  # fmt: skip
+            row["confirmed"] = RS.score(
+                RS.from_plan(plan_c, (w, h)), truth, ann, region=it.get("region"), groups=groups
+            )
+            row["confirmed"]["answers"] = len(sim)
             row["plan"].update(
                 plan_errors=len(checks.plan_errors(res.plan)),
                 questions=len(res.plan.get("questions") or []),
@@ -292,6 +304,35 @@ def real_eval(run: Run, items: list[dict[str, Any]], verify: bool = False) -> tu
     out["reads"] = reads
     out.update(extra)
     return out, {"plan_reader_v2": RD.prompt_sha256()}
+
+
+def simulate_answers(plan: dict, truth: dict) -> dict[str, str]:
+    """a truthful user's answers to the plan's door and window questions, from the truth (page px): a held door is
+    confirmed when a true door is within 0.5 m, a proposed door removal accepted when none is; a held window is
+    confirmed when true glazing is within 0.3 m."""
+    ppm = float(truth["px_per_m"])
+    tdoors = [o["at"] for o in truth["doors"] if o["kind"] in RS.DOORS]
+    glass = [LineString([w["a"], w["b"]]) for w in truth["windows"]]
+    out: dict[str, str] = {}
+    for q in plan.get("questions") or []:
+        prop = q.get("proposal") or {}
+        item = prop.get("item")
+        if not isinstance(item, dict):
+            continue
+        if prop.get("list") == "doors" and item.get("at") is not None:
+            near = any(math.dist(item["at"][:2], t) <= 0.5 * ppm for t in tdoors)
+            if prop.get("action") == "remove":
+                out[q["id"]] = "keep it" if near else "remove it"
+            else:
+                out[q["id"]] = "yes" if near else "no"
+        elif prop.get("list") == "windows" and item.get("a") is not None and item.get("b") is not None:
+            mid = Point((item["a"][0] + item["b"][0]) / 2, (item["a"][1] + item["b"][1]) / 2)
+            near = any(g.distance(mid) <= 0.3 * ppm for g in glass)
+            if prop.get("action") == "remove":
+                out[q["id"]] = "keep it" if near else "remove it"
+            else:
+                out[q["id"]] = "yes" if near else "no"
+    return out
 
 
 def _real(run: Run, dataset: Path) -> tuple[dict[str, Any], dict[str, str]]:

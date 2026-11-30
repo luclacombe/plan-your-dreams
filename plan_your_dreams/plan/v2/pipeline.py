@@ -23,7 +23,7 @@ from plan_your_dreams.plan.v2 import checks as K
 from plan_your_dreams.plan.v2 import read as RD
 from plan_your_dreams.plan.v2 import register as G
 
-STEPS = ["read", "frame", "walls", "openings", "rooms", "checked", "verified", "plan"]
+STEPS = ["read", "frame", "walls", "openings", "rooms", "checked", "verified", "plan", "confirmed"]
 
 
 @dataclass
@@ -38,6 +38,7 @@ class Result:
     removed: list[str] = field(default_factory=list)
     verify: dict = field(default_factory=dict)
     measured: dict = field(default_factory=dict)  # the reading after measure (and verify), before checks
+    left: list[dict] = field(default_factory=list)  # verify's open differences (questions, some with proposals)
 
 
 def measure(
@@ -228,6 +229,7 @@ def run_code(
     plan, built, findings, removed = finish(cur, ppm or 100.0, source=source, scale=scale, answers=answers)
     steps["checked"] = built
     vinfo: dict[str, Any] = {}
+    left: list[dict] = []
     if verify and run is not None:
         from plan_your_dreams.plan.v2 import verify as VF
 
@@ -236,5 +238,5 @@ def run_code(
         steps["verified"] = built
     steps["plan"] = plan
     res = Result(plan, steps, ppm, scale, frame, findings, notes, removed, vinfo)
-    res.measured = cur
+    res.measured, res.left = cur, left
     return res

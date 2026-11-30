@@ -248,6 +248,9 @@ def to_plan(
         if o.get("at") is None or o.get("held"):
             continue
         h = host(m(o["at"]), 0.15)
+        if h is None and o.get("confirmed"):  # a confirmed door with no wall around it gets a short one
+            walls.append(_stub_wall(walls, m(o["at"]), float(o.get("width_px") or 0.85 * k) / k, len(walls)))
+            h = host(m(o["at"]), 0.15)
         if h is None:
             lost.append(f"door at {m(o['at'])} has no wall within 0.15 m: left out")
             continue
@@ -305,6 +308,7 @@ def to_plan(
                     "prov": {"src": "vision", "conf": 0.7},
                 }
             )
+    _trim_windows(plan)
     _fix_swings(plan)
 
     # fixtures, structure, light points
@@ -390,6 +394,51 @@ def to_plan(
 def _has_word(text: Any, keys: tuple[str, ...]) -> bool:
     w = vocab.words(str(text or "")).split("_")
     return any(k in w for k in keys)
+
+
+def _stub_wall(walls: list[dict], at: tuple[float, float], width: float, n: int) -> dict:
+    """a short wall for a confirmed door that no wall reaches: along the nearest wall's direction, 0.2 m longer than
+    the door."""
+    best = min(walls, key=lambda w: LineString([w["a"], w["b"]]).distance(Point(at)), default=None)
+    if best is not None:
+        L = math.dist(best["a"], best["b"]) or 1.0
+        u = ((best["b"][0] - best["a"][0]) / L, (best["b"][1] - best["a"][1]) / L)
+    else:
+        u = (1.0, 0.0)
+    h = width / 2 + 0.1
+    return {
+        "id": f"w{n + 1}",
+        "a": [round(at[0] - u[0] * h, 4), round(at[1] - u[1] * h, 4)],
+        "b": [round(at[0] + u[0] * h, 4), round(at[1] + u[1] * h, 4)],
+        "thickness": 0.1,
+        "kind": "interior",
+        "prov": {"src": "user", "conf": 0.6, "note": "added for a confirmed door"},
+    }
+
+
+def _trim_windows(plan: dict) -> None:
+    """a window read across a door in the same wall (a glazed front with a glass door in it) gives way to the door:
+    it keeps the parts either side, or goes when nothing useful is left. Before, the plan's repair dropped
+    whichever of the two it trusted less, sometimes the door."""
+    doors = [o for o in plan["openings"] if o["kind"] != "window"]
+    keep = []
+    for o in plan["openings"]:
+        if o["kind"] != "window":
+            keep.append(o)
+            continue
+        pieces = [geom.opening_span(o)]
+        for d in doors:
+            if d["wall"] != o["wall"]:
+                continue
+            d0, d1 = geom.opening_span(d)
+            pieces = [
+                q for a0, a1 in pieces for q in ((a0, min(a1, d0 - 0.02)), (max(a0, d1 + 0.02), a1)) if q[1] > q[0]
+            ]
+        pieces = [q for q in pieces if q[1] - q[0] >= 0.3]
+        for i, (a0, a1) in enumerate(pieces):
+            keep.append({**o, "id": o["id"] if i == 0 else f"{o['id']}_{i + 1}", "at": round((a0 + a1) / 2, 3),
+                         "width": round(a1 - a0, 3)})  # fmt: skip
+    plan["openings"] = keep
 
 
 def _kitchen_runs(plan: dict, b: tuple[float, float, float, float]) -> list[tuple[float, float, float, float]]:

@@ -173,6 +173,7 @@ def after_checks(findings: list[Any], answers: dict[str, Any], fid: Any) -> list
         elif f.proposal and e is not None:
             if a in YES:
                 e.pop("held", None)
+                e["confirmed"] = True
         else:
             applied = False  # free text: the host agent edits plan.json
         records.append({"id": q, "text": f.question, "answer": answers[q], "applied": applied})

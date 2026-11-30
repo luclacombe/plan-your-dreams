@@ -750,12 +750,44 @@ def extend_to_doors(rd: dict, ppm: float) -> dict:
 
 def walls_for_doors(rd: dict, ppm: float, notes: Notes | None = None) -> dict:
     """a door read where no wall was read gets the wall it sits in: along the axis on which walls stand close on
-    both sides of it, from one to the other (models sometimes report the door of a short wall and not the wall)."""
+    both sides of it, from one to the other (models sometimes report the door of a short wall and not the wall).
+    A door read a little off the line of a wall that stops short of it (up to 0.5 m across) is moved onto that
+    line, and the wall continues through it to the next wall."""
     out = copy.deepcopy(rd)
     ws = _walls(out)
     added = 0
     ts = sorted(float(w.get("thickness_px") or 0) for w in ws if w.get("thickness_px"))
     t_in = ts[len(ts) // 4] if ts else 0.1 * ppm  # a thin wall of this drawing
+
+    def span(p: np.ndarray, u: np.ndarray, half: float) -> tuple[float, np.ndarray, np.ndarray] | None:
+        ends = []
+        for sgn in (1, -1):
+            d = u * sgn
+            hit = None
+            for w in ws:
+                a, b = _xy(w["a"]), _xy(w["b"])
+                L = float(np.linalg.norm(b - a))
+                if L < 1e-6:
+                    continue
+                x = _line_x(p, d, a, b - a)
+                cands = []
+                if x is not None:
+                    on = float(np.dot(x - a, (b - a) / L))
+                    if -0.05 * ppm <= on <= L + 0.05 * ppm:
+                        cands.append(x)
+                else:  # a wall on the same line: its nearer end stops the ray
+                    off = abs(float(d[0] * (a - p)[1] - d[1] * (a - p)[0]))
+                    if off <= max(2.0, float(w.get("thickness_px") or 0) / 2):
+                        cands += [a, b]
+                for x in cands:
+                    t = float(np.dot(x - p, d))
+                    if half * 0.8 <= t <= half + 1.2 * ppm and (hit is None or t < hit[0]):
+                        hit = (t, x)
+            ends.append(hit)
+        if all(ends):
+            return (ends[0][0] + ends[1][0], ends[0][1], ends[1][1])  # type: ignore[index]
+        return None
+
     for o in out.get("doors") or []:
         if o.get("at") is None:
             continue
@@ -765,28 +797,29 @@ def walls_for_doors(rd: dict, ppm: float, notes: Notes | None = None) -> dict:
         half = float(o.get("width_px") or 0.85 * ppm) / 2
         best = None
         for u in (np.array([1.0, 0.0]), np.array([0.0, 1.0])):
-            ends = []
-            for sgn in (1, -1):
-                hit = None
-                for w in ws:
-                    a, b = _xy(w["a"]), _xy(w["b"])
-                    x = _line_x(p, u * sgn, a, b - a)
-                    if x is None:
-                        continue
-                    t = float(np.dot(x - p, u * sgn))
-                    L = float(np.linalg.norm(b - a))
-                    on = float(np.dot(x - a, (b - a) / max(L, 1e-9)))
-                    ok = half * 0.8 <= t <= half + 1.2 * ppm and -0.05 * ppm <= on <= L + 0.05 * ppm
-                    if ok and (hit is None or t < hit[0]):
-                        hit = (t, x)
-                ends.append(hit)
-            if all(ends):
-                span = ends[0][0] + ends[1][0]
-                if best is None or span < best[0]:
-                    best = (span, ends[0][1], ends[1][1])
+            sp = span(p, u, half)
+            if sp and (best is None or sp[0] < best[0]):
+                best = (*sp, p)
+        if best is None:  # off the line of a wall that stops short of the door
+            for w in ws:
+                a, b = _xy(w["a"]), _xy(w["b"])
+                L = float(np.linalg.norm(b - a))
+                if L < 1e-6:
+                    continue
+                u = (b - a) / L
+                t = float(np.dot(p - a, u))
+                off = abs(float(u[0] * (p - a)[1] - u[1] * (p - a)[0]))
+                beyond = -t if t < 0 else t - L
+                if not (off <= 0.5 * ppm and 0 < beyond <= 1.5 * ppm):
+                    continue
+                q = a + u * t
+                sp = span(q, u, half)
+                if sp and (best is None or off < float(np.linalg.norm(best[3] - p))):
+                    best = (*sp, q)
         if best:
             ws.append({"a": list(best[2]), "b": list(best[1]), "thickness_px": t_in, "type": "interior",
                        "sure": False, "added_for_door": True})  # fmt: skip
+            o["at"] = [float(best[3][0]), float(best[3][1])]
             added += 1
     out["walls"] = ws
     if notes and added:

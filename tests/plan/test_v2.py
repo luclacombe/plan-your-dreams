@@ -4,6 +4,7 @@ plumbing, and the real-plan scoring."""
 from __future__ import annotations
 
 import copy
+import itertools
 from typing import Any
 
 import cv2
@@ -333,3 +334,32 @@ def test_a_wall_light_over_the_mirror_goes_to_the_wall_behind_the_basin() -> Non
     pt = {"id": "p1", "kind": "wall_light", "at": [2.6, 0.9], "room": "kitchen", "serves": "mirror"}
     B._at_host(plan, pt)
     assert pt["at"] == pytest.approx([2.0, 0.155], abs=0.01) and pt["height"] == B.WALL_LIGHT_OVER
+
+
+def test_a_door_no_wall_reaches_waits_for_the_user_then_gets_a_wall() -> None:
+    rd = copy.deepcopy(reading())
+    # a door read 0.7 m outside the right wall, where no wall stands
+    rd["doors"].append({"at": [770, 300], "width_px": 80, "between": ["room_b", "outside"], "kind": "hinged"})
+    res = P.run_code(rd, drawing())
+    q = next(q for q in res.plan["questions"] if "No wall was found" in q["text"])
+    assert q["default"] == "no"
+    n_doors, n_walls = len(res.plan["openings"]), len(res.plan["walls"])
+    res2 = P.run_code(rd, drawing(), answers={q["id"]: "yes"})
+    assert len(res2.plan["openings"]) == n_doors + 1 and len(res2.plan["walls"]) == n_walls + 1  # its own wall
+    assert checks.plan_errors(res2.plan) == []
+    # a door standing in the gap of a wall split at it is hosted: no question
+    assert not [q for q in P.run_code(reading(), drawing()).plan["questions"] if "No wall was found" in q["text"]]
+
+
+def test_a_window_read_across_a_door_gives_way_to_it() -> None:
+    from plan_your_dreams.plan.v2 import build as B
+
+    plan = {"openings": [
+        {"id": "o1", "kind": "window", "wall": "w1", "at": 2.0, "width": 3.0},
+        {"id": "o2", "kind": "glass_door", "wall": "w1", "at": 2.0, "width": 0.9},
+        {"id": "o3", "kind": "window", "wall": "w2", "at": 1.0, "width": 1.0},
+    ]}  # fmt: skip
+    B._trim_windows(plan)
+    spans = sorted((o["at"] - o["width"] / 2, o["at"] + o["width"] / 2) for o in plan["openings"] if o["wall"] == "w1")
+    assert len(spans) == 3 and all(b <= c for (_, b), (c, _) in itertools.pairwise(spans))
+    assert any(o["id"] == "o3" for o in plan["openings"])

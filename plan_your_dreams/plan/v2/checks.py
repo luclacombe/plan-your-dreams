@@ -14,6 +14,7 @@ import math
 from dataclasses import dataclass, field
 from typing import Any
 
+import numpy as np
 from shapely.geometry import LineString, Point, Polygon, box
 from shapely.ops import unary_union
 
@@ -85,6 +86,19 @@ def _side_rooms(polys: dict[str, Polygon], a: Any, b: Any, reach: float) -> tupl
     return out[0], out[1]
 
 
+def _in_wall(p: Point, half: float, w: dict, tol: float) -> bool:
+    """a door at p (half its width) stands in wall w: on the wall's line and over it, or in a gap at its end."""
+    a, b = np.array(w["a"][:2], float), np.array(w["b"][:2], float)
+    L = float(np.linalg.norm(b - a))
+    if L == 0:
+        return False
+    u = (b - a) / L
+    d = np.array([p.x, p.y]) - a
+    off = abs(float(d[0] * u[1] - d[1] * u[0])) - float(w.get("thickness_px") or 0) / 2
+    t = float(d @ u)
+    return off <= tol and -half - tol <= t <= L + half + tol
+
+
 def check(rd: dict, ppm: float) -> list[Finding]:
     """run every rule; mutates rd (held / dropped flags, fixed kinds, snapped light points)."""
     f: list[Finding] = []
@@ -128,6 +142,18 @@ def check(rd: dict, ppm: float) -> list[Finding]:
             o["held"] = True
             f.append(Finding("door_joins", f"a door with {b[0]} on both sides", "held", tuple(o["at"]),
                              f"Which two spaces does the door at this position join? (read as {b[0]} on both sides)", 0.6, entry=o))  # fmt: skip
+    # a door needs a wall to stand in: one with none around it (read off its wall, or in a gap no wall reaches) is
+    # not built until someone confirms it; then it gets a short wall of its own
+    for o in doors:
+        if o.get("held") or o.get("confirmed"):
+            continue
+        p, half = Point(o["at"]), float(o.get("width_px") or 0) / 2
+        near = any(_in_wall(p, half, w, m(0.15)) for w in walls if not w.get("held"))
+        if not near:
+            o["held"] = True
+            f.append(Finding("door_wall", "a door with no wall around it", "held", tuple(o["at"]),
+                             "Is there a door here? No wall was found around it.", 0.6,
+                             proposal={"list": "doors", "item": dict(o)}, entry=o))  # fmt: skip
     fronts = [o for o in doors if vocab.door_kind(o.get("kind", "")) == "front_door" and not o.get("held")]
     if len(fronts) > 1:
         hallish = lambda o: any(

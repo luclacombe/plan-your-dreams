@@ -18,9 +18,10 @@ from typing import Any
 from PIL import Image
 
 from plan_your_dreams import spec
+from plan_your_dreams.build import check as bcheck
 from plan_your_dreams.build import post
 from plan_your_dreams.build.scene import build_scene
-from plan_your_dreams.core import tools
+from plan_your_dreams.core import geom, tools
 from plan_your_dreams.core.runfolder import InputError, Run, write_json
 from plan_your_dreams.spec import checks
 
@@ -50,6 +51,22 @@ def load_specs(run: Run) -> dict[str, Any]:
     return specs
 
 
+def report_check(run: Run, specs: dict[str, Any], scene: Any) -> dict[str, Any]:
+    """the build check (build/check.py): the built scene from above against plan.json, in work/build/."""
+    plan = geom.normalize(specs["plan"])["plan"]
+    res = bcheck.check(plan, scene)
+    write_json(run.path("work", "build", "check.json"), res)
+    run.path("work", "build", "check.md").write_text(bcheck.markdown(res), encoding="utf-8")
+    bcheck.topview(plan, scene, run.path("work", "build", "topview.png"))
+    if res["ok"]:
+        print("build check: every plan entry is built where and as the plan says")
+    else:
+        print(f"build check: {len(res['mismatches'])} mismatch(es) with plan.json (work/build/check.md)")
+        for m in res["mismatches"][:10]:
+            print(f"  {m}")
+    return res
+
+
 def run(run: Run, shots: list[str] | None = None, gpu: bool = False, samples: int | None = None, **opts: Any) -> None:
     t0 = time.time()
     specs = load_specs(run)
@@ -61,6 +78,7 @@ def run(run: Run, shots: list[str] | None = None, gpu: bool = False, samples: in
     todo = shots or known
     for w in scene.warnings:
         print(f"warning: {w}")
+    report_check(run, specs, scene)
     write_json(run.path("build", "scene.json"), scene.to_json())
     job = {
         "scene": str(run.path("build", "scene.json")),

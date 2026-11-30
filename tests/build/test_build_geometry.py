@@ -284,3 +284,35 @@ def test_camera_conventions():
     assert fwd == pytest.approx([0, 1, 0]) and right == pytest.approx([1, 0, 0]) and up == pytest.approx([0, 0, 1])
     right, up, fwd = post.camera_basis({"heading": 0.0, "pitch": 30.0})
     assert fwd[2] == pytest.approx(0.5) and up[2] == pytest.approx(math.cos(math.radians(30)))
+
+
+def test_the_build_check_passes_on_the_sample_and_catches_what_is_missing(specs, tmp_path):
+    from plan_your_dreams.build import check
+
+    plan = geom.normalize(specs["plan"])["plan"]
+    sc = build_scene(specs)
+    res = check.check(plan, sc)
+    assert res["ok"], res["mismatches"]
+    check.topview(plan, sc, tmp_path / "top.png")
+    assert (tmp_path / "top.png").exists()
+    # a scene that lost a fixture, a wall and a window's glass, and grew a stray wall, is caught
+    broken = copy.copy(sc)
+    wall = next(o.ref for o in sc.objects if o.kind == "wall")
+    windows = {o["id"] for o in plan["openings"] if o["kind"] == "window"}
+    glass = next(o for o in sc.objects if o.kind == "glass" and o.opening in windows)
+    fixture = specs["plan"]["fixtures"][0]["id"]
+    broken.objects = [o for o in sc.objects if o.ref not in (wall, fixture) and o is not glass]
+    from plan_your_dreams.build.mesh import prism
+
+    stray = Obj(
+        "plan",
+        "w_stray",
+        "wall",
+        "stray",
+        "seg",
+        pieces=[sc.objects[0].pieces[0].__class__(prism([(2, 2), (3.5, 2), (3.5, 2.1), (2, 2.1)], 0, 2.6), (1, 1, 1))],
+    )
+    broken.objects.append(stray)
+    msgs = "\n".join(check.check(plan, broken)["mismatches"])
+    assert f"wall {wall}: not built" in msgs and f"{fixture}: not built" in msgs
+    assert f"window {glass.opening}: no glass" in msgs and "where the plan has none" in msgs and "w_stray" in msgs
