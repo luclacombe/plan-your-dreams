@@ -117,7 +117,8 @@ calibration.
 ## Results
 
 Measured 27-30 Nov 2026. Each eval writes a result file to [`evals/results/`](evals/results/) with the git commit,
-dataset hash, models, prompt hashes and cost.
+dataset hash, models, prompt hashes and cost. Result files written before this repository went public (up to 30 Nov
+2026) name commits from the private history before it was cleaned for release; those ids do not exist here.
 
 ![One automatic run on the sample drawing](docs/img/sample-run.jpg)
 
