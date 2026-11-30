@@ -225,11 +225,15 @@ class ShotState:
 
 
 def rank(a: dict[str, Any]) -> tuple:
-    """better first (as a max key): passes, fixable, fewer majors, fewer minors, higher score, steadier framing."""
+    """better first (as a max key): judged before unjudged, then passes, fixable, fewer majors, fewer minors, higher
+    score, steadier framing. An unjudged paint (it failed the framing check, or the judge never answered) stores 0
+    majors because nothing was counted; it must never beat a judged paint that has some."""
     v = a.get("verdict") or {}
     minors = sum(p["severity"] == "minor" for p in v.get("problems", []))
     f = a["framing"]
     return (
+        a.get("verdict") is not None,
+        bool(f["ok"]),
         a["x_status"] == "pass",
         a["x_status"] == "small",
         -a.get("majors", 99),
@@ -344,7 +348,11 @@ def attempt(ctx: ShotCtx, st: ShotState, kind: str, parent: dict[str, Any] | Non
         "x_left_out": left_out,
     }
     if not fr["ok"]:
-        a["x_why"] = "framing" if reply.aspect_ok else f"aspect {reply.raw_size}"
+        a["x_why"] = (
+            f"framing check failed: {framing.describe(fr)}; not judged"
+            if reply.aspect_ok
+            else f"aspect check failed: the image came back as {reply.raw_size}, not the camera's shape; not judged"
+        )
     elif verdict is None:
         a["x_why"] = UNAVAILABLE if isinstance(stop, JudgeUnavailable) else UNJUDGED if stop else "judge failed"
     st.add(attempt=a)
@@ -485,11 +493,48 @@ class Budget:
             self.held = max(0.0, self.held - usd)
 
 
+def _in_view(o: dict[str, Any]) -> bool:
+    """an object whose projected box (not clipped to the frame) overlaps the frame; no box: wholly behind the camera."""
+    b = o.get("bbox")
+    return bool(b) and b[2] > 0 and b[0] < 1 and b[3] > 0 and b[1] < 1
+
+
+def semantic_inputs(ctx: ShotCtx) -> dict[str, Any]:
+    """everything that decides what this view should look like and how it is prompted, as data: the camera, the
+    objects in the frame with their geometry and their spec entries, the rooms they stand in, the style and the view
+    outside. No rendered pixels: the clay is not byte-identical between two renders of the same scene, so hashing it
+    would repaint a view whose inputs did not change. Object keys are left out too (they renumber when any object is
+    added), and so are objects outside the frame (they cannot change this picture)."""
+    meta, sc = ctx.passes.meta, ctx.scene
+    objs = sorted(
+        (
+            {k: o.get(k) for k in ("spec", "ref", "part", "side", "seg", "opening", "kind", "room", "glass")}
+            | {k: o.get(k) for k in ("dist", "bbox", "center")}
+            | {"entry": sc.entry_of(o["spec"], o.get("ref"))}
+            for o in meta["objects"]
+            if _in_view(o)
+        ),
+        key=lambda o: json.dumps(o, sort_keys=True),
+    )
+    rooms = {r for r in [ctx.shot.get("room"), *(o["room"] for o in objs)] if r and r != "outside"}
+    return {
+        "shot": {k: ctx.shot.get(k) for k in ("room", "at", "eye", "heading", "pitch", "lens", "kind", "doors")},
+        "camera": meta["camera"],
+        "resolution": meta["resolution"],
+        "depth": meta["depth"],
+        "objects": objs,
+        "rooms": {r: sc.room(r) for r in sorted(rooms)},
+        "style": sc.style,
+        "view_outside": (sc.site.get("context") or {}).get("view"),
+    }
+
+
 def fingerprint(ctx: ShotCtx) -> str:
-    files = [ctx.passes.folder / "objects.json", ctx.passes.file("clay"), ctx.passes.file("lines")]
+    """identifies this view's inputs: the old attempts of a view are kept while it stays the same (spec 04, 4)."""
     blob = {
-        "passes": [sha256_path(f) for f in files],
-        "prompt": sha256_bytes(ctx.prompts[1].text.encode()),
+        "inputs": semantic_inputs(ctx),
+        "prompt_rules": sha256_bytes("\n".join([C.RULES, C.RULES_LEFT_OUT, C.RULES_LAMPS, C.FRAMING]).encode()),
+        "edit_prompt": sha256_bytes(FIX_PROMPT.encode()),
         "judge": judge.prompt_sha256(),
         "painter": get_role("painter").model,
         "judge_model": get_role("judge").model,

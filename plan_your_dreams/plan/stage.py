@@ -82,7 +82,7 @@ def run_v2(run: Run, src: str, page: int, legend: str | None) -> None:
     run.save("plan.json", res.plan)
 
 
-def checkpoint(run: Run) -> str:
+def checkpoint_hint(run: Run) -> str:
     """what guided mode says when it pauses after this stage: where the check page is and how to answer."""
     from plan_your_dreams.plan.v2 import answers, confirm
 

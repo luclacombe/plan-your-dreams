@@ -27,8 +27,13 @@ NAME = "design"
 IMAGE_EXT = {".png", ".jpg", ".jpeg", ".webp"}
 
 
+ANSWERS = ["work/design/look.json", "work/design/furniture_edits.json"]  # the designer cards' answers
+
+
 def inputs(run: Run) -> list[str]:
-    return ["plan.json", "input/brief.md", "input/refs"]
+    # the answers are inputs too: an answer the host or the person edits after it was accepted must make the stage
+    # run again (the card re-checks it), and the stages that read furnish.json follow through its hash
+    return ["plan.json", "input/brief.md", "input/refs", *ANSWERS]
 
 
 def outputs(run: Run) -> list[str]:

@@ -7,7 +7,7 @@ import math
 from pathlib import Path
 from typing import Any
 
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFont
 
 from plan_your_dreams.core import geom
 
@@ -81,7 +81,7 @@ def render_topdown(plan: dict, furnish: dict | None, shots: dict | None, path: P
         d.line([px(tuple(c)), px(tip)], fill=(30, 30, 30), width=2)
         d.text(px(tuple(c)), it["kind"][:10], fill=COLORS["text"], anchor="mm")
     marks = []
-    for s in (shots or {}).get("shots", []):
+    for n, s in enumerate((shots or {}).get("shots", []), 1):
         hfov = 2 * math.degrees(math.atan(sensor_mm / 2 / s["lens"]))
         at = tuple(s["at"])
         arc = [-hfov / 2 + hfov * i / 12 for i in range(13)]
@@ -93,11 +93,13 @@ def render_topdown(plan: dict, furnish: dict | None, shots: dict | None, path: P
             for a in arc
         ]
         poly(pts, (*COLORS["cone"], 55), (*COLORS["cone"], 200), top=True)
-        marks.append((px(at), s["id"]))
+        marks.append((px(at), n, s["id"]))
     img = Image.alpha_composite(img, glass)
     d = ImageDraw.Draw(img)
-    for (x, y), label in marks:
-        d.ellipse([x - 4, y - 4, x + 4, y + 4], fill=COLORS["cone"])
-        d.text((x + 6, y - 12), label, fill=COLORS["cone"])
+    font = ImageFont.load_default(size=13)
+    for (x, y), n, label in marks:  # numbered like the views in the report: the order of shots.json
+        d.ellipse([x - 9, y - 9, x + 9, y + 9], fill=COLORS["cone"], outline=(255, 255, 255))
+        d.text((x, y), str(n), fill=(255, 255, 255), anchor="mm", font=font)
+        d.text((x + 12, y - 8), label, fill=COLORS["cone"], font=font)
     path.parent.mkdir(parents=True, exist_ok=True)
     img.convert("RGB").save(path)

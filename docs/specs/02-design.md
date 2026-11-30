@@ -12,8 +12,11 @@ cameras go. Two stages (interface in `core/stages.py`):
   `dreams cameras <run> [--shots FILE]`. User-directed cameras are kept as given.
 
 Options become input files so reruns stay make-like: `--style` writes a `style: NAME` line into `input/brief.md`,
-and `--shots` copies the file to `input/shots.json`, which the cameras stage reads. Diagnostics (the top-down
-review image) go to `work/design/`.
+and `--shots` copies the file to `input/shots.json`, which the cameras stage reads. Diagnostics go to `work/`:
+`work/design/topdown.png` (furniture, no cameras) and `work/cameras/cameras.png` (furniture and the cameras, numbered
+like the views in the report). The camera picture is redrawn from the `shots.json` that is there every time the
+stage is asked for (ran, up to date or provided), so a hand edit of `shots.json` shows after `dreams cameras <run>`;
+the stage output and the guided pause after `cameras` say where `shots.json` (the run root) and the picture are.
 
 ## Layers
 
@@ -51,6 +54,11 @@ extra context never changes the plan reading. Guided mode pauses after `plan` (c
 the stage raises `TaskPending` (exit 3), the host answers with `dreams task show/done`, and the rerun checks the
 answers like any other.
 
+The answer files (`work/design/look.json`, `work/design/furniture_edits.json`) are inputs of the stage. To revise an
+answer after it was accepted, edit its file and run again: the stage reruns and re-checks the edited answer (no
+`--force`, no card reset), and only the stages that read `site.json`, `style.json` or `furnish.json` rerun after it,
+because they are judged by those files' hashes.
+
 Kinds come from the shared registry `spec/kinds.json` (54 kinds): category, default size, front, the only legal
 part names, whether it stands against a wall, clearance, and whether a camera may stand inside it. The builder makes
 the same kinds, so design and builder cannot drift apart. Changes to `kinds.json` go through the orchestrator.
@@ -74,8 +82,13 @@ Planner:
    furniture: share of the room floor seen, key items in frame (bed, sofa, kitchen run ...), heading within about 15
    degrees of a wall axis, at least `checks.MIN_LEAF_CLEARANCE` (0.5 m) from open leaves and columns, not inside a
    solid item, penalties for a near occluder at a frame edge and for slivers of other rooms.
-4. Pick at least one shot per room (tiny rooms such as a storage cupboard may be skipped with a reason), extra shots
-   for large or multi-use rooms. Record the score breakdown in `score`.
+4. Pick at least one shot per room, extra shots for large or multi-use rooms. Only a cupboard or unnamed leftover
+   under 4 m2, or anything under 1 m2, is skipped (with a reason): a bathroom, toilet or corridor of any size gets
+   a camera. Rooms under 6 m2 use the small-room camera: lens 14 or 16 mm, placed in a corner or just inside a
+   doorway (never mid-room), aimed across the longest diagonal, with the lens kept clear of fixtures and walls as far as
+   the room allows. Record the score breakdown in `score`.
+   A camera whose view is mostly wall (half the view or more looks at a wall closer than 1 m) or shows under 30% of
+   the room's floor gets a warning, planned or hand-placed.
 5. User-directed shots are copied unchanged and get `warnings` (for example "steep angle: less faithful").
 
 Not in v1: rescoring the chosen shots on their built ID pass and nudging the worst. It would loop cameras, build,

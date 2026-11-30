@@ -251,7 +251,11 @@ def _shot_block(s: Shot, st: dict[str, ParagraphStyle]) -> Any:
     if r is not None:
         lines, more = main_problems(r)
         if lines and s.outcome != "pass":
-            parts.append(Paragraph("What the judge found:", st["small"]))
+            chosen = next((a for a in r["attempts"] if a["file"] == r.get("chosen")), None)
+            judged = chosen is None or chosen["verdict"] is not None
+            parts.append(
+                Paragraph("What the judge found:" if judged else "Why this image was not judged:", st["small"])
+            )
             parts += [Paragraph("&bull; " + _t(x), st["body"]) for x in lines]
             if more:
                 parts.append(Paragraph(f"and {more} more.", st["small"]))
@@ -262,13 +266,16 @@ def _shot_block(s: Shot, st: dict[str, ParagraphStyle]) -> Any:
 
 
 def _rooms(d: Data, st: dict[str, ParagraphStyle]) -> list[Any]:
+    """a page per room, in the order of the views: the numbers on the cover list and the pages only ever go up. The
+    views of one room share a page; a room whose views are not next to each other in shots.json starts a new page
+    where its next views begin (never plan.json room order, which the view numbers do not follow)."""
     out: list[Any] = []
-    order = [r["id"] for r in d.plan["rooms"]]
-    rooms = sorted({s.shot["room"] for s in d.shots}, key=lambda r: order.index(r) if r in order else len(order))
-    for room in rooms:
-        group = [s for s in d.shots if s.shot["room"] == room]
-        out += [PageBreak(), Paragraph(_t(group[0].room_name), st["h1"])]
-        out += [_shot_block(s, st) for s in group]
+    previous = None
+    for s in d.shots:
+        if s.shot["room"] != previous:
+            out += [PageBreak(), Paragraph(_t(s.room_name), st["h1"])]
+            previous = s.shot["room"]
+        out.append(_shot_block(s, st))
     return out
 
 

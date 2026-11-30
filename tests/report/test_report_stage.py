@@ -90,6 +90,33 @@ def test_dreams_report_makes_pdf_and_review(rendered: Run) -> None:
     assert rendered.path("report", "review.html").exists()
 
 
+def test_pages_follow_the_view_numbers_not_the_room_order_of_plan_json(rendered: Run) -> None:
+    shots = rendered.load("shots")
+    shots["shots"].reverse()  # views numbered in a different order than the rooms are listed in plan.json
+    write_json(rendered.path("shots.json"), shots)
+    assert _run_cli("report", str(rendered.dir)) == 0
+    text = _text(rendered.path("report", "report.pdf"))[1]
+    numbers = [int(n) for n in re.findall(r"(?m)^(\d+)\. ", text)]
+    assert numbers == sorted(numbers) and len(numbers) >= 6, numbers
+    assert data.collect(rendered).shots[0].id == shots["shots"][0]["id"]
+
+
+def test_an_unjudged_framing_failure_says_what_failed(rendered: Run) -> None:
+    why = "framing check failed: the paint is zoomed out 12%, past the 5% limit; not judged"
+    r = _result("hall", "needs_look")
+    a = r["attempts"][0]
+    a.update(verdict=None, majors=0, x_status="big", x_why=why)
+    a["framing"] = {"zoom": 12.0, "dx": 0.0, "dy": 0.0, "ok": False}
+    r["problems"] = [{"severity": "major", "part": "view", "type": "framing", "item": "", "text": why}]
+    write_json(rendered.path("render", "living_to_kitchen", "result.json"), r | {"shot": "living_to_kitchen"})
+    assert _run_cli("report", str(rendered.dir)) == 0
+    _, text = _text(rendered.path("report", "report.pdf"))
+    flat = " ".join(text.split())
+    assert "Why this image was not judged" in flat and "zoomed out 12%, past the 5% limit; not judged" in flat
+    page = _page_data(rendered.path("report", "review.html").read_text(encoding="utf-8"))
+    assert page["shots"][1]["attempts"][0]["why"] == why
+
+
 def test_report_stage_is_make_like(rendered: Run) -> None:
     assert stages.run_stage(rendered, "report") == "ran"
     assert stages.run_stage(rendered, "report") == "up to date"

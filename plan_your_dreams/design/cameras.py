@@ -29,6 +29,7 @@ from plan_your_dreams.design.space import PASSAGES, Space, footprint, is_solid, 
 from plan_your_dreams.spec import checks
 
 NAME = "cameras"
+PICTURE = "work/cameras/cameras.png"  # the plan with the furniture and the numbered cameras, for the checkpoint
 
 LENSES = (16, 18, 20, 24)  # mm on a 36 mm sensor: 97, 91, 84 and 74 degrees across
 RESOLUTION = (1280, 720)
@@ -54,7 +55,14 @@ KEY_WEIGHT = {
     "outdoor_table": 1.5, "wardrobe": 1.0, "built_in": 1.0, "tall_unit": 1.0, "sideboard": 1.0, "bookshelf": 0.8,
     "bench": 0.7, "armchair": 0.6, "stair": 1.5,
 }  # fmt: skip
-SMALL = {"storage", "utility", "toilet", "other"}
+SMALL_ROOM = 6.0  # m2: below this a room gets the small-room camera (widest lens, corner or doorway, long diagonal)
+WIDE_LENSES = (14, 16)  # mm: 104 and 97 degrees across; the widest that still paints faithfully
+MIN_AREA = 1.0  # m2: below this there is nothing to photograph (a shaft, a sliver)
+UNPHOTOGRAPHED = {"storage", "other"}  # cupboards and unnamed leftovers are skipped below UNPHOTOGRAPHED_BELOW
+UNPHOTOGRAPHED_BELOW = 4.0
+NEAR_WALL = 1.0  # m: a wall this close fills the frame ...
+MOSTLY_WALL = 0.5  # ... and when it does across this share of the view the picture is mostly wall
+MIN_COVERAGE = 0.3  # share of the room's floor in view below which the camera is warned about
 
 
 def pretty(kind: str) -> str:
@@ -182,6 +190,7 @@ class Spot:
     at: geom.Vec
     kind: str  # corner, doorway, grid
     toward: float | None = None  # a heading worth trying (a doorway looks straight in)
+    diag: list[float] = field(default_factory=list)  # headings across the room's long diagonal (small rooms)
 
 
 @dataclass
@@ -240,29 +249,31 @@ class RoomPlanner:
             if eo.window
         ]
         self.win_pts = np.array([(x, y) for x, y, _ in self.windows]).reshape(-1, 2)
-        self.axes = sorted({round(norm_deg(e.heading + k * 90), 1) for e in sp.edges(room_id) for k in range(4)})
-        self.solid_near = unary_union([footprint(i).buffer(ITEM_MIN) for i in scene.solid if i["room"] == room_id])
-        self.columns = [footprint(i) for i in scene.solid if i["kind"] in ("column", "shaft") and i["room"] == room_id]
         self.area = self.poly.area
+        self.small = not self.outdoor and self.area < SMALL_ROOM
+        self.lenses = WIDE_LENSES if self.small else LENSES
+        self.axes = sorted({round(norm_deg(e.heading + k * 90), 1) for e in sp.edges(room_id) for k in range(4)})
+        self.columns = [footprint(i) for i in scene.solid if i["kind"] in ("column", "shaft") and i["room"] == room_id]
 
     # ---- candidates
     def spots(self) -> list[Spot]:
         sp = self.scene.space
-        inner = self.poly.buffer(-(0.25 if self.outdoor else WALL_MIN))
-        if inner.is_empty:
-            inner = self.poly.buffer(-0.15)
-        if inner.is_empty:
+        margins = (0.25 if self.outdoor else WALL_MIN, 0.25, 0.15) if not self.small else (WALL_MIN, 0.25, 0.15, 0.1)
+        inner = next((b for m in margins if not (b := self.poly.buffer(-m)).is_empty), None)
+        if inner is None:
             return []
         out: list[Spot] = []
+        depths = (0.9, 0.6, 0.35) if self.small else (0.9,)
         for o, _, mid in sp.passage_mouths(self.id):
             # a doorway looking in: 0.9 m inside the room, in line with the opening, looking straight in
             e0, e1 = geom.opening_ends(self.scene.plan, o)
             centre = geom.mul(geom.add(e0, e1), 0.5)
             inward = geom.sub(mid, centre)  # 0.5 m into the room
             u = (inward[0] / math.hypot(*inward), inward[1] / math.hypot(*inward))
-            at = geom.add(centre, geom.mul(u, 0.9))
-            if inner.contains(Point(at)):
-                out.append(Spot(at, "doorway", math.degrees(math.atan2(u[1], u[0]))))
+            for depth in depths:  # a small room has no room for the full 0.9 m: the depths that fit
+                at = geom.add(centre, geom.mul(u, depth))
+                if inner.contains(Point(at)):
+                    out.append(Spot(at, "doorway", math.degrees(math.atan2(u[1], u[0]))))
         coords = [tuple(p) for p in self.poly.exterior.coords][:-1]
         for i, v in enumerate(coords):
             prev, nxt = coords[i - 1], coords[(i + 1) % len(coords)]
@@ -270,10 +281,10 @@ class RoomPlanner:
             n1, n2 = math.hypot(*u1), math.hypot(*u2)
             if not n1 or not n2:
                 continue
-            off = 0.55
-            at = (v[0] + u1[0] / n1 * off + u2[0] / n2 * off, v[1] + u1[1] / n1 * off + u2[1] / n2 * off)
-            if inner.contains(Point(at)):
-                out.append(Spot(at, "corner"))
+            for off in (0.55, 0.4, 0.3) if self.small else (0.55,):
+                at = (v[0] + u1[0] / n1 * off + u2[0] / n2 * off, v[1] + u1[1] / n1 * off + u2[1] / n2 * off)
+                if inner.contains(Point(at)):
+                    out.append(Spot(at, "corner"))
         step = float(np.clip(math.sqrt(self.area / 45), 0.4, 0.8))
         minx, miny, maxx, maxy = inner.bounds
         x = minx
@@ -284,14 +295,24 @@ class RoomPlanner:
                     out.append(Spot((x, y), "grid"))
                 y += step
             x += step
-        keep: list[Spot] = []
-        for s in out:
-            if self.solid_near.contains(Point(s.at)) or any(c.distance(Point(s.at)) < COLUMN_MIN for c in self.columns):
-                continue
-            if any(math.dist(s.at, k.at) < 0.25 for k in keep):
-                continue
-            keep.append(s)
-        return keep
+        solids = [footprint(i) for i in sc_solid(self.scene, self.id)]
+        for gap in (ITEM_MIN, 0.1) if self.small else (ITEM_MIN,):  # a small room may have to squeeze past its fixtures
+            near = unary_union([f.buffer(gap) for f in solids])
+            free = [
+                s
+                for s in out
+                if not near.contains(Point(s.at))
+                and not any(c.distance(Point(s.at)) < COLUMN_MIN for c in self.columns)
+            ]
+            if self.small and any(s.kind != "grid" for s in free):  # a corner or a doorway, never mid-room
+                free = [s for s in free if s.kind != "grid"]
+            keep: list[Spot] = []
+            for s in free:
+                if not any(math.dist(s.at, k.at) < 0.25 for k in keep):
+                    keep.append(s)
+            if keep:
+                return keep
+        return []
 
     def headings(self, spot: Spot) -> list[float]:
         hs = list(self.axes)
@@ -301,6 +322,10 @@ class RoomPlanner:
         hs += [bearing(spot.at, tuple(self.keys[i]["box"]["at"])) for i in top]
         if spot.toward is not None:
             hs.append(spot.toward)
+        if self.small:  # look across the room's longest diagonal: toward the two corners farthest from the lens
+            far = sorted(coords_of(self.poly), key=lambda p: -math.dist(spot.at, p))[:2]
+            spot.diag = [norm_deg(bearing(spot.at, p)) for p in far if math.dist(spot.at, p) > 0.5]
+            hs += spot.diag
         out: list[float] = []
         for h in hs:
             if math.dist(spot.at, (c.x, c.y)) < 0.05:
@@ -395,6 +420,7 @@ class RoomPlanner:
         clear = float(np.where(np.isfinite(v.clear_t), v.clear_t, 30.0)[m].min()) if m.any() else math.inf
         close = np.clip((1.2 - t) / 1.2, 0, 1)
         close_pen = float((close * np.where(edge, 2.0, 1.0)).mean()) if len(t) else 0.0
+        wall_close = float((t < NEAR_WALL).mean()) if len(t) else 0.0
         other = v.other[m]
         sliver, glimpse, runs = 0.0, 0.0, []
         if other.any():
@@ -407,9 +433,11 @@ class RoomPlanner:
                     sliver += (1 + 0.5 * touches) * (1 - frac / SLIVER)
                 elif GLIMPSE <= frac <= 0.5 and not glimpse:
                     glimpse = 1.0
-        dev = min(angle_diff(heading, ax) for ax in self.axes)
+        dev = min(angle_diff(heading, ax) for ax in [*self.axes, *v.spot.diag])  # a small room's diagonal is aimed at
         align = float(np.clip((dev - 15) / 30, 0, 1))
         lens_cost = 0.06 * (20 - lens) if lens < 20 else 0.01 * (lens - 20)  # a wide lens distorts: prefer 20
+        if self.small:
+            lens_cost = 0.0  # a small room needs all the view it can get: the coverage term picks the widest lens
         total = (
             3.0 * coverage + 2.5 * keys + 0.4 * window + 0.3 * glimpse
             - 3.0 * align - 1.5 * close_pen - 1.5 * sliver - 0.4 * cut - lens_cost
@@ -419,7 +447,7 @@ class RoomPlanner:
             "windows": round(window, 3), "glimpse": glimpse, "alignment_penalty": round(align, 3),
             "near_penalty": round(close_pen, 3), "sliver_penalty": round(sliver, 3), "cut_off": round(cut, 3),
             "other_room_runs": runs, "spot": v.spot.kind, "heading_off_axis_deg": round(dev, 1),
-            "clearance_m": round(min(clear, 30.0), 2),
+            "clearance_m": round(min(clear, 30.0), 2), "wall_close_share": round(wall_close, 3),
         }  # fmt: skip
         return Shot(
             v.spot, norm_deg(heading), lens, v.variant.doors, v.variant.forced_closed, breakdown, seen, total, in_frame,
@@ -496,7 +524,7 @@ class RoomPlanner:
         out: list[Shot] = []
         for variant in self.variants(spot):
             view = self.view(spot, variant)
-            out += [self.score(view, h, lens) for h in headings for lens in LENSES]
+            out += [self.score(view, h, lens) for h in headings for lens in self.lenses]
         return out
 
     def candidates(self) -> list[Shot]:
@@ -509,6 +537,14 @@ def in_frame_vertically(z0: float, z1: float, d: np.ndarray, eye: float, pitch: 
     top = np.degrees(np.arctan2(z1 - eye, d))
     base = np.degrees(np.arctan2(z0 - eye, d))
     return (top >= pitch - vfov / 2 + 3) & (base <= pitch + vfov / 2)
+
+
+def sc_solid(scene: Scene, room_id: str) -> list[dict]:
+    return [i for i in scene.solid if i["room"] == room_id]
+
+
+def coords_of(poly: Any) -> list[geom.Vec]:
+    return [tuple(p) for p in poly.exterior.coords][:-1]
 
 
 def _weight(item: dict) -> float:
@@ -541,7 +577,9 @@ def wanted_shots(room: dict, area: float) -> int:
 
 
 def skip_reason(room: dict, area: float) -> str | None:
-    if area < 2.5 or (area < 4.0 and room["kind"] in SMALL):
+    """only what is not a room to look at: a shaft or sliver, a cupboard, an unnamed leftover. A bathroom, a toilet or
+    a corridor of any size gets a camera, because the report promises an image per room."""
+    if area < MIN_AREA or (area < UNPHOTOGRAPHED_BELOW and room["kind"] in UNPHOTOGRAPHED):
         return f"too small to photograph usefully ({area:.1f} m2)"
     return None
 
@@ -555,6 +593,11 @@ def plan_room(scene: Scene, room_id: str, count: int) -> list[tuple[Shot, str]]:
     p = RoomPlanner(scene, room_id)
     cands = p.candidates()
     clear = [c for c in cands if c.clear >= CLEAR]
+    if (
+        not clear and p.small and cands
+    ):  # nothing reaches 0.5 m: keep the cameras with the most room in front of the lens
+        best_clear = max(c.clear for c in cands)
+        clear = [c for c in cands if c.clear >= best_clear - 0.1]
     cands = clear or cands  # a room where nothing keeps clear still gets its best camera, with a warning
     chosen: list[Shot] = []
     for _ in range(count):
@@ -617,6 +660,21 @@ def warnings_for(scene: Scene, shot: dict) -> list[str]:
     return out
 
 
+def view_warnings(score: dict[str, Any]) -> list[str]:
+    """what the camera's score says about a picture that would show mostly wall, or little of the room."""
+    out: list[str] = []
+    if score.get("wall_close_share", 0.0) >= MOSTLY_WALL:
+        out.append(
+            f"mostly wall: {score['wall_close_share']:.0%} of the view looks at a wall closer than {NEAR_WALL:g} m, "
+            "so little of the room will show; move the camera back or aim it across the room"
+        )
+    if score.get("coverage", 1.0) < MIN_COVERAGE:
+        out.append(
+            f"only {score['coverage']:.0%} of the room's floor is in view: most of the room is out of the picture"
+        )
+    return out
+
+
 def framing_warnings(scene: Scene, shot: dict) -> list[str]:
     """clearance of the lens inside its horizontal view, and a floor that falls below the frame (a camera we never
     move: the person gets the numbers and a suggested tilt)."""
@@ -635,6 +693,7 @@ def framing_warnings(scene: Scene, shot: dict) -> list[str]:
             f"a wall, railing or tall item is {clear:.2f} m from the lens inside the view (keep {CLEAR} m): "
             "it fills part of the frame"
         )
+    out += view_warnings(p.score(view, heading, lens).score)
     floor, _, _ = p.framing(view, heading, lens, shot["pitch"], shot["eye"])
     if floor < FLOOR_TARGET / 2:
         tilt, _ = p.choose_pitch(view, heading, lens, shot["eye"]) if shot["pitch"] == 0 else (0.0, {})
@@ -705,6 +764,7 @@ def plan_shots(plan: dict, furnish: dict | None, given: list[dict] | None = None
                 shot["warnings"].append(
                     f"a wall, railing or tall item is {c.clear:.2f} m from the lens inside the view (wanted {CLEAR} m)"
                 )
+            shot["warnings"] += view_warnings(c.score)
             if c.total < 1.0:
                 shot["warnings"].append(f"weak view (score {c.total:.2f}): check the camera plan for this room")
             shots.append(shot)
@@ -743,9 +803,35 @@ def run(run: Run, **opts: Any) -> None:
     if errs:  # the planner must never write a camera its own checks reject
         raise spec.SpecError("shots.json", errs)
     run.save("shots", doc)
-    overlay.render_topdown(plan, furnish, doc, run.path("work", "design", "topdown.png"), SENSOR)
     for s in skipped:
         print(f"cameras: no shot for {s['room']}: {s['reason']}", file=sys.stderr)
     for s in shots:
         for w in s["warnings"]:
             print(f"cameras: {s['id']}: {w}", file=sys.stderr)
+
+
+# ---- the picture of the cameras (the guided checkpoint) ----------------------------------------------------------
+def refresh(run: Run, status: str = "") -> None:
+    """redraw the camera picture from the shots.json that is there now. It runs every time the stage is asked for
+    (ran, up to date or provided), because shots.json is often edited by hand after the stage ran: the picture must
+    show the cameras that will render, not the ones the planner wrote. Free: no model, no Blender."""
+    if not (run.exists("shots") and run.exists("plan")):
+        return
+    try:
+        shots = run.load("shots")
+        furnish = run.load("furnish") if run.exists("furnish") else None
+        overlay.render_topdown(run.load("plan"), furnish, shots, run.path(PICTURE), shots.get("sensor_mm", SENSOR))
+    except (spec.SpecError, KeyError, ValueError, TypeError) as e:
+        print(f"cameras: could not draw {PICTURE}: {e}", file=sys.stderr)
+        return
+    if status in ("ran", "provided"):
+        print(f"cameras: the cameras are in shots.json at the run root; the picture of them is {PICTURE}")
+
+
+def checkpoint_hint(run: Run) -> str:
+    """what a person or agent needs at the guided checkpoint after this stage."""
+    return (
+        f"The cameras are in {run.path('shots.json')} (shots.json at the run root; edit it to move, add or remove a "
+        f"view). The picture of them, numbered like the views in the report, is {run.path(PICTURE)}. After editing "
+        f"shots.json, run `dreams cameras {run.dir}` to redraw the picture."
+    )

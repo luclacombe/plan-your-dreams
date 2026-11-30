@@ -1,0 +1,381 @@
+{
+ "schema": "dreams.plan/0.1",
+ "storey": {
+  "ceiling_height": 2.6,
+  "floor_level": 1
+ },
+ "walls": [
+  {
+   "id": "w_s",
+   "a": [
+    0.1,
+    0.1
+   ],
+   "b": [
+    5.2,
+    0.1
+   ],
+   "thickness": 0.1,
+   "kind": "exterior"
+  },
+  {
+   "id": "w_e",
+   "a": [
+    5.2,
+    0.1
+   ],
+   "b": [
+    5.2,
+    6.3
+   ],
+   "thickness": 0.1,
+   "kind": "exterior"
+  },
+  {
+   "id": "w_n",
+   "a": [
+    5.2,
+    6.3
+   ],
+   "b": [
+    0.1,
+    6.3
+   ],
+   "thickness": 0.1,
+   "kind": "exterior"
+  },
+  {
+   "id": "w_w",
+   "a": [
+    0.1,
+    6.3
+   ],
+   "b": [
+    0.1,
+    0.1
+   ],
+   "thickness": 0.1,
+   "kind": "exterior"
+  },
+  {
+   "id": "w_mid",
+   "a": [
+    0.1,
+    4.2
+   ],
+   "b": [
+    5.2,
+    4.2
+   ],
+   "thickness": 0.1,
+   "kind": "interior"
+  },
+  {
+   "id": "w_a",
+   "a": [
+    1.9,
+    4.2
+   ],
+   "b": [
+    1.9,
+    6.3
+   ],
+   "thickness": 0.1,
+   "kind": "interior"
+  },
+  {
+   "id": "w_b",
+   "a": [
+    2.9,
+    4.2
+   ],
+   "b": [
+    2.9,
+    6.3
+   ],
+   "thickness": 0.1,
+   "kind": "interior"
+  },
+  {
+   "id": "w_c",
+   "a": [
+    4.1,
+    4.2
+   ],
+   "b": [
+    4.1,
+    6.3
+   ],
+   "thickness": 0.1,
+   "kind": "interior"
+  }
+ ],
+ "openings": [
+  {
+   "id": "d_front",
+   "wall": "w_e",
+   "kind": "front_door",
+   "at": 2.4,
+   "width": 0.9,
+   "height": 2.3,
+   "door": {
+    "hinge": "a",
+    "swing": "main"
+   }
+  },
+  {
+   "id": "d_bath",
+   "wall": "w_mid",
+   "kind": "door",
+   "at": 1.0,
+   "width": 0.73,
+   "height": 2.3,
+   "door": {
+    "hinge": "a",
+    "swing": "main"
+   }
+  },
+  {
+   "id": "d_wc",
+   "wall": "w_mid",
+   "kind": "door",
+   "at": 2.4,
+   "width": 0.7,
+   "height": 2.3,
+   "door": {
+    "hinge": "a",
+    "swing": "main"
+   }
+  },
+  {
+   "id": "d_hall",
+   "wall": "w_mid",
+   "kind": "door",
+   "at": 3.5,
+   "width": 0.8,
+   "height": 2.3,
+   "door": {
+    "hinge": "a",
+    "swing": "main"
+   }
+  },
+  {
+   "id": "d_store",
+   "wall": "w_mid",
+   "kind": "door",
+   "at": 4.6,
+   "width": 0.7,
+   "height": 2.3,
+   "door": {
+    "hinge": "a",
+    "swing": "main"
+   }
+  },
+  {
+   "id": "win_s",
+   "wall": "w_s",
+   "kind": "window",
+   "at": 2.6,
+   "width": 1.8,
+   "height": 1.4,
+   "sill": 0.8
+  },
+  {
+   "id": "win_bath",
+   "wall": "w_n",
+   "kind": "window",
+   "at": 4.4,
+   "width": 0.6,
+   "height": 1.0,
+   "sill": 1.3
+  }
+ ],
+ "rooms": [
+  {
+   "id": "main",
+   "kind": "living_kitchen",
+   "name": "Living",
+   "polygon": [
+    [
+     0.15,
+     0.15
+    ],
+    [
+     5.15,
+     0.15
+    ],
+    [
+     5.15,
+     4.15
+    ],
+    [
+     0.15,
+     4.15
+    ]
+   ]
+  },
+  {
+   "id": "bath",
+   "kind": "bathroom",
+   "name": "Bathroom",
+   "polygon": [
+    [
+     0.15,
+     4.25
+    ],
+    [
+     1.85,
+     4.25
+    ],
+    [
+     1.85,
+     6.25
+    ],
+    [
+     0.15,
+     6.25
+    ]
+   ]
+  },
+  {
+   "id": "wc",
+   "kind": "toilet",
+   "name": "Toilet",
+   "polygon": [
+    [
+     1.95,
+     4.25
+    ],
+    [
+     2.85,
+     4.25
+    ],
+    [
+     2.85,
+     6.25
+    ],
+    [
+     1.95,
+     6.25
+    ]
+   ]
+  },
+  {
+   "id": "corridor",
+   "kind": "corridor",
+   "name": "Corridor",
+   "polygon": [
+    [
+     2.95,
+     4.25
+    ],
+    [
+     4.05,
+     4.25
+    ],
+    [
+     4.05,
+     6.25
+    ],
+    [
+     2.95,
+     6.25
+    ]
+   ]
+  },
+  {
+   "id": "store",
+   "kind": "storage",
+   "name": "Store",
+   "polygon": [
+    [
+     4.15,
+     4.25
+    ],
+    [
+     5.15,
+     4.25
+    ],
+    [
+     5.15,
+     6.25
+    ],
+    [
+     4.15,
+     6.25
+    ]
+   ]
+  }
+ ],
+ "fixtures": [
+  {
+   "id": "shower",
+   "kind": "shower",
+   "room": "bath",
+   "box": {
+    "at": [
+     1.35,
+     5.75
+    ],
+    "size": [
+     0.9,
+     0.9,
+     0.1
+    ],
+    "facing": 180
+   }
+  },
+  {
+   "id": "toilet_b",
+   "kind": "toilet",
+   "room": "bath",
+   "box": {
+    "at": [
+     0.5,
+     4.55
+    ],
+    "size": [
+     0.38,
+     0.55,
+     0.4
+    ],
+    "facing": 90
+   }
+  },
+  {
+   "id": "basin_b",
+   "kind": "basin",
+   "room": "bath",
+   "box": {
+    "at": [
+     1.3,
+     4.5
+    ],
+    "size": [
+     0.6,
+     0.45,
+     0.85
+    ],
+    "facing": 90
+   }
+  },
+  {
+   "id": "toilet_w",
+   "kind": "toilet",
+   "room": "wc",
+   "box": {
+    "at": [
+     2.4,
+     5.95
+    ],
+    "size": [
+     0.38,
+     0.55,
+     0.4
+    ],
+    "facing": -90
+   }
+  }
+ ],
+ "points": []
+}

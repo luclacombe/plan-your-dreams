@@ -65,3 +65,15 @@ def check(clay: Path | Image.Image, paint: Path | Image.Image) -> dict[str, floa
     _, dx, dy = at(s)
     zoom, sx, sy = round((round(float(s), 2) - 1) * 100, 1), round(dx / WIDTH * 100, 1), round(dy / WIDTH * 100, 1)
     return {"zoom": zoom, "dx": sx, "dy": sy, "ok": bool(max(abs(zoom), abs(sx), abs(sy)) <= MAX_PCT)}
+
+
+def describe(fr: dict[str, float | bool]) -> str:
+    """what the check found, in plain words, for a paint it rejected: the worst of zoom and shift, with the limit."""
+    zoom, dx, dy = float(fr["zoom"]), float(fr["dx"]), float(fr["dy"])
+    worst = max((abs(zoom), "zoom"), (abs(dx), "dx"), (abs(dy), "dy"))[1]
+    if worst == "zoom":
+        how = f"zoomed {'out' if zoom > 0 else 'in'} {abs(zoom):g}%"
+    else:
+        v = dx if worst == "dx" else dy
+        how = f"shifted {abs(v):g}% {('right' if v > 0 else 'left') if worst == 'dx' else ('down' if v > 0 else 'up')}"
+    return f"the paint is {how}, past the {MAX_PCT:g}% limit"
