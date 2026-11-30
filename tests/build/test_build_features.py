@@ -99,23 +99,23 @@ def test_an_indoor_area_in_no_room_gets_a_bare_floor_and_ceiling(specs, scene):
     floors, ceilings = find(scene, ref="unassigned0", kind="floor"), find(scene, ref="unassigned0", kind="ceiling")
     assert len(floors) == len(ceilings) == 1
     area = Polygon([(v[0], v[1]) for v in floors[0].meshes()[0][0] if v[2] > -0.005]).convex_hull.area
-    assert area == pytest.approx(0.9 * 2.8, abs=0.05)
+    assert area == pytest.approx(0.85 * 2.5, abs=0.05)
     assert zrange(floors[0])[1] == pytest.approx(0.0) and zrange(ceilings[0])[0] == pytest.approx(2.6)
     assert not find(scene, ref="unassigned1")  # one void, not a scatter of slivers
 
 
 def test_the_build_check_flags_the_void_with_its_area(specs):
     res = checked(specs)
-    assert len(res["voids"]) == 1 and res["voids"][0]["m2"] == pytest.approx(2.52, abs=0.05)
+    assert len(res["voids"]) == 1 and res["voids"][0]["m2"] == pytest.approx(2.125, abs=0.05)
     msg = next(m for m in res["mismatches"] if m.startswith("unassigned area"))
-    assert "2.5" in msg and "no room" in msg
+    assert "2.1" in msg and "no room" in msg
     assert "Unassigned indoor area" in check.markdown(res)
 
 
 def test_a_room_that_covers_the_void_removes_it(specs):
     s = copy.deepcopy(specs)
     store = next(r for r in s["plan"]["rooms"] if r["id"] == "store")
-    store["polygon"] = [[5.05, 3.1], [7.9, 3.1], [7.9, 5.9], [5.05, 5.9]]
+    store["polygon"] = [[5.05, 3.4], [7.9, 3.4], [7.9, 5.9], [5.05, 5.9]]
     res = checked(s)
     assert res["voids"] == [] and not any("unassigned" in m for m in res["mismatches"])
 
@@ -127,7 +127,7 @@ def test_a_column_or_shaft_in_the_gap_is_not_a_void(specs):
             "id": "sh",
             "kind": "shaft",
             "room": "outside",
-            "box": {"at": [7.45, 4.5], "size": [2.8, 0.9, 2.6], "facing": 0},
+            "box": {"at": [7.475, 4.65], "size": [2.5, 0.85, 2.6], "facing": 0},
         }
     ]
     assert checked(s)["voids"] == []
@@ -146,10 +146,10 @@ def test_a_room_with_no_door_is_reported(specs):
 def test_a_door_with_both_sides_outdoors_is_reported(specs):
     s = copy.deepcopy(specs)
     s["plan"]["walls"].append(
-        {"id": "w_void", "a": [7.45, 3.1], "b": [7.45, 5.9], "thickness": 0.1, "kind": "interior"}
+        {"id": "w_void", "a": [7.475, 3.4], "b": [7.475, 5.9], "thickness": 0.1, "kind": "interior"}
     )  # a wall across the void, with a door in it: both its sides are in no room
     s["plan"]["openings"].append(
-        {"id": "d_nowhere", "wall": "w_void", "kind": "door", "at": 1.4, "width": 0.8, "height": 2.1, "sill": 0,
+        {"id": "d_nowhere", "wall": "w_void", "kind": "door", "at": 1.25, "width": 0.8, "height": 2.1, "sill": 0,
          "door": {"hinge": "a", "swing": "outside"}}
     )  # fmt: skip
     msgs = "\n".join(checked(s)["mismatches"])
@@ -367,7 +367,7 @@ def test_a_railing_is_glass_between_posts_with_a_handrail_not_a_wall(scene):
     assert not find(scene, ref="r_s", kind="wall")
     posts_etc = next(o for o in find(scene, ref="r_s", kind="railing") if o.part is None)
     (glass,) = [o for o in find(scene, ref="r_s", kind="railing") if o.part == "glass"]
-    assert glass.glass and len(glass.pieces) == 3  # 4.5 m: three panes between four posts
+    assert glass.glass and len(glass.pieces) == 3  # 4.1 m: three panes between four posts
     assert zrange(posts_etc)[1] == pytest.approx(-0.1 + 1.1)  # the plan's height above the balcony floor
     top = max(v[2] for p in posts_etc.pieces for v in p.mesh[0])
     assert zrange(glass)[1] < top - 0.04 and zrange(glass)[0] > -0.1  # glass between the foot and the handrail
@@ -377,7 +377,7 @@ def test_a_railing_is_glass_between_posts_with_a_handrail_not_a_wall(scene):
 def test_a_tall_railing_is_a_frosted_privacy_screen(scene):
     parts = {o.part: o for o in find(scene, ref="scr_w", kind="railing")}
     assert set(parts) == {None, "screen"} and not parts["screen"].glass
-    assert zrange(parts["screen"])[1] == pytest.approx(-0.1 + 1.8 - 0.05)
+    assert zrange(parts["screen"])[1] == pytest.approx(-0.1 + 1.6 - 0.05)
     assert all(p.color[2] > 0.85 for p in parts["screen"].pieces)  # pale and opaque in the clay
     assert not find(scene, ref="scr_w", kind="wall")
 
@@ -419,7 +419,7 @@ def with_structure(specs: dict, *items: dict) -> dict:
 
 def test_a_shaft_inside_another_shaft_is_built_once_and_the_check_says_so(specs):
     s = with_structure(
-        specs, shaft("sh", [7.45, 4.5], [2.8, 0.9, 2.6]), shaft("sh_again", [7.45, 4.9], [0.4, 0.5, 2.6])
+        specs, shaft("sh", [7.475, 4.65], [2.5, 0.85, 2.6]), shaft("sh_again", [7.475, 5.0], [0.4, 0.5, 2.6])
     )
     sc = build_scene(s)
     assert find(sc, ref="sh") and not find(sc, ref="sh_again")
@@ -440,9 +440,9 @@ def test_identical_structure_is_built_once_the_earlier_entry_kept(specs):
 def test_structure_that_only_overlaps_or_differs_is_all_built(specs):
     s = with_structure(
         specs,
-        shaft("big", [7.45, 4.5], [2.8, 0.9, 2.6]),
-        shaft("poking_out", [7.45, 5.9], [0.8, 0.5, 2.6]),  # half of it lies outside the big one
-        shaft("a_column", [7.45, 4.2], [0.4, 0.5, 2.6], kind="column"),  # another kind of structure
+        shaft("big", [7.475, 4.65], [2.5, 0.85, 2.6]),
+        shaft("poking_out", [7.475, 5.9], [0.8, 0.5, 2.6]),  # half of it lies outside the big one
+        shaft("a_column", [7.475, 4.4], [0.4, 0.5, 2.6], kind="column"),  # another kind of structure
     )
     sc = build_scene(s)
     assert sc.merged == {} and all(find(sc, ref=r) for r in ("big", "poking_out", "a_column"))

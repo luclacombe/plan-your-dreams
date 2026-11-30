@@ -33,23 +33,23 @@ def truth_plan() -> dict[str, Any]:
         {"id": "deck", "kind": "balcony", "polygon": rect(0, 400, 600, 500), "outdoor": True},
     ]
     # glass from the floor nearly to the ceiling: a window and a glass door on the south wall
-    t["windows"] = [{"a": (50, 400), "b": (250, 400), "sill": 0.1, "head": 2.45}]
+    t["windows"] = [{"a": (50, 400), "b": (250, 400), "sill": 0.12, "head": 2.4}]
     t["doors"] = [
-        {"at": (300, 200), "w": 90.0, "between": ["a", "b"], "kind": "door", "height": 2.3, "width_m": 0.9},
-        {"at": (550, 0), "w": 98.0, "between": ["b", "outside"], "kind": "front_door", "height": 2.3, "width_m": 0.98},
+        {"at": (300, 200), "w": 90.0, "between": ["a", "b"], "kind": "door", "height": 2.1, "width_m": 0.9},
+        {"at": (540, 0), "w": 105.0, "between": ["b", "outside"], "kind": "front_door", "height": 2.2, "width_m": 1.05},
         {
             "at": (400, 400), "w": 100.0, "between": ["b", "deck"], "kind": "glass_door", "a": (350, 400),
-            "b": (450, 400), "height": 2.35, "sill": 0.1, "head": 2.45, "width_m": 1.0,
+            "b": (450, 400), "height": 2.28, "sill": 0.12, "head": 2.4, "width_m": 1.0,
         },
     ]  # fmt: skip
-    t["columns"] = [[100, 100, 143, 143], [500, 100, 543, 143]]
-    t["beams"], t["beam_z"] = [[50, 90, 350, 133]], [(2.27, 2.7)]
+    t["columns"] = [[100, 100, 140, 140], [500, 100, 540, 140]]
+    t["beams"], t["beam_z"] = [[50, 90, 350, 125]], [(2.25, 2.6)]
     t["shafts"] = [[200, 300, 280, 380]]
-    t["lowered"], t["room_ceiling"] = ["b"], {"b": 2.4}
-    t["floor_level"], t["ceiling"] = 3, 2.7
+    t["lowered"], t["room_ceiling"] = ["b"], {"b": 2.3}
+    t["floor_level"], t["ceiling"] = 3, 2.6
     t["railings"] = [
-        {"a": (0, 500), "b": (600, 500), "kind": "railing", "height": 1.2},
-        {"a": (0, 400), "b": (0, 500), "kind": "screen", "height": 1.8},
+        {"a": (0, 500), "b": (600, 500), "kind": "railing", "height": 1.1},
+        {"a": (0, 400), "b": (0, 500), "kind": "screen", "height": 1.6},
     ]
     t["fixtures"] = [
         {"kind": "basin", "group": "sink", "box": [10, 10, 50, 40], "room": "a", "mount": "wall_hung"},
@@ -92,7 +92,7 @@ def test_a_strip_window_is_found_by_glazing_recall_but_not_by_the_band() -> None
     p["windows"] = [{"a": (50, 400), "b": (250, 400), "sill": None, "head": None}]  # unknown: the build default 0.9
     assert score(p)["glazing_band_recall"] < 1.0
     p["windows"] = [{"a": (50, 400), "b": (250, 400), "sill": 0.0, "head": None}]  # "full height": head 0.1 under
-    assert score(p)["glazing_band_recall"] == 1.0  # the ceiling 2.7 -> 2.6; within 0.15 of 2.45 and sill 0.1
+    assert score(p)["glazing_band_recall"] == 1.0  # the ceiling 2.6 -> 2.5; within 0.15 of 2.4 and sill 0.12
 
 
 def test_glazing_over_a_solid_wall_and_missing_glass_doors() -> None:
@@ -107,13 +107,13 @@ def test_glazing_over_a_solid_wall_and_missing_glass_doors() -> None:
 
 def test_a_beam_stub_is_not_a_beam() -> None:
     p = truth_plan()
-    p["beams"], p["beam_z"] = [[50, 90, 152, 133]], [(2.4, 2.7)]  # 34% of the length, 0.3 deep
+    p["beams"], p["beam_z"] = [[50, 90, 152, 125]], [(2.35, 2.6)]  # 34% of the length, 0.25 deep
     s = score(p)
     assert s["beams_found"] == 1  # the old count: box IoU 0.34
     assert abs(s["beam_length_ratio"] - 0.34) < 0.01
     assert s["beam_found_80"] == 0
-    assert abs(s["beam_depth_err_m"] - 0.13) < 1e-6
-    p["beams"] = [[50, 90, 200, 133], [200, 90, 350, 133]]  # two pieces together cover it
+    assert abs(s["beam_depth_err_m"] - 0.1) < 1e-6
+    p["beams"] = [[50, 90, 200, 125], [200, 90, 350, 125]]  # two pieces together cover it
     p["beam_z"] = [None, None]
     s = score(p)
     assert s["beam_length_ratio"] == 1.0 and s["beam_found_80"] == 1 and s["beam_depth_err_m"] is None
@@ -123,7 +123,7 @@ def test_a_beam_stub_is_not_a_beam() -> None:
 
 def test_columns_by_size_and_shaft_iou() -> None:
     p = truth_plan()
-    p["columns"] = [[100, 100, 120, 120], [500, 100, 543, 143]]
+    p["columns"] = [[100, 100, 120, 120], [500, 100, 540, 140]]
     p["shafts"] = [[200, 300, 280, 340]]
     s = score(p)
     assert s["columns_size_ok"] == "1/2" and s["column_recall"] == 1.0
@@ -134,11 +134,11 @@ def test_columns_by_size_and_shaft_iou() -> None:
 
 def test_heights_and_storey() -> None:
     p = truth_plan()
-    p.update(ceiling=2.6, floor_level=None, room_ceiling={"b": 2.3})
+    p.update(ceiling=2.5, floor_level=None, room_ceiling={"b": 2.2})
     s = score(p)
     assert s["ceiling_err_m"] == -0.1 and s["floor_level_right"] is False
     assert s["lowered_height_right"] == "0/1" and s["lowered_found"] == 1  # found, at the wrong height
-    p["room_ceiling"] = {"b": 2.42}
+    p["room_ceiling"] = {"b": 2.32}
     assert score(p)["lowered_height_right"] == "1/1"
     p["ceiling"] = None
     assert score(p)["ceiling_err_m"] is None
@@ -146,23 +146,23 @@ def test_heights_and_storey() -> None:
 
 def test_door_sizes() -> None:
     p = truth_plan()
-    p["doors"][1].update(w=55.0, height=2.1)
+    p["doors"][1].update(w=65.0, height=2.0)
     s = score(p)
-    assert abs(s["front_door_width_err_m"] + 0.43) < 1e-6
-    assert abs(s["door_width_mae_m"] - 0.43 / 3) < 1e-3
+    assert abs(s["front_door_width_err_m"] + 0.4) < 1e-6
+    assert abs(s["door_width_mae_m"] - 0.4 / 3) < 1e-3
     assert abs(s["door_height_err_m"] - 0.2 / 3) < 1e-3
 
 
 def test_railings_and_screens() -> None:
     p = truth_plan()
-    p["railings"] = [{"a": (0, 502), "b": (600, 502), "kind": "parapet", "height": 0.9}]
+    p["railings"] = [{"a": (0, 502), "b": (600, 502), "kind": "parapet", "height": 0.8}]
     s = score(p)
     assert s["railing_recall"] == 1.0 and s["railing_height_right"] == 0.0
     assert s["screen_recall"] == 0.0 and s["screen_height_right"] is None  # a parapet is not a privacy screen
     p["railings"] = []
     s = score(p)
     assert s["railing_recall"] == 0.0 and s["railing_height_right"] is None and s["screen_recall"] == 0.0
-    p["railings"] = [{"a": (0, 400), "b": (0, 500), "kind": "screen", "height": 1.8}]
+    p["railings"] = [{"a": (0, 400), "b": (0, 500), "kind": "screen", "height": 1.6}]
     assert score(p)["screen_recall"] == 1.0 and score(p)["screen_height_right"] == 1.0
 
 
@@ -238,22 +238,22 @@ def test_what_the_truth_does_not_annotate_is_none_and_listed() -> None:
 def test_reading_fields_become_the_same_px_plan() -> None:
     rd = {
         "scale": {"px_per_m": 100},
-        "storey": {"floor_level": 3, "ceiling_height_m": 2.7},
+        "storey": {"floor_level": 3, "ceiling_height_m": 2.6},
         "walls": [{"a": [0, 0], "b": [600, 0], "thickness_px": 20, "type": "exterior"}],
-        "doors": [{"at": [10, 10], "width_px": 90, "kind": "front door", "height_m": 2.3, "between": ["a", "outside"]}],
+        "doors": [{"at": [10, 10], "width_px": 90, "kind": "front door", "height_m": 2.2, "between": ["a", "outside"]}],
         "windows": [
-            {"a": [0, 0], "b": [10, 0], "sill_m": 0.1, "head_m": 2.45},
+            {"a": [0, 0], "b": [10, 0], "sill_m": 0.12, "head_m": 2.4},
             {"a": [0, 0], "b": [10, 0], "glazing": "full_height"},
             {"a": [0, 0], "b": [10, 0]},
         ],
         "rooms": [{"id": "a", "type": "living", "polygon": [[0, 0], [10, 0], [10, 10]]}],
-        "beams": [{"box": [0, 0, 300, 40], "depth_m": 0.43}, [0, 100, 300, 140], [0, 200, 300, 240]],
+        "beams": [{"box": [0, 0, 300, 40], "depth_m": 0.35}, [0, 100, 300, 140], [0, 200, 300, 240]],
         "beam_info": [{}, {"depth_m": 0.3}],
-        "columns": [{"box": [1, 1, 44, 44]}, [100, 100, 143, 143]],
+        "columns": [{"box": [1, 1, 41, 41]}, [100, 100, 140, 140]],
         "shafts": [{"box": [5, 5, 50, 50]}],
-        "lowered_ceilings": [{"room": "a", "height_m": 2.4}],
+        "lowered_ceilings": [{"room": "a", "height_m": 2.3}],
         "railings": [
-            {"a": [0, 0], "b": [10, 0], "kind": "privacy_screen", "height_m": 1.8},
+            {"a": [0, 0], "b": [10, 0], "kind": "privacy_screen", "height_m": 1.6},
             {"a": [0, 0], "b": [10, 0], "kind": "low_wall", "height_m": 0.5},
             {"a": [0, 0], "b": [10, 0], "kind": "railing"},
         ],
@@ -265,14 +265,14 @@ def test_reading_fields_become_the_same_px_plan() -> None:
         ],
     }
     px = RS.from_reading(rd)
-    assert px["floor_level"] == 3 and px["ceiling"] == 2.7 and px["room_ceiling"] == {"a": 2.4}
-    assert px["doors"][0]["height"] == 2.3 and abs(px["doors"][0]["width_m"] - 0.9) < 1e-9
-    assert [(w["sill"], w["head"]) for w in px["windows"]] == [(0.1, 2.45), (0.1, None), (None, None)]
+    assert px["floor_level"] == 3 and px["ceiling"] == 2.6 and px["room_ceiling"] == {"a": 2.3}
+    assert px["doors"][0]["height"] == 2.2 and abs(px["doors"][0]["width_m"] - 0.9) < 1e-9
+    assert [(w["sill"], w["head"]) for w in px["windows"]] == [(0.12, 2.4), (0.1, None), (None, None)]
     glass = RS._glaz(px)  # unknown heights as the build fills them: full-height glass has a frame at both ends
-    assert [(g["sill"], round(g["head"], 3)) for g in glass[:3]] == [(0.1, 2.45), (0.1, 2.45), (0.9, 2.6)]
+    assert [(g["sill"], round(g["head"], 3)) for g in glass[:3]] == [(0.12, 2.4), (0.1, 2.35), (0.9, 2.5)]
     assert len(px["beams"]) == 4 and len(px["beam_z"]) == 4
-    assert px["beam_z"][0] == (2.7 - 0.43, 2.7) and px["beam_z"][1] == (2.7 - 0.3, 2.7)
-    assert px["beam_z"][2] is None and px["beam_z"][3] == (2.7 - 0.2, 2.7)
+    assert px["beam_z"][0] == (2.6 - 0.35, 2.6) and px["beam_z"][1] == (2.6 - 0.3, 2.6)
+    assert px["beam_z"][2] is None and px["beam_z"][3] == (2.6 - 0.2, 2.6)
     assert len(px["columns"]) == 3 and len(px["shafts"]) == 1  # a column read as a fixture still counts
     assert [r["kind"] for r in px["railings"]] == ["screen", "parapet", "railing"]
     assert [f["mount"] for f in px["fixtures"]] == ["wall_hung", "floor"]
@@ -280,24 +280,24 @@ def test_reading_fields_become_the_same_px_plan() -> None:
 
 
 BASIN = {"at": [1, 1], "size": [0.5, 0.4, 0.2], "facing": 90, "z": 0.8}
-BEAM = {"at": [3, 2], "size": [4.3, 0.4, 0.43], "facing": 90, "z": 2.27}
+BEAM = {"at": [3, 2], "size": [3.8, 0.35, 0.35], "facing": 90, "z": 2.25}
 
 
 def test_plan_json_fields_become_the_same_px_plan() -> None:
     plan = {
-        "storey": {"ceiling_height": 2.7, "floor_level": 3},
+        "storey": {"ceiling_height": 2.6, "floor_level": 3},
         "walls": [
             {"id": "w1", "a": [0, 0], "b": [6, 0], "thickness": 0.2, "kind": "exterior"},
             {"id": "w2", "a": [0, 4], "b": [6, 4], "thickness": 0.02, "kind": "railing", "height": 1.1},
-            {"id": "w3", "a": [0, 0], "b": [0, 4], "thickness": 0.02, "kind": "low", "height": 1.8},
+            {"id": "w3", "a": [0, 0], "b": [0, 4], "thickness": 0.02, "kind": "low", "height": 1.6},
             {"id": "w4", "a": [6, 0], "b": [6, 4], "thickness": 0.1, "kind": "low", "height": 0.5},
         ],
         "openings": [
             {"id": "o1", "wall": "w1", "kind": "window", "at": 2.0, "width": 1.0, "height": 1.2, "sill": 0.9},
-            {"id": "o2", "wall": "w1", "kind": "front_door", "at": 4.0, "width": 1.0, "height": 2.3},
+            {"id": "o2", "wall": "w1", "kind": "front_door", "at": 4.0, "width": 1.0, "height": 2.2},
         ],
         "rooms": [
-            {"id": "r1", "kind": "living", "polygon": [[0, 0], [6, 0], [6, 4], [0, 4]], "ceiling_height": 2.4}
+            {"id": "r1", "kind": "living", "polygon": [[0, 0], [6, 0], [6, 4], [0, 4]], "ceiling_height": 2.3}
         ],
         "fixtures": [
             {"id": "f1", "kind": "basin", "room": "r1", "box": BASIN},
@@ -305,13 +305,13 @@ def test_plan_json_fields_become_the_same_px_plan() -> None:
         ],
     }  # fmt: skip
     px = RS.from_truth({"plan": plan, "affine": [[100, 0, 0], [0, 100, 0]], "px_per_m": 100, "size": [700, 500]})
-    assert px["floor_level"] == 3 and px["ceiling"] == 2.7 and px["room_ceiling"] == {"r1": 2.4}
+    assert px["floor_level"] == 3 and px["ceiling"] == 2.6 and px["room_ceiling"] == {"r1": 2.3}
     assert px["lowered"] == ["r1"]
     assert px["windows"][0]["sill"] == 0.9 and abs(px["windows"][0]["head"] - 2.1) < 1e-9
-    assert px["doors"][0]["height"] == 2.3 and px["doors"][0]["width_m"] == 1.0
-    assert [(r["kind"], r["height"]) for r in px["railings"]] == [("railing", 1.1), ("screen", 1.8), ("parapet", 0.5)]
+    assert px["doors"][0]["height"] == 2.2 and px["doors"][0]["width_m"] == 1.0
+    assert [(r["kind"], r["height"]) for r in px["railings"]] == [("railing", 1.1), ("screen", 1.6), ("parapet", 0.5)]
     assert px["fixtures"][0]["mount"] == "wall_hung"
-    assert px["beams"] and px["beam_z"] == [(2.27, 2.27 + 0.43)]
+    assert px["beams"] and px["beam_z"] == [(2.25, 2.25 + 0.35)]
 
 
 def test_summary_pools_and_gates() -> None:
@@ -357,7 +357,7 @@ def test_screens_and_mounting_are_read_as_the_builder_reads_them() -> None:
                 "b": [4, 0],
                 "thickness": 0.05,
                 "kind": "railing",
-                "height": 1.8,
+                "height": 1.6,
                 "x_screen": True,
             },
             {"id": "w2", "a": [0, 0], "b": [0, 3], "thickness": 0.05, "kind": "railing", "height": 1.0},

@@ -187,7 +187,7 @@ def test_a_small_room_camera_is_wide_in_a_corner_or_doorway_looking_across_the_r
 
 
 def small_wc() -> tuple[dict, dict, list[dict]]:
-    """a 1.2 x 1.3 m toilet off a hall: toilet on the west wall, basin on the east wall, the door in the south."""
+    """a 1.1 x 1.5 m toilet off a hall: toilet on the west wall, basin on the east wall, the door in the south."""
     plan = load_plan("wc_small")
     items, _ = layout.layout(plan)
     furnish = {"schema": spec.tag("furnish"), "items": items}
@@ -197,7 +197,7 @@ def small_wc() -> tuple[dict, dict, list[dict]]:
 def test_a_tiny_toilet_is_shot_to_show_its_fixtures_not_a_wall() -> None:
     plan, furnish, shots = small_wc()
     wc = next(s for s in shots if s["room"] == "wc")
-    # a level lens at eye height only sees the walls of a 1.2 m room: the tilt that shows the fixtures is chosen
+    # a level lens at eye height only sees the walls of a 1.1 m room: the tilt that shows the fixtures is chosen
     assert wc["pitch"] < 0 and wc["pitch"] >= C.PITCHES_SMALL[-1] and "pitch_why" in wc["score"]
     assert "toilet" in wc["intent"] and "basin" in wc["intent"], wc["intent"]
     assert wc["score"]["key_items"] >= C.KEYS_SHOWN

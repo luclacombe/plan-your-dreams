@@ -617,7 +617,7 @@ def test_printed_areas_that_disagree_with_the_scale_are_a_choice_that_code_appli
     assert plan3["source"]["px_per_m"] == pytest.approx(100.0)
 
 
-# ---- what the end-to-end run on a real sheet found ------------------------------------------------------------------
+# ---- pockets and shafts, lowered ceilings, door widths, doubtful items, notes ---------------------------------------
 def test_a_small_closed_pocket_with_no_door_is_a_shaft_and_a_shaft_read_there_fills_it() -> None:
     rd = home()
     rd["walls"].append({"a": [600, 300], "b": [600, 500], "thickness_px": 20, "type": "interior"})
@@ -703,11 +703,11 @@ def test_an_owner_note_is_applied_once_turned_into_edits_and_can_add_a_mirror_li
     assert not rec(free, "note_x")["applied"] and "no question" not in rec(free, "note_x").get("note", "")
 
 
-# ---- what the second end-to-end audit found -------------------------------------------------------------------------
+# ---- glass heights printed at one end, facade panels, free text and structure ---------------------------------------
 def test_a_printed_glass_foot_leaves_the_top_a_default_that_is_asked() -> None:
     rd = with_full_glass()
     for w in rd["windows"]:
-        w["sill_m"] = 0.103  # the sheet prints the step under the glass, not the top
+        w["sill_m"] = 0.06  # the sheet prints the step under the glass, not the top
     plan = finish(rd)
     reg = {d["field"]: d for d in plan["x_defaults"]}
     win = [o for o in plan["openings"] if o["kind"] == "window"]
@@ -716,11 +716,11 @@ def test_a_printed_glass_foot_leaves_the_top_a_default_that_is_asked() -> None:
         assert reg[f"openings.{o['id']}.head"]["source"] == "default"
     q = q_by(plan, "full-height glass")
     assert "prints where it starts" in q["text"] and q["default"] == "with a frame"
-    assert all(b == (0.103, 2.35) for b in bands(plan))
+    assert all(b == (0.06, 2.35) for b in bands(plan))
     up = finish(rd, {q["id"]: "to the ceiling"})  # the printed foot stays
-    assert all(b == (0.103, 2.6) for b in bands(up))
-    assert all(b == (0.103, 2.45) for b in bands(finish(rd, {q["id"]: "2.45"})))
-    reg2 = {d["field"]: d for d in finish(rd, {q["id"]: "2.45"})["x_defaults"]}
+    assert all(b == (0.06, 2.6) for b in bands(up))
+    assert all(b == (0.06, 2.4) for b in bands(finish(rd, {q["id"]: "2.4"})))
+    reg2 = {d["field"]: d for d in finish(rd, {q["id"]: "2.4"})["x_defaults"]}
     assert {reg2[f"openings.{o['id']}.head"]["source"] for o in win} <= {"user", "printed"}
 
 
@@ -779,13 +779,13 @@ def with_beam() -> dict:
     rd = home()
     rd["beams"] = [[310, 190, 690, 230]]
     rd["struct_ids"] = {"beams": ["b1"]}
-    rd["not_building"] = [{"what": "a hatched strip: a chalk stripe from the legend", "where": [400, 420]}]
+    rd["not_building"] = [{"what": "a hatched strip: a floor finish line from the legend", "where": [400, 420]}]
     return rd
 
 
 def test_an_owner_note_never_removes_structure_on_its_own_word() -> None:
     rd = with_beam()
-    note = {"text": "the hatched strip is a chalk stripe, not a beam", "effect": [{"op": "remove", "id": "b1"}]}
+    note = {"text": "the hatched strip is a floor finish line, not a beam", "effect": [{"op": "remove", "id": "b1"}]}
     plan = finish(rd, {"notes": note})
     beams = lambda p: [f for f in [*p["fixtures"], *p.get("x_structure", [])] if f["kind"] == "beam"]
     assert len(beams(plan)) == 1  # still there
@@ -795,7 +795,7 @@ def test_an_owner_note_never_removes_structure_on_its_own_word() -> None:
     assert q["options"] == ["remove it", "keep it"] and q["default"] == "keep it" and q["at"] and q["about"]
     assert len(beams(finish(rd, {"notes": note, q["id"]: "keep it"}))) == 1
     assert len(beams(finish(rd, {"notes": note, q["id"]: "remove it"}))) == 0  # a yes removes it
-    # the note points elsewhere (at the chalk stripe): refused, nothing asked
+    # the note points elsewhere (at the floor line): refused, nothing asked
     far = {**note, "effect": [{"op": "remove", "id": "b1", "where": [400, 420]}]}
     plan2 = finish(rd, {"notes": far})
     assert len(beams(plan2)) == 1 and "not that element" in rec(plan2, "notes")["rejected"][0]["reason"]
@@ -818,9 +818,11 @@ def test_the_interpreter_sees_what_the_reader_called_not_a_building_element(tmp_
     monkeypatch.setattr(IN, "run_tasks", fake)
     run = Run(tmp_path)
     (tmp_path / "work" / "plan").mkdir(parents=True)
-    out = IN.interpret(run, "work/plan", rd, {"notes": "the strip is a chalk stripe"}, RD.View((0, 0, 800, 600), 0.5))
+    out = IN.interpret(
+        run, "work/plan", rd, {"notes": "the strip is a floor finish line"}, RD.View((0, 0, 800, 600), 0.5)
+    )
     prompt = seen[0]["prompt"]
-    assert "Not building elements" in prompt and "chalk stripe from the legend" in prompt and '"where"' in prompt
+    assert "Not building elements" in prompt and "floor finish line from the legend" in prompt and '"where"' in prompt
     assert out["notes"]["effect"][0]["where"] == [400.0, 420.0]  # mapped to page px with the edit
 
 
@@ -857,9 +859,9 @@ def test_an_enclosed_room_of_any_size_needs_a_door_but_a_green_roof_does_not() -
     rd = home()
     rd["walls"].append({"a": [300, 380], "b": [380, 380], "thickness_px": 10, "type": "interior"})
     rd["walls"].append({"a": [380, 300], "b": [380, 380], "thickness_px": 10, "type": "interior"})
-    rd["rooms"].append({"id": "meter_cupboard", "type": "storage", "polygon": rect(310, 310, 375, 375)})
+    rd["rooms"].append({"id": "utility_cupboard", "type": "storage", "polygon": rect(310, 310, 375, 375)})
     rd["rooms"][2]["polygon"] = [[385, 310], [490, 310], [490, 490], [310, 490], [310, 385], [385, 385]]
-    q = q_by(finish(rd), "Where is the door of the meter cupboard")
+    q = q_by(finish(rd), "Where is the door of the utility cupboard")
     assert "no door: no access (as read)" in q["options"] and len(q["options"]) >= 2
     rd["rooms"].append({"id": "green_roof", "type": "garden", "polygon": rect(110, 510, 690, 700)})
     assert not [x for x in finish(rd)["questions"] if "green roof" in x["text"]]
