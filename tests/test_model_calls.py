@@ -152,6 +152,36 @@ def test_card_fails_after_max_attempts(run: Run, fake) -> None:
     assert read_json(run.path("tasks", "count.json"))["status"] == "failed"
 
 
+def test_a_failed_call_leaves_a_good_cached_card_and_its_answer_intact(run: Run, fake) -> None:
+    fake.replies = ['{"rooms": 4}']
+    tasks.run_task(run, card())
+    path = run.path("tasks", "count.json")
+    card_before, answer_before = path.read_bytes(), run.path("work", "count.json").read_bytes()
+    # the same card asked again with a changed input (another prompt, as another executor would): it fails
+    fake.replies = ['{"rooms": "four"}'] * 3
+    with pytest.raises(tasks.TaskFailed):
+        tasks.run_task(run, card(prompt="How many rooms, counting the balcony?"))
+    assert path.read_bytes() == card_before and run.path("work", "count.json").read_bytes() == answer_before
+    assert read_json(run.path("tasks", "count.failed"))["status"] == "failed"  # the failure is still on record
+    # an unparseable reply that exhausts its attempts too
+    fake.replies = ["<cut>"] * 3
+    with pytest.raises(tasks.TaskFailed):
+        tasks.run_task(run, card(prompt="and the hall?"))
+    assert path.read_bytes() == card_before
+    # the old question is still answered from the cache, with no call
+    n = len(fake.requests)
+    assert tasks.run_task(run, card()) == {"rooms": 4} and len(fake.requests) == n
+    assert read_json(path)["status"] == "done"
+
+
+def test_a_failed_card_with_no_good_answer_is_still_recorded(run: Run, fake) -> None:
+    fake.replies = ['{"rooms": "four"}'] * 3
+    with pytest.raises(tasks.TaskFailed):
+        tasks.run_task(run, card())
+    assert read_json(run.path("tasks", "count.json"))["status"] == "failed"
+    assert not run.path("tasks", "count.failed").exists()
+
+
 def test_errors_retrying_cannot_fix_are_raised_at_once(run: Run, fake) -> None:
     fake.replies = [openrouter.CreditError("OpenRouter 402: out of credit")]
     with pytest.raises(openrouter.CreditError):

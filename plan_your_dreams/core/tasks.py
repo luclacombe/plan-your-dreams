@@ -82,6 +82,22 @@ def _card_path(run: Run, card_id: str) -> Path:
     return run.path("tasks", f"{card_id}.json")
 
 
+def _save_failed(run: Run, card: dict) -> None:
+    """record a failed or rejected attempt. A good cached card (done, its answer file still there) is never
+    overwritten by it: the failure goes to tasks/<id>.failed instead, so a call that cannot be answered (the executor
+    changed, the CLI is down, a changed prompt the model cannot satisfy) leaves the cache as it was."""
+    path = _card_path(run, card["id"])
+    if path.exists():
+        try:
+            old = read_json(path)
+        except (OSError, ValueError):
+            old = {}
+        if old.get("status") == "done" and run.path(old.get("output", card["output"])).exists():
+            write_json(path.with_suffix(".failed"), card)
+            return
+    write_json(path, card)
+
+
 def _prepare(run: Run, card: dict) -> dict:
     c = {
         "schema": spec.tag("task"),
@@ -173,9 +189,9 @@ def _answer_openrouter(
             return obj
         previous = obj if obj is not None else previous
         card["errors"].extend(errors[:5])
-        write_json(_card_path(run, card["id"]), card)
+        _save_failed(run, card)
     card["status"] = "failed"
-    write_json(_card_path(run, card["id"]), card)
+    _save_failed(run, card)
     raise TaskFailed(f"task {card['id']} failed after {max_attempts} attempts: {card['errors'][-3:]}")
 
 
