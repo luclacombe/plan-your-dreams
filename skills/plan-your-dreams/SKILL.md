@@ -115,7 +115,7 @@ The stage name is in the message. Show the user the output and ask whether it is
     renders: ask them even when the drawing looks complete.
   - Glass panels in a facade that may be doors are asked one panel at a time ("a door" or "a window"): answer each
     on its own, so two or three panels can all be doors.
-  - A cupboard with no door (a meter cupboard, say) is asked like any room: a door to a neighbouring room, or "no
+  - A cupboard with no door (a small utility cupboard, say) is asked like any room: a door to a neighbouring room, or "no
     access". A light the reader was unsure of is asked before it is built.
   - Anything the user tells you that no question asks (the heating, a light over the mirror, a door that opens the
     other way) goes under `notes`, in their words. An answer in free text is fine too: a model turns it into edits.

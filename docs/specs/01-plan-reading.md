@@ -178,7 +178,7 @@ for all of them (`v2/interpret.py`, role `plan_reader`, cached by input hash). T
 the reading's elements with their ids, positions and plan metres, and each question with its free-text answer, and
 returns edits; code maps their positions to the page, validates them like any others and applies the valid ones. An
 edit code rejects is recorded with its reason. The host calls `interpret` before `finish`. The card also sees what the
-reader listed as not building elements (a chalk stripe, a hatch), and gives each removal or move a `where`: the place
+reader listed as not building elements (a floor marking, a hatch), and gives each removal or move a `where`: the place
 on the drawing the owner's words point at. Free text never changes structure on its own (`answers.guard`): removing a
 wall, door, window, railing, column, beam, shaft or room, or moving or resizing one by more than 0.5 m, when the
 question was not about that element, is held and becomes its own question with the element marked ("remove it" /

@@ -587,7 +587,7 @@ def check(rd: dict, ppm: float) -> list[Finding]:
     for k in keys:  # a room with no door at all (and no open side): where is its door?
         kind = _norm_room(k, rooms)
         if k in with_door or k in open_sides or kind in skip_kinds:
-            continue  # any size: a meter cupboard with no door is a sealed box, unless someone says no access
+            continue  # any size: a small cupboard with no door is a sealed box, unless someone says no access
         _door_question(f, k, kind, indoor, rooms, walls, live, ppm, "no_door",
                        f"the {_name(k)} has no door", f"Where is the door of the {_name(k)}? No door into it was read.")  # fmt: skip
     if front is not None:
