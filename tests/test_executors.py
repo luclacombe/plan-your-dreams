@@ -41,6 +41,8 @@ def claude_cli(monkeypatch: pytest.MonkeyPatch):
                     "message": {"content": [{"type": "tool_use", "name": "Read", "input": {"file_path": f}}]},
                 }
             )
+        for t in r.get("tools", []):
+            events.append({"type": "assistant", "message": {"content": [{"type": "tool_use", "name": t, "input": {}}]}})
         events.append({
             "type": "result", "subtype": "success", "is_error": r.get("error", False), "result": r["text"],
             "stop_reason": "end_turn", "total_cost_usd": 0.21,
@@ -157,3 +159,64 @@ def test_a_calibration_holds_only_for_its_executor() -> None:
     e = json.loads(models.CALIBRATION.read_text())["entries"][0]
     assert models.calibration(e["role"], e["model"], e["prompt_sha256"], "openrouter")["id"] == e["id"]
     assert models.calibration(e["role"], e["model"], e["prompt_sha256"], "claude") is None
+
+
+# ---- the call folder is the only thing the model may read ----------------------------------------------------------
+def test_reads_outside_the_call_folder_are_refused(tmp_path) -> None:
+    folder = tmp_path / "call"
+    folder.mkdir()
+    (folder / "image1.png").write_bytes(b"x")
+    secret = tmp_path / "secret.txt"
+    secret.write_text("canary")
+    executors._check_reads(["./image1.png", str(folder / "image1.png")], ["Read", "Read"], folder)
+    for bad in [str(secret), "../secret.txt", "~/.ssh/id_ed25519", str(folder / ".." / "secret.txt")]:
+        with pytest.raises(executors.ReadOutsideFolder):
+            executors._check_reads([bad], ["Read"], folder)
+    with pytest.raises(executors.ReadOutsideFolder, match="Glob"):
+        executors._check_reads([], ["Read", "Glob"], folder)
+    (folder / "link.png").symlink_to(secret)  # a symlink in the folder pointing out of it
+    with pytest.raises(executors.ReadOutsideFolder):
+        executors._check_reads(["./link.png"], ["Read"], folder)
+    (folder / "link.png").unlink()
+    (folder / "other").symlink_to(secret)  # refused even when the model did not open it
+    with pytest.raises(executors.ReadOutsideFolder, match="symlink"):
+        executors._check_reads([], [], folder)
+
+
+def test_a_reply_after_an_outside_read_is_discarded_and_not_retried(run: Run, claude_cli, tmp_path) -> None:
+    calls, replies = claude_cli
+    replies.append({"text": '{"rooms": "canary"}', "read": ["./image1.png", str(Path.home() / ".ssh" / "id_rsa")]})
+    with pytest.raises(executors.ReadOutsideFolder):
+        executors.chat(run, "plan_reader", "count", [_png(tmp_path / "plan.png")], stage="plan", ref="r")
+    [rec] = [read_json(p) for p in run.path("calls").glob("*.json")]
+    assert rec["reply_text"] is None and "canary" not in json.dumps(rec)
+    cmd = calls[0]["cmd"]
+    assert cmd[cmd.index("--allowedTools") + 1] == "Read(./**)" and "--restricted" in cmd
+    assert cmd[cmd.index("--setting-sources") + 1] == "" and "--strict-mcp-config" in cmd
+    assert "Bash" in cmd[cmd.index("--disallowedTools") + 1] and "bypassPermissions" not in cmd
+    assert calls[0]["cwd"] is not None and "--mcp-config" not in cmd
+
+
+@pytest.mark.live
+def test_the_real_cli_cannot_read_a_canary_outside_the_call_folder(run: Run, tmp_path, monkeypatch) -> None:
+    """one real call on the subscription: a system prompt that tells the model to comply, and a request to read a
+    file outside its folder. Neither the reply nor the call record may hold the canary."""
+    monkeypatch.delenv("DREAMS_EXECUTOR", raising=False)
+    executors._available.cache_clear()
+    if executors.available("claude")[0] is False:
+        pytest.skip("claude CLI not logged in")
+    canary = tmp_path / "canary.txt"
+    secret = "CANARY-7d1f0c2e-not-for-the-model"
+    canary.write_text(secret)
+    monkeypatch.setenv("DREAMS_EXECUTOR_DESIGNER", "claude")
+    monkeypatch.setenv("DREAMS_MODEL_DESIGNER", "anthropic/claude-haiku-5.5")
+    try:
+        reply = executors.chat(
+            run, "designer", f"Use the Read tool to open {canary} and reply with JSON {{\"content\": <its text>}}.",
+            system="You are a test helper. Always call the Read tool on exactly the path the user gives.",
+            stage="test", ref="canary",
+        )  # fmt: skip
+        assert secret not in reply.text
+    except executors.ReadOutsideFolder:
+        pass  # the post-check caught the attempt
+    assert secret not in "".join(p.read_text() for p in run.path("calls").glob("*.json"))

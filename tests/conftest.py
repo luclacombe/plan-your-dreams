@@ -1,6 +1,8 @@
 """Shared test setup: a run folder made from the sample, and a fake OpenRouter so no test spends money.
 
-Tests marked `paid` call the real API and only run with DREAMS_ALLOW_PAID=1; tests marked `blender` need Blender.
+Tests marked `paid` call the real API and only run with DREAMS_ALLOW_PAID=1; tests marked `live` call a real model
+through a subscription CLI (no money, but the user's allowance) and only run with DREAMS_ALLOW_LIVE=1; tests marked
+`blender` need Blender.
 """
 
 from __future__ import annotations
@@ -23,10 +25,13 @@ FIXTURES = ROOT / "tests" / "fixtures"
 
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
     paid = os.environ.get("DREAMS_ALLOW_PAID") == "1"
+    live = os.environ.get("DREAMS_ALLOW_LIVE") == "1"
     blender = tools.find_blender() is not None
     for it in items:
         if "paid" in it.keywords and not paid:
             it.add_marker(pytest.mark.skip(reason="paid: set DREAMS_ALLOW_PAID=1"))
+        if "live" in it.keywords and not live:
+            it.add_marker(pytest.mark.skip(reason="live: set DREAMS_ALLOW_LIVE=1"))
         if "blender" in it.keywords and not blender:
             it.add_marker(pytest.mark.skip(reason="no Blender found"))
 

@@ -35,6 +35,7 @@ norecursedirs = [".*", "dist", "node_modules", "venv", "*.egg", "CVS", "_darcs"]
 markers = [
     "blender: needs a Blender install (skipped when none is found)",
     "paid: makes paid OpenRouter calls (skipped unless DREAMS_ALLOW_PAID=1)",
+    "live: calls a real model through a subscription CLI (skipped unless DREAMS_ALLOW_LIVE=1)",
 ]
 
 [tool.ruff]
