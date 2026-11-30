@@ -117,7 +117,8 @@ def collect(
     seen: set[str] = set()
     uniq = []
     for q in sorted(out, key=lambda q: -q["impact"]):
-        key = vocab.words(q["text"])[:60]
+        # the same question at another place is another question (two doors with no wall, say)
+        key = vocab.words(q["text"])[:60] + (f"@{q['at'][0]:.1f},{q['at'][1]:.1f}" if q.get("at") else "")
         if key in seen or q["id"] in answered:
             continue
         seen.add(key)

@@ -337,6 +337,8 @@ def to_plan(
         clipped = _clip_to_room(plan, sym["box"])
         if clipped is not None:
             place_symbols(plan, [{**sym, "box": clipped}], lambda p: p, [])
+            if len(plan["fixtures"]) == n0:
+                _place_as_drawn(plan, sym["kind"], clipped)  # pushing it to a wall took it out of its room
             if len(plan["fixtures"]) > n0:
                 del notes[k0:]
     for i, fx in enumerate(plan["fixtures"], 1):
@@ -503,7 +505,7 @@ def _at_host(plan: dict, pt: dict) -> None:
 
 
 def _clip_to_room(plan: dict, b: Any) -> tuple[float, float, float, float] | None:
-    """a fixture box (metres) cut to the room it overlaps most, when most of it is in that room: a symbol drawn
+    """a fixture box (metres) cut to the room it overlaps most, when a good part of it is in that room: a symbol drawn
     across a wall line, or a room outline a few cm short, should not lose the toilet (place_symbols drops it)."""
     x0, y0, x1, y1 = b
     fp = box(min(x0, x1), min(y0, y1), max(x0, x1), max(y0, y1))
@@ -511,7 +513,7 @@ def _clip_to_room(plan: dict, b: Any) -> tuple[float, float, float, float] | Non
         return None
     polys = geom.room_polygons(plan)
     best = max(((fp.intersection(p).area, k) for k, p in polys.items()), default=(0.0, None))
-    if best[1] is None or best[0] < 0.4 * fp.area:
+    if best[1] is None or best[0] < 0.3 * fp.area:
         return None
     inner = fp.intersection(polys[best[1]].buffer(-0.02))
     if inner.is_empty or inner.area < 0.05:
@@ -526,6 +528,21 @@ def _clip_to_room(plan: dict, b: Any) -> tuple[float, float, float, float] | Non
         dx, dy = 0.06 * (bx1 - bx0), 0.06 * (by1 - by0)
         bx0, by0, bx1, by1 = bx0 + dx, by0 + dy, bx1 - dx, by1 - dy
     return None
+
+
+def _place_as_drawn(plan: dict, kind: str, b: tuple[float, float, float, float]) -> None:
+    """a fixture box (metres, already inside its room) placed where it is drawn, not pushed against a wall."""
+    x0, y0, x1, y1 = b
+    c = ((x0 + x1) / 2, (y0 + y1) / 2)
+    room = geom.room_at(plan, c)
+    if room == "outside":
+        return
+    size = [round(max(0.1, x1 - x0), 3), round(max(0.1, y1 - y0), 3), geom.kind_info(kind)["size"][2]]
+    plan["fixtures"].append({
+        "id": f"f{len(plan['fixtures']) + 1}_{kind}", "kind": kind, "room": room,
+        "box": {"at": [round(c[0], 3), round(c[1], 3)], "size": size, "facing": 90.0},
+        "prov": {"src": "vision", "conf": 0.5, "note": "placed as drawn"},
+    })  # fmt: skip
 
 
 def _fit_box(plan: dict, b: Any, m: Any) -> tuple[float, float, float, float]:
