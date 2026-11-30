@@ -5,7 +5,9 @@ from __future__ import annotations
 import copy
 import json
 import math
+from pathlib import Path
 
+import numpy as np
 import pytest
 
 from plan_your_dreams.build import colors, post
@@ -316,3 +318,41 @@ def test_the_build_check_passes_on_the_sample_and_catches_what_is_missing(specs,
     msgs = "\n".join(check.check(plan, broken)["mismatches"])
     assert f"wall {wall}: not built" in msgs and f"{fixture}: not built" in msgs
     assert f"window {glass.opening}: no glass" in msgs and "where the plan has none" in msgs and "w_stray" in msgs
+
+
+def test_a_camera_edit_re_renders_only_that_shot(tmp_path, monkeypatch) -> None:
+    """finding 26: the build keys each shot on its scene entry and the shared scene; unchanged shots keep passes."""
+    from PIL import Image
+
+    from plan_your_dreams.build import post as bpost
+    from plan_your_dreams.build import stage as bstage
+    from plan_your_dreams.core import stages
+    from plan_your_dreams.core.runfolder import new_run
+    from tests.conftest import SAMPLE
+
+    rendered: list[list[str]] = []
+
+    def fake_blender(script, args, log=None):  # writes the pass files Blender would
+        job = json.loads(Path(args[0]).read_text(encoding="utf-8"))
+        Path(job["blend"]).write_bytes(b"blend")
+        rendered.append(list(job["shots"]))
+        for sid in job["shots"]:
+            d = Path(job["out"]) / sid
+            d.mkdir(parents=True, exist_ok=True)
+            for f in ("clay", "id", "id_glass", "depth", "normal"):
+                Image.new("RGB", (4, 4), "white").save(d / f"{f}.png")
+
+    monkeypatch.setattr(bstage.tools, "run_blender", fake_blender)
+    monkeypatch.setattr(bpost, "lines_for_shot", lambda d, near, far: np.full((4, 4), 255, np.uint8))
+    monkeypatch.setattr(bpost, "contact_sheet", lambda *a, **k: None)
+    run = new_run(tmp_path / "run", from_dir=str(SAMPLE))
+    stages.run_stage(run, "build", samples=8)
+    all_shots = rendered[-1]
+    assert len(all_shots) > 2
+    shots = run.load("shots")
+    shots["shots"][1]["heading"] += 5
+    run.path("shots.json").write_text(json.dumps(shots), encoding="utf-8")
+    stages.run_stage(run, "build", samples=8)
+    assert rendered[-1] == [shots["shots"][1]["id"]]
+    stages.run_stage(run, "build", force=True, samples=8, fresh=True)  # --force re-renders every shot
+    assert rendered[-1] == all_shots

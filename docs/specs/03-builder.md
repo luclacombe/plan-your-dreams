@@ -12,7 +12,10 @@ job, not a detail.
 
 Stage `build` (`build/stage.py`, interface in `core/stages.py`): the five spec files in, `build/scene.blend` and
 `passes/<shot>/` out. Alone: `dreams build <run> [--shots a,b]` (`--shots` is a partial run, recorded
-as pending until a full run). `tests/fixtures/passes-minimal/` shows the exact
+as pending until a full run). A full run renders only the shots whose key changed: the key covers the shared
+scene (geometry, lights, sun), the shot's own entry (camera, door leaves), the sample count and the render code, so a
+camera edit re-renders that one shot (`work/build/shot_keys.json`); `--force` renders every shot.
+`tests/fixtures/passes-minimal/` shows the exact
 output of one shot (`objects.json`, clay, id, id_glass, depth, lines) and validates against the `objects` schema.
 
 ## Structure
@@ -41,14 +44,31 @@ Three layers, so most of the code is testable without Blender:
 - Openings: doors as frame plus leaf. There is no door angle in the plan: each shot carries its own door states
   (`shots.json` `doors`), so leaves are posed per shot with `geom.door_leaf` before that shot's passes are rendered.
   Windows as frame plus glass at sill height; glass doors, sliding doors and plain openings.
-- One floor and one ceiling per room; outdoor rooms get a slab and no ceiling. Railings with their height.
+- One floor and one ceiling per room, the ceiling at the room's own height (lowered ceilings); outdoor rooms get a
+  slab 0.1 m below the indoor floor (`OUTDOOR_STEP`) and no ceiling, and the wall skins, sills and railings on an
+  outdoor side start at that level. Railings, parapets and low walls with their height (about 1.0-1.1 m; a privacy
+  screen 1.8 m).
+- Structure: columns and shafts as boxes from the floor to the ceiling; beams under the ceiling, their depth from
+  the box height when given (0.05-1.2 m), else 0.3 m. Structure outside any room (`x_structure`) is built too.
+- No radiator under underfloor heating (`storey.heating`) unless the plan placed one, with a warning.
 - Context: neighbour boxes from the site spec (`ref` = `neighbour_<index>`), ground at street level (storey level
   times storey height below), sky.
 - Fixtures and furniture from a small parametric library keyed by `spec/kinds.json`: recognisable blockout shapes
   at the given box (sofa with arms and back, bed with headboard, table with legs ...), not detailed models. The
   parts named in `kinds.json` (oven, sink basin, shower tray, glass and head ...) are separate objects with that
   `part`. Unknown kinds become a plain box, with a warning.
-- Ceiling lights from plan points.
+- Ceiling lights from plan points; wall lights at their height on their host wall.
+
+## Build check
+
+`build/check.py`, run by the build stage before Blender (no model, no render): the geometry layer's objects seen
+from above, compared with plan.json by code. Every wall built where the plan has it (half its footprint at least)
+and no wall where it has none; every door and window with its frame, a window with its glass, a door with its leaf;
+every fixture and piece of structure on its footprint and at its height (columns and shafts floor to ceiling, beams
+under the ceiling, railings low); every room with its floor and, indoors, its ceiling at the room's height; every
+light point built; no built object that refers to nothing in plan.json. It writes `work/build/check.json`,
+`check.md` and `topview.png` (the built scene from above with the plan's walls outlined) and prints the mismatches;
+they are reported, not fatal. 
 - Object identity is `(spec, ref, kind, part, side, seg, opening)` and must be unique (`checks.objects_errors`).
 
 ## Passes
@@ -78,6 +98,8 @@ All passes for one shot in under 60 seconds on a recent laptop; the scene is bui
 - Blender tests (`@pytest.mark.blender`, skipped when no Blender is found): build the sample; every wall, opening,
   room, fixture and furniture item has objects with the right metadata; every `objects.json` passes the schema and
   `objects_errors`; depth ranges; each shot sees its own room's floor.
+- Build check: a clean sample has no mismatch; a wall or fixture taken out of the scene is reported.
+- A camera edit re-renders only that shot (Blender replaced by a stub).
 
 ## Acceptance
 

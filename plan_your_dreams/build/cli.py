@@ -18,7 +18,7 @@ def cmd_build(a: argparse.Namespace) -> int:
             print(f"unknown shot(s): {', '.join(unknown)}; this run has: {', '.join(known)}", file=sys.stderr)
             return 2
     result = stages.run_stage(
-        run, "build", force=a.force, partial=bool(shots), shots=shots, gpu=a.gpu, samples=a.samples
+        run, "build", force=a.force, partial=bool(shots), shots=shots, gpu=a.gpu, samples=a.samples, fresh=a.force
     )
     print(f"build {result}")
     return 0
@@ -32,5 +32,7 @@ def register(sub: argparse._SubParsersAction) -> None:
         "--gpu", action="store_true", help="render the clay pass on the GPU (default: CPU, same image everywhere)"
     )
     p.add_argument("--samples", type=int, help="Cycles samples for the clay pass (default 32, denoised)")
-    p.add_argument("--force", action="store_true", help="rerun even when up to date; replaces hand edits")
+    p.add_argument(
+        "--force", action="store_true", help="rerun even when up to date and re-render every shot; replaces hand edits"
+    )
     p.set_defaults(func=cmd_build)
