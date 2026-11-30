@@ -267,24 +267,27 @@ def to_plan(
         u = ((wb[0] - wa[0]) / L, (wb[1] - wa[1]) / L)
         s0, s1 = sorted((p[0] - wa[0]) * u[0] + (p[1] - wa[1]) * u[1] for p in (a, b))
         s0, s1 = max(0.0, s0), min(L, s1)
-        c, wd = clear(w, (s0 + s1) / 2, s1 - s0, 0.2)
-        s0, s1 = c - wd / 2, c + wd / 2
-        if s1 - s0 < 0.2:
-            continue
+        # a window read across the end of a wall that meets the facade is two windows, one either side of it
+        pieces = [(s0, s1)]
+        for b0, b1 in sorted(blocked(w)):
+            pieces = [q for a0, a1 in pieces for q in ((a0, min(a1, b0)), (max(a0, b1), a1)) if q[1] - q[0] > 0]
         full = bool(o.get("floor_to_ceiling"))
-        n += 1
-        plan["openings"].append(
-            {
-                "id": f"o{n}",
-                "wall": w["id"],
-                "kind": "window",
-                "at": round((s0 + s1) / 2, 3),
-                "width": round(s1 - s0, 3),
-                "height": round(ceiling - 0.1, 2) if full else 1.2,
-                "sill": 0.0 if full else 0.9,
-                "prov": {"src": "vision", "conf": 0.7},
-            }
-        )
+        for p0, p1 in pieces:
+            if p1 - p0 < 0.2:
+                continue
+            n += 1
+            plan["openings"].append(
+                {
+                    "id": f"o{n}",
+                    "wall": w["id"],
+                    "kind": "window",
+                    "at": round((p0 + p1) / 2, 3),
+                    "width": round(p1 - p0, 3),
+                    "height": round(ceiling - 0.1, 2) if full else 1.2,
+                    "sill": 0.0 if full else 0.9,
+                    "prov": {"src": "vision", "conf": 0.7},
+                }
+            )
     _fix_swings(plan)
 
     # fixtures, structure, light points

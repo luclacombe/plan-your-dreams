@@ -60,7 +60,9 @@ def measure(
     steps["openings"] = rd
     rd = G.rebuild_rooms(rd, (w, h), ppm0, notes)
     dims = G.dims_from_text(text_items or [])
-    dims += [
+    # the model's own list of dimensions only without a text layer: the same printed number counted twice (once
+    # at its exact text position, once where the model put it) would outvote the others
+    dims = dims or [
         {"value_m": float(d["value_mm"]) / 1000, "at": tuple((np.array(d["a"], float) + np.array(d["b"], float)) / 2)}
         for d in rd.get("dimensions") or []
         if isinstance(d, dict)
