@@ -145,7 +145,7 @@ edit, prompt version and hash, file and hash, call ids, framing check, inline ve
 
 ## Model calls, task cards and evals
 
-**Roles** (`core/models.py`): `plan_triage`, `plan_reader`, `designer`, `judge`, `painter`. Each has a pinned model, a
+**Roles** (`core/models.py`): `plan_triage`, `plan_text`, `plan_reader`, `plan_verifier`, `designer`, `judge`, `painter`. Each has a pinned model, a
 temperature where the model takes one, a per-call cost estimate, the eval that measures it, and whether the host
 agent may answer for it. Override a model with `DREAMS_MODEL_<ROLE>`; results made with an override are marked.
 
