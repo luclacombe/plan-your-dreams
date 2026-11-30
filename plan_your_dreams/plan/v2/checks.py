@@ -99,7 +99,9 @@ def check(rd: dict, ppm: float) -> list[Finding]:
         if not 0 < t < 0.06:
             continue
         s1, s2 = _side_rooms(indoor, w["a"], w["b"], t * ppm / 2 + m(0.1))
-        if s1 == s2 and s1 != "outside":
+        line = LineString([w["a"], w["b"]])
+        has_door = any(line.distance(Point(o["at"])) <= t * ppm / 2 + m(0.05) for o in doors)
+        if s1 == s2 and s1 != "outside" and not has_door:
             w["held"] = True
             mid = ((w["a"][0] + w["b"][0]) / 2, (w["a"][1] + w["b"][1]) / 2)
             f.append(Finding("thin_wall", f"a {100 * t:.0f} cm line inside {s1} is read as a wall", "held", mid,

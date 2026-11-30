@@ -557,6 +557,9 @@ def rebuild_rooms(rd: dict, size: tuple[int, int], ppm: float, notes: Notes | No
                 c = cv2.approxPolyDP(c, 1.2, True)
                 if len(c) >= 3 and cv2.contourArea(c) >= (0.2 * ppm * f) ** 2:
                     parts.append(Polygon((c[:, 0, :].astype(float) + 0.5) / f).buffer(0))
+            if len(parts) > 1:  # the largest part, and any other floor the read room mostly covers
+                parts.sort(key=lambda g: -g.area)
+                parts = parts[:1] + [g for g in parts[1:] if g.intersection(old).area >= 0.6 * g.area]
             if parts:
                 # one room split by a wall drawn inside it (a shower screen, a partition): the parts are joined
                 # across that wall, so the room keeps its whole floor

@@ -13,7 +13,7 @@ import math
 import re
 from typing import Any
 
-from shapely.geometry import Point, Polygon
+from shapely.geometry import LineString, Point, Polygon, box
 from shapely.geometry.polygon import orient
 from shapely.ops import unary_union
 
@@ -165,9 +165,12 @@ def to_plan(
         if p.is_empty:
             room["polygon"] = []
             continue
-        p = orient(p.simplify(0.005))
-        room["polygon"] = [[round(x, 3), round(y, 3)] for x, y in list(p.exterior.coords)[:-1]]
-        taken.append(p)
+        pts = _rounded(orient(p.simplify(0.005)))
+        if pts is None:
+            room["polygon"] = []
+            continue
+        room["polygon"] = pts
+        taken.append(Polygon(pts))
     plan["rooms"] = [r for r in plan["rooms"] if len(r["polygon"]) >= 3 and Polygon(r["polygon"]).area >= 0.2]
     if outlines:
         plan["unknowns"].append(
@@ -191,6 +194,39 @@ def to_plan(
                 best = (w, min(max(s, 0.0), L), off)
         return (best[0], best[1]) if best else None
 
+    def blocked(w: dict) -> list[tuple[float, float]]:
+        """stretches of wall w (distance from a) where another wall meets it: an opening may not cross them."""
+        out = []
+        line = LineString([w["a"], w["b"]])
+        for w2 in walls:
+            if w2["id"] == w["id"]:
+                continue
+            for end in (w2["a"], w2["b"]):
+                if line.distance(Point(end)) <= w["thickness"] / 2 + 0.02:
+                    t = line.project(Point(end))
+                    out.append((t - w2["thickness"] / 2 - 0.02, t + w2["thickness"] / 2 + 0.02))
+        return out
+
+    def clear(w: dict, s: float, width: float, min_width: float) -> tuple[float, float]:
+        """the opening's centre and width moved (up to 0.3 m) or narrowed so it crosses no junction and stays on
+        its wall; a model or the snap puts a door's edge on the wall that meets it."""
+        L = math.dist(w["a"], w["b"])
+        for _ in range(4):
+            t0, t1 = s - width / 2, s + width / 2
+            hit = [(b0, b1) for b0, b1 in [*blocked(w), (-9.0, 0.0), (L, L + 9.0)] if b0 < t1 and b1 > t0]
+            if not hit:
+                return s, width
+            b0, b1 = hit[0]
+            push = b1 - t0 if (b0 + b1) / 2 < s else -(t1 - b0)
+            if abs(push) <= 0.3:
+                s += push
+            else:
+                lo, hi = (b1, t1) if (b0 + b1) / 2 < s else (t0, b0)
+                if hi - lo < min_width:
+                    return s, width
+                s, width = (lo + hi) / 2, hi - lo
+        return s, width
+
     n = 0
     for o in rd.get("doors") or []:
         if o.get("at") is None or o.get("held"):
@@ -201,6 +237,7 @@ def to_plan(
         w, s = h
         width = float(o.get("width_px") or 0.85 * k) / k
         width = min(max(width, 0.5), 2.5)
+        s, width = clear(w, s, width, 0.6)
         kind = vocab.door_kind(o.get("kind", ""))
         n += 1
         op: dict[str, Any] = {
@@ -230,6 +267,8 @@ def to_plan(
         u = ((wb[0] - wa[0]) / L, (wb[1] - wa[1]) / L)
         s0, s1 = sorted((p[0] - wa[0]) * u[0] + (p[1] - wa[1]) * u[1] for p in (a, b))
         s0, s1 = max(0.0, s0), min(L, s1)
+        c, wd = clear(w, (s0 + s1) / 2, s1 - s0, 0.2)
+        s0, s1 = c - wd / 2, c + wd / 2
         if s1 - s0 < 0.2:
             continue
         full = bool(o.get("floor_to_ceiling"))
@@ -262,9 +301,9 @@ def to_plan(
         if kind in vocab.STRUCTURE:
             structure.append((kind, f["box"], f.get("sure") is not False))
             continue
-        syms.append({"what": "fixture", "kind": kind, "box": tuple(f["box"][:4]), "call": None})
+        syms.append({"what": "fixture", "kind": kind, "box": _fit_box(plan, f["box"], m), "call": None})
     notes: list[dict] = []
-    place_symbols(plan, syms, m, notes)
+    place_symbols(plan, syms, lambda p: p, notes)  # boxes are in metres already
     polys = geom.room_polygons(plan)
     xs_: list[dict] = []
     for kind, b, _sure in structure:
@@ -312,6 +351,37 @@ def to_plan(
         plan["points"].append(pt)
     removed = repair(plan)
     return plan, removed + [n["detail"] for n in notes]
+
+
+def _fit_box(plan: dict, b: Any, m: Any) -> tuple[float, float, float, float]:
+    """a fixture box (page px) in metres, clipped to its room when it pokes into a wall: a symbol drawn over the
+    wall line is still that fixture, and a box that does not fit its room is left out later."""
+    p0, p1 = m((b[0], b[1])), m((b[2], b[3]))
+    x0, x1 = sorted((p0[0], p1[0]))
+    y0, y1 = sorted((p0[1], p1[1]))
+    fp = box(x0, y0, x1, y1)
+    polys = geom.room_polygons(plan)
+    room = geom.room_at(plan, (fp.centroid.x, fp.centroid.y), polys)
+    if room != "outside" and fp.area > 0 and not polys[room].contains(fp):
+        inner = fp.intersection(polys[room].buffer(-0.005))
+        if not inner.is_empty and inner.area >= 0.5 * fp.area:
+            return tuple(round(v, 4) for v in inner.bounds)  # type: ignore[return-value]
+    return (x0, y0, x1, y1)
+
+
+def _rounded(p: Polygon) -> list[list[float]] | None:
+    """the polygon's ring rounded to mm, still a valid simple polygon (rounding can fold a sliver over itself)."""
+    for _ in range(3):
+        pts = [[round(x, 3), round(y, 3)] for x, y in list(p.exterior.coords)[:-1]]
+        q = Polygon(pts)
+        if len(pts) >= 3 and q.is_valid and q.area > 0:
+            return pts
+        q = q.buffer(0)
+        parts = [g for g in getattr(q, "geoms", [q]) if g.geom_type == "Polygon" and not g.is_empty]
+        if not parts:
+            return None
+        p = orient(max(parts, key=lambda g: g.area).simplify(0.002))
+    return None
 
 
 def _fix_swings(plan: dict) -> None:

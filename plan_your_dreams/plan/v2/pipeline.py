@@ -98,6 +98,19 @@ def finish(
                 0.5,
             )
         )
+    if scale.get("method") in ("model", "areas", None):
+        findings.append(
+            K.Finding(
+                "scale",
+                "no printed dimension matched the walls: the scale is "
+                + ("the model's estimate" if scale.get("method") == "model" else "from printed room areas"),
+                "asked",
+                None,
+                "No printed dimension could be matched: which length on the plan do you know (a wall, a room)?",
+                0.9,  # every size in the model follows from it
+                ["scale"],
+            )
+        )
     scale_method = scale.get("method")
     built = K.apply(rd)
     ox_oy: dict[str, float] = {}
