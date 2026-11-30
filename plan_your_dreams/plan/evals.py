@@ -213,7 +213,7 @@ def _cache_out(run: Run, name: str, work: str) -> None:
 
 def _summary(rows: dict[str, dict[str, dict]], order: list[str]) -> dict[str, Any]:
     steps = {k: RS.summarize({n: r[k] for n, r in rows.items() if k in r}) for k in order}
-    steps = {k: v for k, v in steps.items() if v.get("n")}
+    steps = {k: v for k, v in steps.items() if v.get("n", 0) > v.get("failed", 0)}  # steps some sheet reached
     last = steps.get(order[-1], {})
     return {
         "n": len(rows),

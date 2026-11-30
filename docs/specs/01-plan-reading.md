@@ -125,6 +125,13 @@ Held-out, 20 sheets, 30 Nov 2026 (plan step):
 | reader v1 | 0.737 / 0.716 | 0.14 (0.18) | 0.04 / 0.36 | 0.09 | 0.37 | 570 | 0.0 |
 | reader v2, read only | 0.960 / 0.935 | 0.79 (0.83) | 0.86 / 0.80 | 0.88 | 0.92 | 2 | 0.71 |
 | reader v2, plan.json | 0.962 / 0.940 | 0.78 (0.83) | 0.86 / 0.75 | 0.88 | 0.87 | 2 | 0.64 |
+| reader v2, after verify | 0.963 / 0.941 | 0.79 (0.83) | 0.86 / 0.80 | 0.89 | 0.88 | 2 | 0.69 |
+| reader v2 with verify, plan.json | 0.963 / 0.941 | 0.79 (0.83) | 0.87 / 0.76 | 0.88 | 0.87 | 2 | 0.64 |
+
+Verify on held-out: 30 Gemini calls ($0.29) and 29 Opus crop re-reads over 20 sheets. It changed 1 to 4 things on 7
+sheets and left 0 to 8 differences unresolved (as questions) per sheet. Its gain is small (doors 0.857 / 0.789 to
+0.863 / 0.801 against the checked step); building plan.json then loses doors (recall 0.80 to 0.76) and fixtures
+(0.69 to 0.64), where an opening cannot be fitted on a wall or a fixture box falls outside its room.
 
 On CubiCasa the register steps are close to neutral (the Opus reading is already within the annotation noise); they
 fix frame errors (a Gemini reading in a 0-1000 frame went from walls 0.71 / 0.61 to 0.94 / 1.0) and the scale. Most
