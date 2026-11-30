@@ -298,7 +298,7 @@ def real_eval(run: Run, items: list[dict[str, Any]], verify: bool = False) -> tu
             extra.setdefault("ingest", {})[it["name"]] = {
                 "sheet_sha256": sha256_path(Path(it["png"])),
                 **(res.sheet or {}),
-                "inputs": _card_inputs(run, name),
+                "inputs": _card_inputs(run, name, verify),
             }
         except BudgetExceeded:
             raise
@@ -315,10 +315,14 @@ def real_eval(run: Run, items: list[dict[str, Any]], verify: bool = False) -> tu
     return out, {"plan_reader_v2": RD.prompt_sha256()}
 
 
-def _card_inputs(run: Run, name: str) -> dict[str, list[dict]]:
-    """card id -> the images it showed the model: [{file, sha256 (first 16), size}]."""
+def _card_inputs(run: Run, name: str, verify: bool = False) -> dict[str, list[dict]]:
+    """card id -> the images it showed the model: [{file, sha256 (first 16), size}]. Only the cards this path runs
+    (the tasks folder can hold cards of other runs from the cache)."""
     out: dict[str, list[dict]] = {}
+    kinds = ("triage", "read", "closeup", "interpret", *(("verify", "reread") if verify else ()))
     for f in sorted(run.path("tasks").glob(f"{name}-*.json")) if run.path("tasks").exists() else []:
+        if not f.stem[len(name) + 1 :].rstrip("0123456789").startswith(kinds):
+            continue
         card = json.loads(f.read_text(encoding="utf-8"))
         rows = []
         for i in card.get("inputs") or []:

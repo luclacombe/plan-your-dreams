@@ -232,6 +232,25 @@ Verify on held-out: 32 Gemini rounds ($0.31 with the Opus re-reads on the subscr
 44 changes on 12 sheets and proposed 18 removals, which are now questions (default "keep it") instead of deletions.
 It added one invented window.
 
+Held-out, 20 sheets, 30 Nov 2026, phase C (ingest at the model's native image size, close-ups, door snapping that
+keeps the width read; result `plan-real/2026-11-30T034539Z.json`, all reads on the subscription, $0). The metrics
+gained door width, rooms with no door, doors outside on both sides, uncovered floor, glazing band and heights;
+`annotated` per dataset keeps CubiCasa from being scored on what it does not annotate (sill and head heights there
+are generator defaults):
+
+| | walls P / R | room IoU (merged) | doors P / R | door rooms | glazing | invented windows | fixtures R | columns | door width MAE |
+|---|---|---|---|---|---|---|---|---|---|
+| reader v2, read only | 0.974 / 0.935 | 0.80 (0.84) | 0.90 / 0.87 | 0.89 | 0.88 | 2 | 0.70 | 0.23 | 0.046 m |
+| reader v2, checked | 0.975 / 0.944 | 0.80 (0.84) | 0.90 / 0.85 | 0.90 | 0.88 | 2 | 0.69 | 0.23 | 0.056 m |
+| reader v2, plan.json | 0.971 / 0.944 | 0.79 (0.84) | 0.90 / 0.84 | 0.90 | 0.88 | 2 | 0.67 | 0.23 | 0.056 m |
+| reader v2, confirmed | 0.971 / 0.944 | 0.79 (0.84) | 0.90 / 0.86 | 0.89 | 0.88 | 2 | 0.67 | 0.23 | 0.056 m |
+
+Against the B1 result re-scored with the same metrics (confirmed: doors 0.86 / 0.78, door width MAE 0.105 m, rooms
+with no door 12, columns 0.25), the close-ups and the width-keeping snap lift doors and halve the width error;
+columns do not improve (small CubiCasa columns are still missed). All 20 sheets are one plan each, so ingest keeps
+them whole; the sheet split is measured on a real sale sheet with a private adapter (not in the repository), where
+it fixed most of what an end-to-end audit found wrong (structure, door widths, glazing, fixture mounting).
+
 On CubiCasa the register steps are close to neutral (the Opus reading is already within the annotation noise); they
 fix frame errors (a Gemini reading in a 0-1000 frame went from walls 0.71 / 0.61 to 0.94 / 1.0) and the scale. Most
 CubiCasa sheets print no dimensions, so their scale is the model's estimate (median error 1.1%, worst 15%) and the

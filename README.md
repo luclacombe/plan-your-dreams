@@ -116,7 +116,7 @@ calibration.
 
 ## Results
 
-Measured 27-28 Nov 2026. Each eval writes a result file to [`evals/results/`](evals/results/) with the git commit,
+Measured 27-30 Nov 2026. Each eval writes a result file to [`evals/results/`](evals/results/) with the git commit,
 dataset hash, models, prompt hashes and cost.
 
 ![One automatic run on the sample drawing](docs/img/sample-run.jpg)
@@ -132,25 +132,30 @@ door painted as an open doorway, an added window on the balcony), and the PDF sa
 | Sample specs (`--from examples/sample-01`, no plan reading) | 6 / 7 | 7 | 0 | $1.33 | ~9 min |
 | Sample drawing (`--plan examples/sample-01/plan.png`, all automatic) | 6 / 7 | 6 | 1 | $1.63 | ~10 min |
 
-**Plan reading** (reader v2: a vision model reads the plan, code registers and measures it, rules check it, a
-second model looks for differences, and what stays unsure becomes a question for you; [spec](docs/specs/01-plan-reading.md)).
-Measured 30 Nov 2026 on 20 held-out CubiCasa5K test plans that were never used for tuning (`dreams eval plan-real`;
-the reads are Claude Opus, the verify step Gemini). Each row is one step of the pipeline:
+**Plan reading** (reader v2: the sheet is split so the drawing and its legend are read at full detail, a vision
+model reads the plan and re-reads small parts in close-ups, code registers and measures it, rules check it, and what
+stays unsure becomes a question for you; [spec](docs/specs/01-plan-reading.md)). Measured 30 Nov 2026 on 20 held-out
+CubiCasa5K test plans that were never used for tuning (`dreams eval plan-real`, the reads on Claude Opus), through
+the same path a user's run takes. Each row is one step of the pipeline; "before" is the same eval before the ingest
+and close-ups, re-scored with today's metrics:
 
-| Step | Walls P / R | Room IoU | Doors P / R | Glazing found | Invented windows | Columns | Fixtures |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| Opus reading, as read | 0.96 / 0.94 | 0.79 | 0.86 / 0.80 | 0.92 | 2 | 0.25 | 0.71 |
-| After the code checks | 0.96 / 0.94 | 0.79 | 0.86 / 0.77 | 0.87 | 2 | 0.25 | 0.69 |
-| plan.json | 0.96 / 0.94 | 0.79 | 0.86 / 0.75 | 0.87 | 2 | 0.25 | 0.67 |
-| plan.json after you answer the door and window questions | 0.96 / 0.94 | 0.79 | 0.86 / 0.78 | 0.89 | 2 | 0.25 | 0.67 |
-| With the verify step, after you answer | 0.96 / 0.95 | 0.79 | 0.87 / 0.80 | 0.89 | 3 | 0.25 | 0.66 |
+| Step | Walls P / R | Room IoU | Doors P / R | Glazing found | Invented windows | Columns | Fixtures | Door width error |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Opus reading, as read (before) | 0.96 / 0.94 | 0.79 | 0.86 / 0.80 | 0.92 | 2 | 0.25 | 0.71 | 0.06 m |
+| Opus reading, as read, with close-ups | 0.97 / 0.94 | 0.80 | 0.90 / 0.87 | 0.88 | 2 | 0.23 | 0.70 | 0.05 m |
+| After the code checks | 0.98 / 0.94 | 0.80 | 0.90 / 0.85 | 0.88 | 2 | 0.23 | 0.69 | 0.06 m |
+| plan.json | 0.97 / 0.94 | 0.79 | 0.90 / 0.84 | 0.88 | 2 | 0.23 | 0.67 | 0.06 m |
+| plan.json after you answer (before) | 0.96 / 0.94 | 0.79 | 0.86 / 0.78 | 0.89 | 2 | 0.25 | 0.67 | 0.11 m |
+| plan.json after you answer | 0.97 / 0.94 | 0.79 | 0.90 / 0.86 | 0.88 | 2 | 0.23 | 0.67 | 0.06 m |
 
 Gate (what "reads real plans well" means here): walls 0.95 / 0.95, doors 0.9 / 0.9 after you confirm, room IoU 0.9,
-no invented window, every column and shaft. **Passing:** wall precision. **Failing:** wall recall (0.94-0.95),
-doors (0.87 / 0.80 at best), room IoU (0.79), invented windows (2-3), columns (0.25). The "after you answer" rows
-simulate a user who answers the plan's door and window questions truthfully; every other question keeps its
-default. The verify step (a second model compares a clean redraw with the drawing, about $0.015 a plan) adds a
-little door recall; what it would remove it asks about instead.
+no invented window, every column and shaft, no room without a door. **Passing:** wall precision, door precision.
+**Failing:** wall recall (0.94), door recall (0.86), room IoU (0.79), invented windows (2), columns (0.23), rooms
+with no door (10 over 20 plans). The "after you answer" rows simulate a user who answers the plan's door and window
+questions truthfully; every other question keeps its default. The close-ups mostly fix doors (recall +0.07, width
+error halved after the checks); they did not help columns on these drawings. The verify step (a second model
+compares a redraw with the drawing, paid) was not re-measured this time. These sheets are already one plan each, so
+the sheet split changes nothing for them; it matters on real sale sheets (below), which CubiCasa does not cover.
 
 Known gaps: most of the room IoU gap is already in the reading (balconies and attic zones not read at all, and
 CubiCasa splits open-plan rooms at lines nobody drew: counting those as one room gives 0.83). Small columns are often
@@ -158,6 +163,25 @@ missed. Moving a door onto the gap in its wall sometimes moves it to the wrong g
 dimensions, so their scale is the model's estimate (median error about 1%, worst 15%), and the plan asks you for
 one known length. The old raster reader (`--reader v1`, kept as the baseline) scores walls 0.74 / 0.72, room IoU
 0.14 and 570 invented windows on the same set.
+
+**An end-to-end audit on a real sale plan found the built model still visibly wrong** (30 Nov 2026). One real sale
+plan (a PDF sheet with a legend, notes and a title block) went through the whole pipeline, and the 3D model was
+compared with the drawing and with what the owner knows. The numbers above did not predict it:
+
+- the reader saw the whole sheet shrunk to fit, with the plan a small part of it and no legend, so it missed
+  structure, misjudged door widths and lost most of the glass facade;
+- facts a render depends on and a sale plan rarely prints (ceiling height, glass to the floor or on a sill, railing
+  and screen heights, lowered ceilings) were silent defaults, and nobody was asked;
+- some answers to the check page's questions changed nothing in the model.
+
+What changed: the sheet is now split first (the drawing and the legend cut out and read at the model's full image
+detail, small elements re-read in close-ups); the facts above are read where printed and asked where not; answers
+are applied by code and recorded, owner notes no question asks are turned into edits, and the eval now runs the
+same path a user gets (from the PDF, through the same ingest) with metrics for those facts. On that plan, after a
+simulated owner answered the questions from the drawing and a few facts they know, the plan matches the audit on
+structure, door widths, ceiling heights, railings and screens, and fixture mounting. Still wrong there: how high the
+full-height glass reaches (the model takes it to the ceiling), most glass doors, and the door height (not printed,
+and the owner did not know it). The audit's renders have not been redone yet.
 
 **Judge** ([`calibration.json`](plan_your_dreams/calibration.json)): measured against 110 human labels (48 good, 62
 bad images). It passes 8% of bad images outright (21% counting "fix with an edit") and 31% of good ones (65% with
