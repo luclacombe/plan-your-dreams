@@ -11,7 +11,7 @@ What code applies:
 - a question with `options`: the chosen option (thin wall: "a wall" builds it; a wide door: its kind; the front door:
   "no" makes it an ordinary door; a thin room: "a room" keeps it; heating: the system);
 - `scale`: the true length in metres of the measure the question names (the front door's width, or a wall), or
-  {"room": <id>, "area_m2": <printed area>};
+  {"room": <id>, "area_m2": <printed area>} (a NaN, an infinity, zero or a negative length or area is a ValueError);
 - anything else is recorded as answered and left to the host agent, which edits plan.json by hand.
 """
 
@@ -89,9 +89,23 @@ def scale_measure(rd: dict) -> dict | None:
     return {"what": "How long is this wall", "px": math.dist(w["a"][:2], w["b"][:2]), "at": [float(v) for v in mid]}
 
 
+def _positive(value: Any, what: str) -> float:
+    """a finite number above zero, else a ValueError that says which answer is wrong (a NaN, an infinity, zero or a
+    negative would otherwise become a NaN or zero scale that every later step trusts)."""
+    try:
+        x = float(str(value).lower().replace("m", "").strip()) if not isinstance(value, int | float) else float(value)
+    except (TypeError, ValueError):
+        raise ValueError(f"{FILE}: {what} must be a number, not {value!r}") from None
+    if not math.isfinite(x) or x <= 0:
+        raise ValueError(f"{FILE}: {what} must be a finite number above zero, not {value!r}")
+    return x
+
+
 def scale_from(answer: Any, measure: dict | None, rd: dict) -> float | None:
-    """px per metre from the user's answer to the scale question, or None when it cannot be used."""
-    if isinstance(answer, dict) and answer.get("room") is not None and answer.get("area_m2"):
+    """px per metre from the user's answer to the scale question, or None when it cannot be used (no such room or
+    measure, or an answer that is not a number). A number that cannot be a length or an area raises ValueError."""
+    if isinstance(answer, dict) and answer.get("room") is not None and "area_m2" in answer:
+        a = _positive(answer["area_m2"], "the room's area_m2")
         rid = str(answer["room"]).lower()
         for r in rd.get("rooms") or []:
             if (
@@ -99,8 +113,7 @@ def scale_from(answer: Any, measure: dict | None, rd: dict) -> float | None:
                 and len(r.get("polygon") or []) >= 3
             ):
                 area_px = Polygon(r["polygon"]).buffer(0).area
-                a = float(answer["area_m2"])
-                return math.sqrt(area_px / a) if a > 0 and area_px > 0 else None
+                return math.sqrt(area_px / a) if area_px > 0 else None
         return None
     if isinstance(answer, dict):
         answer = answer.get("length_m", answer.get("metres"))
@@ -108,11 +121,10 @@ def scale_from(answer: Any, measure: dict | None, rd: dict) -> float | None:
         m = float(str(answer).lower().replace("m", "").strip())
     except (TypeError, ValueError):
         return None
+    m = _positive(m, "the scale length (metres)")
     if m > 20:  # given in mm or cm by mistake
         m = m / 1000 if m > 300 else m / 100
-    if measure is None or m <= 0:
-        return None
-    return measure["px"] / m
+    return None if measure is None else measure["px"] / m
 
 
 def remove_proposed(

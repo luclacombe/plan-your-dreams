@@ -363,3 +363,37 @@ def test_a_window_read_across_a_door_gives_way_to_it() -> None:
     spans = sorted((o["at"] - o["width"] / 2, o["at"] + o["width"] / 2) for o in plan["openings"] if o["wall"] == "w1")
     assert len(spans) == 3 and all(b <= c for (_, b), (c, _) in itertools.pairwise(spans))
     assert any(o["id"] == "o3" for o in plan["openings"])
+
+
+@pytest.mark.parametrize("bad", [float("nan"), float("inf"), "inf", "nan", 0, "0 m", -1.2, "-3", {"length_m": 0}])
+def test_a_scale_answer_that_cannot_be_a_length_is_a_clear_error(bad) -> None:
+    from plan_your_dreams.plan.v2 import answers as A
+
+    measure = {"what": "How wide is the front door", "px": 90.0, "at": [10.0, 10.0]}
+    with pytest.raises(ValueError, match=r"plan_answers\.json: the scale length"):
+        A.scale_from(bad, measure, {})
+    with pytest.raises(ValueError, match=r"plan_answers\.json"):
+        P.run_code(copy.deepcopy(reading()), drawing(), answers={"scale": bad})  # the stage stops, no NaN scale
+
+
+@pytest.mark.parametrize("bad", ["lots", None, "", 0, -4, float("nan"), float("inf"), "12 m2 maybe"])
+def test_a_room_area_answer_must_be_a_positive_number(bad) -> None:
+    from plan_your_dreams.plan.v2 import answers as A
+
+    rd = {"rooms": [{"id": "living", "polygon": [[0, 0], [100, 0], [100, 80], [0, 80]]}]}
+    with pytest.raises(ValueError, match="area_m2"):
+        A.scale_from({"room": "living", "area_m2": bad}, None, rd)
+
+
+def test_good_scale_answers_still_work_and_odd_text_is_just_not_applied() -> None:
+    from plan_your_dreams.plan.v2 import answers as A
+
+    rd = {"rooms": [{"id": "living", "polygon": [[0, 0], [100, 0], [100, 80], [0, 80]]}]}
+    measure = {"px": 90.0}
+    assert A.scale_from("0.9", measure, rd) == pytest.approx(100.0)
+    assert A.scale_from("900 mm", measure, rd) == pytest.approx(100.0)
+    assert A.scale_from({"length_m": 0.9}, measure, rd) == pytest.approx(100.0)
+    assert A.scale_from({"room": "living", "area_m2": 0.8}, None, rd) == pytest.approx(100.0)
+    assert A.scale_from("about the width of a door", measure, rd) is None  # not a number: left for the host agent
+    assert A.scale_from(0.9, None, rd) is None  # nothing to measure against
+    assert A.scale_from({"room": "nowhere", "area_m2": 8}, None, rd) is None
