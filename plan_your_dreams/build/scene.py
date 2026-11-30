@@ -27,6 +27,8 @@ WALL_KINDS_SOLID = ("exterior", "facade", "party", "interior", "parapet", "low")
 NEAR = 0.1  # depth range start (m)
 SUN_BEARING = 200.0  # compass bearing of the sun: the afternoon south-west, so facades and rooms differ in light
 SUN_ELEVATION = 38.0
+OUTDOOR_STEP = 0.1  # m: a balcony or terrace floor lies this far below the floor inside (the door threshold)
+BEAM_DEPTH = 0.3  # m: a beam's depth below the ceiling when the plan gives none
 CATEGORY_KIND = {
     "fixture": "fixture",
     "furniture": "furniture",
@@ -112,6 +114,23 @@ class Scene:
             "world": self.world,
             "warnings": self.warnings,
         }
+
+
+def structure_box(kind: str, box: dict, ceiling: float) -> dict:
+    """columns and shafts run from the floor to the ceiling; a beam hangs from the ceiling: its top at the ceiling,
+    its depth from the box (or BEAM_DEPTH), its underside at the plan's z when that is given and fits. Other kinds
+    are unchanged. A beam is never built on the floor (a plan without z used to put it there)."""
+    out = {**box, "size": list(box["size"])}
+    z = float(box.get("z", 0.0) or 0.0)
+    if kind in ("column", "shaft"):
+        out["z"] = 0.0
+        out["size"][2] = ceiling
+    elif kind == "beam":
+        depth = float(out["size"][2]) if 0.05 <= float(out["size"][2]) <= 1.2 else BEAM_DEPTH
+        if z <= 0.01 or z + depth > ceiling + 0.02:
+            z = ceiling - depth
+        out["z"], out["size"][2] = round(z, 3), round(ceiling - z, 3)
+    return out
 
 
 def cross2(a: tuple[float, float], b: tuple[float, float]) -> float:
@@ -225,11 +244,19 @@ class Builder:
                         self.surface_color(room, "wall") if room != "outside" else colors.DEFAULT_BY_KIND["building"]
                     )
                     o0, o1 = (0.0, w["thickness"] / 2) if side == "left" else (-w["thickness"] / 2, 0.0)
+                    # on a balcony or terrace the skin reaches down to its floor, a step below the floor inside
+                    z0 = -OUTDOOR_STEP if room in self.rooms and self.rooms[room]["outdoor"] else 0.0
                     for what, lo, hi, op in split_at_openings(a, b, by_wall.get(w["id"], [])):
                         if what == "seg":
                             skins.append(
                                 self.skin(
-                                    w, side, "seg", room, colour, wall_box(w, lo, hi, o0, o1, 0, w["height"]), seg=seg_i
+                                    w,
+                                    side,
+                                    "seg",
+                                    room,
+                                    colour,
+                                    wall_box(w, lo, hi, o0, o1, z0, w["height"]),
+                                    seg=seg_i,
                                 )
                             )
                             seg_i += 1
@@ -247,7 +274,7 @@ class Builder:
                                     opening=op["id"],
                                 )
                             )
-                        if op["sill"] > SKIN_MIN:
+                        if op["sill"] - z0 > SKIN_MIN:
                             skins.append(
                                 self.skin(
                                     w,
@@ -255,7 +282,7 @@ class Builder:
                                     "sill",
                                     room,
                                     colour,
-                                    wall_box(w, lo, hi, o0, o1, 0, op["sill"]),
+                                    wall_box(w, lo, hi, o0, o1, z0, op["sill"]),
                                     opening=op["id"],
                                 )
                             )
@@ -321,7 +348,8 @@ class Builder:
     def railing(self, w: dict) -> None:
         rooms = [geom.probe(self.plan, w, geom.wall_len(w) / 2, s, self.polys) for s in ("left", "right")]
         room = next((r for r in rooms if r != "outside"), "outside")
-        mesh = wall_box(w, 0, geom.wall_len(w), -w["thickness"] / 2, w["thickness"] / 2, 0, w["height"])
+        z0 = -OUTDOOR_STEP if room == "outside" or self.rooms[room]["outdoor"] else 0.0
+        mesh = wall_box(w, 0, geom.wall_len(w), -w["thickness"] / 2, w["thickness"] / 2, z0, z0 + w["height"])
         self.add(
             Obj(
                 "plan", w["id"], "railing", f"railing {w['id']}", room=room, pieces=[Piece(mesh, self.color("railing"))]
@@ -405,7 +433,8 @@ class Builder:
         for r in self.plan["rooms"]:
             poly = [tuple(p) for p in r["polygon"]]
             # a balcony or terrace is a slab: it has thickness and no ceiling
-            floor = prism(poly, -self.slab if r["outdoor"] else -0.01, 0.0)
+            top = -OUTDOOR_STEP if r["outdoor"] else 0.0  # a balcony or terrace is a step below the floor inside
+            floor = prism(poly, -self.slab if r["outdoor"] else -0.01, top)
             self.add(
                 Obj(
                     "plan",
@@ -431,11 +460,21 @@ class Builder:
 
     # ---- items
     def items(self) -> None:
-        sources = [("plan", f) for f in self.plan["fixtures"]] + [("furnish", f) for f in self.furnish["items"]]
+        # structure that touches walls or lies outside rooms (plan x_structure) is built like any fixture
+        sources = [("plan", f) for f in [*self.plan["fixtures"], *self.plan.get("x_structure", [])]]
+        sources += [("furnish", f) for f in self.furnish["items"]]
+        heating = self.plan["storey"].get("heating")
         for spec_name, it in sources:
             room = self.rooms.get(it["room"])
             ceiling = room.get("ceiling_height", self.ceiling) if room else self.ceiling
             kind = it["kind"]
+            if kind == "radiator" and spec_name == "furnish" and heating == "underfloor":
+                # the plan says how the home is heated; a radiator there must come from the plan's own symbols
+                self.warnings.append(f"{it['id']}: no radiator in a home with underfloor heating: left out")
+                continue
+            it = {**it, "box": structure_box(kind, it["box"], ceiling)}
+            if room and room["outdoor"]:  # an outdoor floor is a step down
+                it["box"]["z"] = it["box"].get("z", 0.0) - OUTDOOR_STEP
             if kind not in spec.kinds():
                 self.warnings.append(f"{it['id']}: unknown kind {kind!r}, built as a plain box")
             info = geom.kind_info(kind)

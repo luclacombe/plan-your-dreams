@@ -538,9 +538,12 @@ def rebuild_rooms(rd: dict, size: tuple[int, int], ppm: float, notes: Notes | No
         y0, y1, x0, x1 = ys.min(), ys.max() + 1, xs.min(), xs.max() + 1
         best_d = np.full((y1 - y0, x1 - x0), np.inf)
         best_i = np.full((y1 - y0, x1 - x0), -1, np.int32)
-        for i in cands:
+        # a read room drawn inside another (a walk-in closet inside the bedroom outline) wins the floor both claim:
+        # the larger room goes first and later ones take the ties. A stair is a thing in a room, so it goes first.
+        stair = lambda i: "stair" in str(rooms[i].get("type", "")).lower() or "stair" in str(rooms[i].get("id", ""))
+        for i in sorted(cands, key=lambda i: (not stair(i), -int(masks[i].sum()))):
             d = cv2.distanceTransform((~masks[i][y0:y1, x0:x1]).astype(np.uint8), cv2.DIST_L2, 3)
-            better = d < best_d
+            better = d <= best_d
             best_d[better], best_i[better] = d[better], i
         sub = comp[y0:y1, x0:x1]
         owner[y0:y1, x0:x1][sub] = best_i[sub]

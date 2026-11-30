@@ -146,7 +146,67 @@ def test_outdoor_rooms_get_a_slab_and_no_ceiling(scene):
     assert not find(scene, ref="balcony", kind="ceiling")
     floor = find(scene, ref="balcony", kind="floor")[0]
     zs = [p[2] for p in floor.pieces[0].mesh[0]]
-    assert min(zs) == pytest.approx(-0.3) and max(zs) == 0.0
+    assert min(zs) == pytest.approx(-0.3) and max(zs) == pytest.approx(-0.1)  # a step below the floor inside
+    # the wall skins and railings on the balcony reach down to its floor, so there is no gap under them
+    rail = find(scene, kind="railing")[0]
+    assert min(p[2] for m in rail.meshes() for p in m[0]) == pytest.approx(-0.1)
+    outer = [o for o in find(scene, kind="wall", room="balcony") if o.part == "seg"]
+    assert outer and all(min(p[2] for m in o.meshes() for p in m[0]) == pytest.approx(-0.1) for o in outer)
+
+
+def _zs(o: Obj) -> tuple[float, float]:
+    v = [p[2] for m in o.meshes() for p in m[0]]
+    return min(v), max(v)
+
+
+def test_structure_runs_floor_to_ceiling_and_beams_hang_from_it(specs):
+    s = copy.deepcopy(specs)
+    bed = next(r for r in s["plan"]["rooms"] if r["id"] == "bedroom")
+    cx = sum(p[0] for p in bed["polygon"]) / len(bed["polygon"])
+    cy = sum(p[1] for p in bed["polygon"]) / len(bed["polygon"])
+    s["plan"]["fixtures"].append(
+        {
+            "id": "c1_column",
+            "kind": "column",
+            "room": "bedroom",
+            "box": {"at": [cx, cy], "size": [0.3, 0.3, 1.0], "facing": 90},
+        }
+    )
+    # a beam with no z (a plan that left it out used to put it on the floor), and structure outside any room
+    s["plan"]["fixtures"].append(
+        {
+            "id": "b1_beam",
+            "kind": "beam",
+            "room": "bedroom",
+            "box": {"at": [cx, cy], "size": [2.0, 0.3, 0.4], "facing": 90},
+        }
+    )
+    s["plan"]["x_structure"] = [
+        {
+            "id": "s9_shaft",
+            "kind": "shaft",
+            "room": "outside",
+            "box": {"at": [-3.0, -3.0], "size": [0.5, 0.6, 2.6], "facing": 90},
+        }
+    ]
+    sc = build_scene(s)
+    ch = s["plan"]["storey"]["ceiling_height"]
+    assert _zs(find(sc, ref="c1_column")[0]) == pytest.approx((0.0, ch))
+    assert _zs(find(sc, ref="b1_beam")[0]) == pytest.approx((ch - 0.4, ch))
+    assert _zs(find(sc, ref="s9_shaft")[0]) == pytest.approx((0.0, ch))
+
+
+def test_no_furnished_radiator_under_underfloor_heating(specs):
+    s = copy.deepcopy(specs)
+    s["plan"]["storey"]["heating"] = "underfloor"
+    item = copy.deepcopy(s["furnish"]["items"][0])
+    item.update(id="rad1", kind="radiator", parts={})
+    item["box"] = {**item["box"], "size": [1.0, 0.1, 0.6]}
+    s["furnish"]["items"].append(item)
+    sc = build_scene(s)
+    assert not find(sc, ref="rad1") and any("rad1" in w for w in sc.warnings)
+    s["plan"]["storey"]["heating"] = "radiators"
+    assert find(build_scene(s), ref="rad1")
 
 
 def test_railings_and_context(scene):

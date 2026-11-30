@@ -23,6 +23,9 @@ from plan_your_dreams.plan import vocab
 from plan_your_dreams.plan.pipeline import place_symbols, repair
 
 DEFAULT_CEILING = 2.6
+SCREEN_HEIGHT = 1.8  # m: a privacy screen between balconies
+KITCHEN_DEPTH = 0.62  # m: a worktop run's depth (kinds.json kitchen_run)
+WALL_LIGHT_OVER = 1.8  # m: a wall light over a mirror or basin, when the legend gives no height
 HEATING = {"underfloor", "radiators", "convector_pits", "mixed", "unknown"}
 
 
@@ -78,6 +81,9 @@ def to_plan(
     # walls
     for i, w in enumerate(walls_px):
         kind = vocab.wall_kind(w.get("type", ""))
+        screen = _has_word(w.get("type", ""), ("screen", "privacy"))
+        if screen:
+            kind = "low"
         sure = w.get("sure") is not False
         plan["walls"].append(
             {
@@ -87,6 +93,7 @@ def to_plan(
                 "thickness": round(max(0.05, float(w.get("thickness_px") or 0.1 * k) / k), 3),
                 "kind": kind,
                 **({"height": None} if kind not in ("railing", "parapet", "low") else {}),
+                **({"height": SCREEN_HEIGHT} if screen else {}),
                 "prov": {
                     "src": "vision",
                     "conf": (0.9 if w.get("snapped") else 0.7) if sure else 0.4,
@@ -101,7 +108,12 @@ def to_plan(
     # rooms (ids from the reading's labels; the reading's ids are mapped for doors and fixtures)
     used: set[str] = set()
     rid: dict[str, str] = {}
-    lowered = {str(x.get("room")): x.get("height_m") for x in rd.get("lowered_ceilings") or [] if isinstance(x, dict)}
+    # lowered ceilings by room: the reader names the room by its id or its label
+    lowered = {
+        vocab.words(str(x.get("room"))): x.get("height_m")
+        for x in rd.get("lowered_ceilings") or []
+        if isinstance(x, dict) and x.get("room")
+    }
     for r in rd.get("rooms") or []:
         pts = [m(q) for q in r.get("polygon") or []]
         if len(pts) < 3:
@@ -126,8 +138,10 @@ def to_plan(
         pa = r.get("printed_area_m2")
         if isinstance(pa, int | float) and pa > 0:
             room["printed_area"] = float(pa)
-        if str(r.get("id")) in lowered:
-            h = lowered[str(r.get("id"))]
+        keys = (vocab.words(str(r.get("id", ""))), vocab.words(str(r.get("label", ""))))
+        low_key = next((k for k in keys if k in lowered), None)
+        if low_key is not None:
+            h = lowered[low_key]
             room["ceiling_height"] = float(h) if isinstance(h, int | float) and 1.8 <= h < ceiling else ceiling - 0.3
             if not isinstance(h, int | float):
                 plan["unknowns"].append(
@@ -229,11 +243,13 @@ def to_plan(
         return s, width
 
     n = 0
+    lost: list[str] = []
     for o in rd.get("doors") or []:
         if o.get("at") is None or o.get("held"):
             continue
         h = host(m(o["at"]), 0.15)
         if h is None:
+            lost.append(f"door at {m(o['at'])} has no wall within 0.15 m: left out")
             continue
         w, s = h
         width = float(o.get("width_px") or 0.85 * k) / k
@@ -305,9 +321,22 @@ def to_plan(
         if kind in vocab.STRUCTURE:
             structure.append((kind, f["box"], f.get("sure") is not False))
             continue
-        syms.append({"what": "fixture", "kind": kind, "box": _fit_box(plan, f["box"], m), "call": None})
+        bm = _fit_box(plan, f["box"], m)
+        for piece in _kitchen_runs(plan, bm) if kind == "kitchen_run" else [bm]:
+            syms.append({"what": "fixture", "kind": kind, "box": piece, "call": None})
     notes: list[dict] = []
-    place_symbols(plan, syms, lambda p: p, notes)  # boxes are in metres already
+    for sym in syms:  # one at a time, so a fixture that does not fit gets a second try clipped to its room
+        n0, k0 = len(plan["fixtures"]), len(notes)
+        place_symbols(plan, [sym], lambda p: p, notes)  # boxes are in metres already
+        if len(plan["fixtures"]) > n0:
+            continue
+        clipped = _clip_to_room(plan, sym["box"])
+        if clipped is not None:
+            place_symbols(plan, [{**sym, "box": clipped}], lambda p: p, [])
+            if len(plan["fixtures"]) > n0:
+                del notes[k0:]
+    for i, fx in enumerate(plan["fixtures"], 1):
+        fx["id"] = f"f{i}_{fx['kind']}"
     polys = geom.room_polygons(plan)
     xs_: list[dict] = []
     for kind, b, _sure in structure:
@@ -350,11 +379,104 @@ def to_plan(
         }
         if p.get("serves"):
             pt["serves"] = str(p["serves"])
+            _at_host(plan, pt)
         if isinstance(p.get("height_m"), int | float):
             pt["height"] = float(p["height_m"])
         plan["points"].append(pt)
     removed = repair(plan)
-    return plan, removed + [n["detail"] for n in notes]
+    return plan, lost + removed + [n["detail"] for n in notes]
+
+
+def _has_word(text: Any, keys: tuple[str, ...]) -> bool:
+    w = vocab.words(str(text or "")).split("_")
+    return any(k in w for k in keys)
+
+
+def _kitchen_runs(plan: dict, b: tuple[float, float, float, float]) -> list[tuple[float, float, float, float]]:
+    """a kitchen read as one box: the runs along the walls it stands against. An L-shaped kitchen drawn as one
+    outline comes back as its bounding box; built whole it fills the corner of the room solid (29 Nov test)."""
+    x0, y0, x1, y1 = b
+    D = KITCHEN_DEPTH
+    if min(x1 - x0, y1 - y0) <= D + 0.3:
+        return [b]  # already a run
+    walls = [geom.wall_footprint(w) for w in plan["walls"] if w["kind"] not in ("railing", "low")]
+    solid = unary_union(walls).buffer(0.25) if walls else None
+
+    def against(seg: LineString) -> bool:  # a wall runs along at least half of this side
+        return solid is not None and seg.intersection(solid).length >= 0.5 * seg.length
+
+    sides = {
+        "bottom": LineString([(x0, y0), (x1, y0)]),
+        "top": LineString([(x0, y1), (x1, y1)]),
+        "left": LineString([(x0, y0), (x0, y1)]),
+        "right": LineString([(x1, y0), (x1, y1)]),
+    }
+    hit = sorted((k for k, seg in sides.items() if against(seg)), key=lambda k: -sides[k].length)
+    if not hit:
+        return [b]  # free-standing: an island, kept as read
+    runs: list[tuple[float, float, float, float]] = []
+    cx0, cy0, cx1, cy1 = x0, y0, x1, y1  # what is left of the box after the runs so far
+    for k in hit:
+        if k == "bottom":
+            runs.append((cx0, y0, cx1, y0 + D))
+            cy0 = y0 + D
+        elif k == "top":
+            runs.append((cx0, y1 - D, cx1, y1))
+            cy1 = y1 - D
+        elif k == "left":
+            runs.append((x0, cy0, x0 + D, cy1))
+            cx0 = x0 + D
+        else:
+            runs.append((x1 - D, cy0, x1, cy1))
+            cx1 = x1 - D
+    return [r for r in runs if r[2] - r[0] >= 0.3 and r[3] - r[1] >= 0.3]
+
+
+def _at_host(plan: dict, pt: dict) -> None:
+    """a light point that serves something (a mirror, a basin, a table) goes to it: a wall light to the wall behind
+    the fixture, at the legend's height; symbols are drawn beside things to stay readable."""
+    serves = vocab.words(pt.get("serves", "")).split("_")
+    kinds = ("basin", "sink") if {"mirror", "basin", "washbasin", "sink"} & set(serves) else None
+    if kinds is None:
+        k = vocab.fixture_kind(pt.get("serves", ""))
+        kinds = (k,) if k else ()
+    cands = [f for f in plan["fixtures"] if f["kind"] in kinds and f.get("room") == pt.get("room")]
+    if not cands:
+        return
+    f = min(cands, key=lambda f: math.dist(f["box"]["at"], pt["at"]))
+    if pt["kind"] == "wall_light":
+        fx, fy = geom.heading_vec(f["box"]["facing"])
+        d = f["box"]["size"][1] / 2 - 0.05
+        pt["at"] = [round(f["box"]["at"][0] - fx * d, 3), round(f["box"]["at"][1] - fy * d, 3)]
+        pt.setdefault("height", WALL_LIGHT_OVER)
+    else:
+        pt["at"] = [round(v, 3) for v in f["box"]["at"]]
+
+
+def _clip_to_room(plan: dict, b: Any) -> tuple[float, float, float, float] | None:
+    """a fixture box (metres) cut to the room it overlaps most, when most of it is in that room: a symbol drawn
+    across a wall line, or a room outline a few cm short, should not lose the toilet (place_symbols drops it)."""
+    x0, y0, x1, y1 = b
+    fp = box(min(x0, x1), min(y0, y1), max(x0, x1), max(y0, y1))
+    if fp.area <= 0:
+        return None
+    polys = geom.room_polygons(plan)
+    best = max(((fp.intersection(p).area, k) for k, p in polys.items()), default=(0.0, None))
+    if best[1] is None or best[0] < 0.4 * fp.area:
+        return None
+    inner = fp.intersection(polys[best[1]].buffer(-0.02))
+    if inner.is_empty or inner.area < 0.05:
+        return None
+    # the largest box inside: shrink the bounds until the box lies in the room
+    bx0, by0, bx1, by1 = inner.bounds
+    room = polys[best[1]].buffer(0.01)
+    for _ in range(8):
+        cand = box(bx0, by0, bx1, by1)
+        if room.contains(cand):
+            return (round(bx0, 4), round(by0, 4), round(bx1, 4), round(by1, 4))
+        dx, dy = 0.06 * (bx1 - bx0), 0.06 * (by1 - by0)
+        bx0, by0, bx1, by1 = bx0 + dx, by0 + dy, bx1 - dx, by1 - dy
+    return None
 
 
 def _fit_box(plan: dict, b: Any, m: Any) -> tuple[float, float, float, float]:

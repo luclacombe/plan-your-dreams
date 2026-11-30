@@ -282,3 +282,54 @@ def test_the_check_page_shows_both_pictures_counts_and_questions(tmp_path) -> No
     text = page.read_text()
     assert "check.png" in text and res.plan["questions"][0]["id"] in text and "plan_answers.json" in text
     assert "open question" in confirm.summary(res.plan)
+
+
+def _box_plan() -> dict:
+    """a 4 x 3 m room (inside faces) with 0.2 m walls on the centrelines around it, in metres."""
+    t = 0.2
+    pts = [(0, 0), (4 + t, 0), (4 + t, 3 + t), (0, 3 + t)]
+    walls = [
+        {"id": f"w{i + 1}", "a": list(pts[i]), "b": list(pts[(i + 1) % 4]), "thickness": t, "kind": "exterior"}
+        for i in range(4)
+    ]
+    room = {"id": "kitchen", "kind": "kitchen", "polygon": [[0.1, 0.1], [4.1, 0.1], [4.1, 3.1], [0.1, 3.1]]}
+    return {"walls": walls, "rooms": [room], "openings": [], "fixtures": []}
+
+
+def test_an_l_shaped_kitchen_read_as_one_box_becomes_two_runs() -> None:
+    from plan_your_dreams.plan.v2 import build as B
+
+    plan = _box_plan()
+    runs = B._kitchen_runs(plan, (0.1, 1.1, 2.6, 3.1))  # the corner top left, 2.5 x 2.0 m: an L's bounding box
+    assert len(runs) == 2
+    area = sum((r[2] - r[0]) * (r[3] - r[1]) for r in runs)
+    assert area < 0.5 * 2.5 * 2.0  # not the solid block
+    assert all(min(r[2] - r[0], r[3] - r[1]) == pytest.approx(B.KITCHEN_DEPTH) for r in runs)
+    assert B._kitchen_runs(plan, (1.5, 1.2, 2.7, 2.2)) == [(1.5, 1.2, 2.7, 2.2)]  # an island stays as read
+    assert B._kitchen_runs(plan, (0.1, 2.5, 2.5, 3.1)) == [(0.1, 2.5, 2.5, 3.1)]  # already a run
+
+
+def test_a_fixture_drawn_across_the_wall_line_is_kept_inside_its_room() -> None:
+    from plan_your_dreams.plan.v2 import build as B
+
+    plan = _box_plan()
+    clipped = B._clip_to_room(plan, (3.6, 1.0, 4.4, 1.6))  # pokes 0.3 m into the right wall
+    assert clipped is not None and clipped[2] <= 4.11 and clipped[0] == pytest.approx(3.6, abs=0.05)
+    assert B._clip_to_room(plan, (4.0, 1.0, 5.0, 1.6)) is None  # mostly outside: not this room's
+
+
+def test_a_wall_light_over_the_mirror_goes_to_the_wall_behind_the_basin() -> None:
+    from plan_your_dreams.plan.v2 import build as B
+
+    plan = _box_plan()
+    plan["fixtures"] = [
+        {
+            "id": "f1",
+            "kind": "basin",
+            "room": "kitchen",
+            "box": {"at": [2.0, 0.33], "size": [0.6, 0.45, 0.85], "facing": 90.0},
+        }
+    ]
+    pt = {"id": "p1", "kind": "wall_light", "at": [2.6, 0.9], "room": "kitchen", "serves": "mirror"}
+    B._at_host(plan, pt)
+    assert pt["at"] == pytest.approx([2.0, 0.155], abs=0.01) and pt["height"] == B.WALL_LIGHT_OVER
