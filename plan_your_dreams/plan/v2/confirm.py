@@ -198,6 +198,7 @@ FIELD_WORDS = [  # (pattern, plain words); the register's field names are for co
     (re.compile(r"^storey\.floor_level$"), "storey (0 = ground floor)"),
     (re.compile(r"^openings\.door\.height$"), "door height"),
     (re.compile(r"^openings\.(\w+)\.sill$"), r"glass sill height, opening \1"),
+    (re.compile(r"^openings\.(\w+)\.head$"), r"height of the top of the glass, opening \1"),
     (re.compile(r"^walls\.(\w+)\.height$"), r"railing or screen height, wall \1"),
     (re.compile(r"^beam(\d+)\.depth$"), r"beam \1 depth"),
     (re.compile(r"^fixtures\.(\w+)\.z$"), r"height above the floor of fixture \1"),

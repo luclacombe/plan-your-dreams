@@ -267,7 +267,9 @@ def test_reading_fields_become_the_same_px_plan() -> None:
     px = RS.from_reading(rd)
     assert px["floor_level"] == 3 and px["ceiling"] == 2.7 and px["room_ceiling"] == {"a": 2.4}
     assert px["doors"][0]["height"] == 2.3 and abs(px["doors"][0]["width_m"] - 0.9) < 1e-9
-    assert [(w["sill"], w["head"]) for w in px["windows"]] == [(0.1, 2.45), (0.0, None), (None, None)]
+    assert [(w["sill"], w["head"]) for w in px["windows"]] == [(0.1, 2.45), (0.1, None), (None, None)]
+    glass = RS._glaz(px)  # unknown heights as the build fills them: full-height glass has a frame at both ends
+    assert [(g["sill"], round(g["head"], 3)) for g in glass[:3]] == [(0.1, 2.45), (0.1, 2.45), (0.9, 2.6)]
     assert len(px["beams"]) == 4 and len(px["beam_z"]) == 4
     assert px["beam_z"][0] == (2.7 - 0.43, 2.7) and px["beam_z"][1] == (2.7 - 0.3, 2.7)
     assert px["beam_z"][2] is None and px["beam_z"][3] == (2.7 - 0.2, 2.7)

@@ -436,17 +436,7 @@ def default_questions(rd: dict, plan: dict, ids: dict[str, str]) -> list[dict]:
             unit="",
         )
     if unset("openings.door.height"):
-        d = reg["openings.door.height"]["value"]
-        num(
-            "openings.door.height",
-            f"How high are the doors, in metres? The plan does not print it, so the model uses {d:g} m.",
-            d,
-            [{"op": "storey", "field": "door_height_m", "value": "$answer"}],
-            (1.9, min(3.2, ceiling)),
-            ["openings.door.height"],
-            0.5,
-            "the height of every door opening",
-        )
+        out.append(_door_question(rd, reg["openings.door.height"]["value"], ceiling))
     # railings and screens: one question per kind, for those with no printed height
     groups: dict[str, list[dict]] = {}
     for r in rd.get("railings") or []:
@@ -510,28 +500,68 @@ def default_questions(rd: dict, plan: dict, ids: dict[str, str]) -> list[dict]:
     return out
 
 
+DOOR_CHOICES = (2.1, 2.3, 2.4)  # m: the door heights offered (the model's default first; any number is an answer too)
+
+
+def _door_question(rd: dict, d: float, ceiling: float) -> dict:
+    """the door height, asked once: it applies to every door (the front door too), so one answer corrects them all.
+    Options are common heights (those that fit under the ceiling); a number in metres (or mm or cm) is an answer too.
+    A door the reader gave a height of its own loses it to the answer."""
+    heights = sorted({float(d), *(h for h in DOOR_CHOICES if h <= ceiling)})
+    label = lambda h: f"{h:g} m"
+    own = [str(o["id"]) for o in rd.get("doors") or [] if o.get("id") and isinstance(o.get("height_m"), int | float)]
+    clear = [{"op": "set", "id": i, "field": "height_m", "value": None} for i in own]
+    effects = {label(h): [{"op": "storey", "field": "door_height_m", "value": h}, *clear] for h in heights}
+    effects[label(d)] = []  # the default stands: it still follows the ceiling
+    return {
+        "id": qid("default", "openings.door.height", None),
+        "text": f"How high are the doors, in metres? The plan does not print it, so the model uses {d:g} m for every "
+        "door, the front door too. One answer corrects them all.",
+        "impact": 0.5,
+        "source": "default",
+        "about": [],
+        "kind": "choice",
+        "options": [label(h) for h in heights],
+        "default": label(d),
+        "_effects": effects,
+        "_number": [{"op": "storey", "field": "door_height_m", "value": "$answer"}, *clear],
+        "_range": (1.9, min(3.2, ceiling)),
+        "_default_number": d,
+        "_fields": ["openings.door.height"],
+        "_at": None,
+        "x_why": "the height of every door opening",
+    }
+
+
 def _glass_questions(rd: dict, plan: dict, reg: dict, ids: dict[str, str], ceiling: float) -> list[dict]:
-    """per wall, whether its glazing runs to the floor or sits on a sill, where the sheet gave no heights."""
+    """per wall, where the sheet gave no glass heights: whether glass that is not full height runs to the floor or
+    sits on a sill, and how high full-height glass reaches (a frame at both ends unless "to the ceiling")."""
     walls = [
         w for w in rd.get("walls") or [] if w.get("a") is not None and w.get("b") is not None and not w.get("held")
     ]
-    by_wall: dict[str, list[dict]] = {}
+    door_h = float((reg.get("openings.door.height") or {}).get("value") or build.DEFAULT_DOOR)
+    by_wall: dict[tuple[str, bool], list[dict]] = {}
     for o in rd.get("windows") or []:
         if o.get("held") or o.get("a") is None or o.get("b") is None:
             continue
-        if build._glazing_band(o, ceiling)[2][0] != "default" or not walls:
+        if build._glazing_band(o, ceiling, door_h)[2][0] != "default" or not walls:
             continue
         mid = Point((o["a"][0] + o["b"][0]) / 2, (o["a"][1] + o["b"][1]) / 2)
         w = min(walls, key=lambda w: LineString([w["a"], w["b"]]).distance(mid))
-        by_wall.setdefault(str(w["id"]), []).append(o)
+        by_wall.setdefault((str(w["id"]), build._is_full(o)), []).append(o)
     out = []
     ops = [o for o in plan.get("openings") or [] if o["kind"] == "window"]
-    for wid, group in by_wall.items():
+    for (wid, full), group in by_wall.items():
         room = next((vocab.words(str(o.get("room"))).replace("_", " ") for o in group if o.get("room")), "")
         where = f"the {room} facade" if room else "this facade"
         mids = np.array([[(o["a"][0] + o["b"][0]) / 2, (o["a"][1] + o["b"][1]) / 2] for o in group])
         mid = mids.mean(axis=0)
         near = [p for p in ops if _opening_near(plan, p, group, rd)]
+        n = len(group)
+        about = [ids[str(o["id"])] for o in group if str(o["id"]) in ids]
+        if full:
+            out.append(_full_glass_question(wid, group, near, reg, ceiling, door_h, where, mid, about))
+            continue
         fields = [
             f"openings.{p['id']}.sill"
             for p in near
@@ -543,7 +573,6 @@ def _glass_questions(rd: dict, plan: dict, reg: dict, ids: dict[str, str], ceili
             {"op": "set", "id": str(o["id"]), "field": f, "value": None} for o in group for f in ("sill_m", "head_m")
         ]
         low = [{"op": "set", "id": str(o["id"]), "field": "glazing", "value": "window"} for o in group]
-        n = len(group)
         out.append(
             {
                 "id": qid("default", f"glass|{wid}", None),
@@ -552,7 +581,7 @@ def _glass_questions(rd: dict, plan: dict, reg: dict, ids: dict[str, str], ceili
                 "Answer 'to the floor', 'on a sill', or the sill's height in metres.",
                 "impact": 0.85,
                 "source": "default",
-                "about": [ids[str(o["id"])] for o in group if str(o["id"]) in ids],
+                "about": about,
                 "kind": "choice",
                 "options": ["on a sill", "to the floor"],
                 "default": "on a sill",
@@ -568,6 +597,53 @@ def _glass_questions(rd: dict, plan: dict, reg: dict, ids: dict[str, str], ceili
             }
         )
     return out
+
+
+def _full_glass_question(
+    wid: str, group: list[dict], near: list[dict], reg: dict, ceiling: float, door_h: float, where: str,
+    mid: Any, about: list[str],
+) -> dict:  # fmt: skip
+    """how high the full-height glass on one wall reaches. Default: a frame at both ends (sill 0.10 m, head 0.25 m
+    under the ceiling, never below a door). An answer is a head height in metres, or "to the ceiling"."""
+    sill, head, _ = build._full_band({}, ceiling, door_h)
+    ids = [str(o["id"]) for o in group]
+    fields = [
+        f"openings.{p['id']}.{part}"
+        for p in near
+        for part in ("sill", "head")
+        if reg.get(f"openings.{p['id']}.{part}", {}).get("source") == "default"
+    ]
+    reset = [
+        {"op": "set", "id": i, "field": f, "value": v}
+        for i in ids
+        for f, v in (("glazing", "full_height"), ("sill_m", None), ("head_m", None), ("to_ceiling", False))
+    ]
+    top = [e for e in reset if e["field"] != "to_ceiling"] + [
+        {"op": "set", "id": i, "field": "to_ceiling", "value": True} for i in ids
+    ]
+    n = len(group)
+    return {
+        "id": qid("default", f"glassfull|{wid}", None),
+        "text": f"How high does the full-height glass on {where} reach? The plan gives no glass heights, so the model "
+        f"puts {'each of the ' + str(n) + ' panels' if n > 1 else 'the panel'} {sill:g} m above the floor with its "
+        f"top {head:g} m up ({ceiling - head:g} m under the ceiling: real glazing has a frame at both ends). "
+        "Answer 'with a frame', 'to the ceiling', or the height of the top of the glass in metres.",
+        "impact": 0.85,
+        "source": "default",
+        "about": about,
+        "kind": "choice",
+        "options": ["with a frame", "to the ceiling"],
+        "default": "with a frame",
+        "_effects": {"with a frame": reset, "to the ceiling": top},
+        "_number": [
+            *(e for e in reset if e["field"] != "head_m"),
+            *({"op": "set", "id": i, "field": "head_m", "value": "$answer"} for i in ids),
+        ],
+        "_range": (max(1.8, door_h), ceiling),
+        "_fields": fields,
+        "_at": [float(mid[0]), float(mid[1])],
+        "x_why": "how high the glass reaches: a frame at the top, or to the ceiling",
+    }
 
 
 def _opening_near(plan: dict, p: dict, group: list[dict], rd: dict) -> bool:

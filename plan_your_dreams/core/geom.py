@@ -27,6 +27,8 @@ DOOR_KINDS = {"door", "front_door", "double_door"}
 SILL_DEFAULT = {"window": 0.9}  # every other opening kind starts at the floor
 HEIGHT_DEFAULT = {"window": 1.2}  # m: an opening the plan gives no height for; every other kind is a door, 2.1 m
 DOOR_HEIGHT = 2.1  # m, and never above the storey's ceiling less its sill
+FULL_GLASS_SILL = 0.10  # m: full-height glazing has a frame under it, not glass down to the floor
+FULL_GLASS_HEAD_GAP = 0.25  # m: ... and a frame and header between its head and the ceiling (never below a door)
 
 
 # ---- vectors -------------------------------------------------------------------------------------------------------

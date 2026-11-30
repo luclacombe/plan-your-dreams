@@ -506,6 +506,7 @@ def _field(c: _Ctx, key: str, field: str, v: Any) -> Any:
             "a": lambda: c.pt(v, w), "b": lambda: c.pt(v, w), "room": lambda: _word(v, w, optional=True),
             "glazing": lambda: _word(v, w, GLAZING), "sill_m": lambda: _number(v, 0, 1.5, w, True),
             "head_m": lambda: _number(v, 0.3, 4.5, w, True), "held": lambda: _bool(v, w),
+            "to_ceiling": lambda: _bool(v, w),  # full-height glass to the ceiling, whatever the ceiling answers
         },
         "railings": {
             "a": lambda: c.pt(v, w), "b": lambda: c.pt(v, w), "kind": lambda: _word(v, w),
@@ -780,7 +781,7 @@ def _answer_one(rd: dict, q: dict, answer: Any, ppm: float) -> dict:
     """apply one answer to one question (an internal question: `options`, `kind`, `_effects`, `_number`, `_range`);
     the x_answers record."""
     how, v = resolve(q, answer)
-    d = q.get("default")
+    d = q.get("_default_number", q.get("default"))
     if how == "number" and q.get("source") == "default" and isinstance(d, int | float) and abs(float(v) - d) < 1e-6:
         # the number the question showed as the model's assumption: an owner keeping it has not measured it, so it
         # stays a default (it still follows other answers, a lowered ceiling the ceiling)

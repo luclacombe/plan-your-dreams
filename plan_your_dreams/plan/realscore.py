@@ -195,9 +195,10 @@ def from_reading(d: dict) -> dict[str, Any]:
         a, b = _pt(o.get("a")), _pt(o.get("b"))
         if a and b:
             sill = _num(o.get("sill_m"))
-            if sill is None and vocab.words(o.get("glazing")) == "full_height":
-                sill = 0.0
-            out["windows"].append({"a": a, "b": b, "sill": sill, "head": _num(o.get("head_m"))})
+            full = vocab.words(o.get("glazing")) == "full_height"
+            if sill is None and full:
+                sill = geom.FULL_GLASS_SILL
+            out["windows"].append({"a": a, "b": b, "sill": sill, "head": _num(o.get("head_m")), "full": full})
     for r in d.get("rooms") or []:
         poly = [p for p in (_pt(q) for q in r.get("polygon") or []) if p]
         if len(poly) >= 3:
@@ -467,7 +468,8 @@ def _mean(v: list[float]) -> float | None:
 
 def _glaz(plan: dict, truth: bool = False) -> list[dict]:
     """every piece of glazing (windows, glass doors) as {seg, sill, head}, unknown heights filled the way the build
-    fills them: a window's sill 0.9, a glass door's 0; no head known -> sill + height, else 0.1 m under the ceiling.
+    fills them: a window's sill 0.9 (full-height glass 0.10, `geom.FULL_GLASS_SILL`), a glass door's 0; no head known ->
+    sill + height, else 0.1 m under the ceiling (full-height glass 0.25 m, `geom.FULL_GLASS_HEAD_GAP`).
     For the truth (truth=True) only pieces with some height known are kept."""
     ceil = plan.get("ceiling") or geom.DEFAULT_CEILING
     out = []
@@ -477,7 +479,11 @@ def _glaz(plan: dict, truth: bool = False) -> list[dict]:
         sill = geom.SILL_DEFAULT["window"] if w.get("sill") is None else w["sill"]
         head = w.get("head")
         if head is None:
-            head = sill + w["height"] if w.get("height") is not None else ceil - 0.1
+            head = (
+                sill + w["height"]
+                if w.get("height") is not None
+                else ceil - (geom.FULL_GLASS_HEAD_GAP if w.get("full") else 0.1)
+            )
         out.append({"seg": LineString([w["a"], w["b"]]), "sill": sill, "head": head})
     for o in plan["doors"]:
         if o["kind"] not in GLASS_DOORS:

@@ -109,8 +109,9 @@ The stage name is in the message. Show the user the output and ask whether it is
     for `scale`, the true length in metres of what the question marks (often the front door's width), or
     `{"room": "<id>", "area_m2": <printed area>}`. If the user does not know a number, leave the question out (or
     give the default shown): the default then stays an assumption and follows their other answers.
-  - Some questions ask for the facts a sale plan leaves out (ceiling height, door height, glass to the floor or on a
-    sill, railing and screen heights, lowered ceilings). They matter for the renders: ask them even when the drawing
+  - Some questions ask for the facts a sale plan leaves out (ceiling height, door height for every door, glass to the
+    floor or on a sill, how high full-height glass reaches ("with a frame", "to the ceiling" or a height), railing and
+    screen heights, lowered ceilings). They matter for the renders: ask them even when the drawing
     looks complete.
   - Anything the user tells you that no question asks (the heating, a light over the mirror, a door that opens the
     other way) goes under `notes`, in their words. An answer in free text is fine too: a model turns it into edits.

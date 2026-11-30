@@ -45,7 +45,8 @@ Three layers, so most of the code is testable without Blender:
   (`shots.json` `doors`), so leaves are posed per shot with `geom.door_leaf` before that shot's passes are rendered.
   Windows as frame plus glass between sill and head (the head never above the wall; an opening with no `height` gets
   `geom.HEIGHT_DEFAULT` or `DOOR_HEIGHT`, never above the ceiling). Sill 0 with the head at the ceiling is glass from
-  the floor up in thin frames; glazing wider than 1.8 m is a row of panes between mullions. A glass door is a sash
+  the floor up in thin frames (the plan stage's default for full-height glass is a frame at both ends instead: sill
+  0.10 m, head 0.25 m under the ceiling, never below a door; "to the ceiling" is an owner's answer, `spec 01`); glazing wider than 1.8 m is a row of panes between mullions. A glass door is a sash
   (stiles, rails, handle) with glass inside it, flush in the glazing next to it. Sliding doors and plain openings.
 - One floor and one ceiling per room, the ceiling at the room's own height (lowered ceilings); outdoor rooms get a
   slab 0.1 m below the indoor floor (`OUTDOOR_STEP`) and no ceiling, and the wall skins, sills and railings on an

@@ -180,8 +180,9 @@ are applied by code and recorded, owner notes no question asks are turned into e
 same path a user gets (from the PDF, through the same ingest) with metrics for those facts. On that plan, after a
 simulated owner answered the questions from the drawing and a few facts they know, the plan matches the audit on
 structure, door widths, ceiling heights, railings and screens, and fixture mounting. Still wrong there: how high the
-full-height glass reaches (the model takes it to the ceiling), most glass doors, and the door height (not printed,
-and the owner did not know it). The audit's renders have not been redone yet.
+full-height glass reaches (the model took it to the ceiling; it now defaults to a frame at both ends, 0.10 m up to
+0.25 m under the ceiling, and asks), most glass doors, and the door height (not printed, and the owner did not know
+it; it is now asked once, with 2.1, 2.3 and 2.4 m offered). The audit's renders have not been redone yet.
 
 **Judge** ([`calibration.json`](plan_your_dreams/calibration.json)): measured against 110 human labels (48 good, 62
 bad images). It passes 8% of bad images outright (21% counting "fix with an edit") and 31% of good ones (65% with

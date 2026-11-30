@@ -126,12 +126,19 @@ with their defaults and the page's path; the skill shows the page at the same po
 
 **The register becomes questions.** A value the sheet does not print and that changes what renders is a default
 (`x_defaults`), and each high-impact one is asked: the ceiling height (number, m), the storey (number; null means
-unknown, and the builder then puts the ground one storey below the floor), the door height, the height of railings and
-privacy screens (one question per kind), lowered ceilings drawn without a height (one question; the default is 0.3 m
-under the ceiling, and follows an answered ceiling), and, per wall, whether the glazing runs to the floor or sits on
-a sill (the default is a sill; a sill height in metres is also an answer). An answered default has source "user". A
-number answer equal to the default the question showed keeps it a default: the owner has not measured it, so it still
-follows their other answers.
+unknown, and the builder then puts the ground one storey below the floor), the door height (asked once, for every
+door including the front door: 2.1 m by default, options 2.1, 2.3 and 2.4 m, any number in metres, mm or cm is an
+answer too), the height of railings and privacy screens (one question per kind), lowered ceilings drawn without a
+height (one question; the default is 0.3 m under the ceiling, and follows an answered ceiling), and, per wall, the
+glass: where glass is not read as full height, whether it runs to the floor or sits on a sill (the default is a sill;
+a sill height in metres is also an answer), and where it is read as full height, how high it reaches. Real
+full-height glazing has a frame at both ends, so the default is a sill of 0.10 m and a head 0.25 m under the ceiling
+(never lower than the doors; `geom.FULL_GLASS_SILL`, `FULL_GLASS_HEAD_GAP`), registered as `openings.<id>.sill` and
+`.head`. The answer is "with a frame" (the default), "to the ceiling" (sill 0, head at the ceiling, also when the
+ceiling is answered in the same round) or the height of the top of the glass in metres. A glass door in that facade
+reaches the same head. An answered default has source "user". A number answer, or the default option, equal to the
+default the question showed keeps it a default: the owner has not measured it, so it still follows their other
+answers.
 
 **Answers.** The user answers in chat. The host agent writes the answers to `plan_answers.json` at the run root,
 `{"answers": {"<question id>": <answer>}}`, and reruns the plan stage. That file is an input of the stage, so the

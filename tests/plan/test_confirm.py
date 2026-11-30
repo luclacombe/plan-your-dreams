@@ -381,7 +381,7 @@ def test_answers_to_the_defaults_change_plan_json_and_the_register_says_user() -
     door = next(o for o in plan2["openings"] if o["kind"] == "door")
     assert door["height"] == pytest.approx(2.2)
     win = next(o for o in plan2["openings"] if o["kind"] == "window")
-    assert win["sill"] == 0.0 and win["height"] == pytest.approx(2.7)  # glass to the floor
+    assert win["sill"] == 0.1 and win["height"] == pytest.approx(2.35)  # glass to the floor: framed, head 2.45
     rail = next(w for w in plan2["walls"] if w["kind"] == "railing")
     assert rail["height"] == pytest.approx(1.1)
     reg = {d["field"]: d for d in plan2["x_defaults"]}
@@ -397,6 +397,106 @@ def test_answers_to_the_defaults_change_plan_json_and_the_register_says_user() -
         next(o for o in finish(rd, {pick("glass")["id"]: "on a sill"})["openings"] if o["kind"] == "window")["sill"]
         == 0.9
     )
+
+
+def with_full_glass() -> dict:
+    """a wall of full-height glass (no heights read) on the 6 m south facade, with a glass door among it."""
+    rd = home()
+    rd["windows"] = [
+        {"id": "g1", "a": [320, 500], "b": [480, 500], "room": "bathroom", "glazing": "full_height"},
+        {"id": "g2", "a": [520, 500], "b": [680, 500], "room": "store", "glazing": "full_height"},
+    ]
+    rd["doors"].append(
+        {"id": "d4", "at": [400, 500], "width_px": 80, "between": ["bathroom", "outside"], "kind": "glass door"}
+    )
+    return rd
+
+
+def bands(plan: dict) -> list[tuple[float, float]]:
+    """(sill, head) of every window."""
+    return [(o["sill"], round(o["sill"] + o["height"], 3)) for o in plan["openings"] if o["kind"] == "window"]
+
+
+def test_full_height_glass_has_a_frame_at_both_ends_by_default_and_the_register_says_so() -> None:
+    plan = finish(with_full_glass())
+    spec.validate(plan, "plan")
+    assert bands(plan) and all(b == (0.1, 2.35) for b in bands(plan))  # ceiling 2.6: head 0.25 m under it
+    reg = {d["field"]: d for d in plan["x_defaults"]}
+    for o in (o for o in plan["openings"] if o["kind"] == "window"):
+        assert (
+            reg[f"openings.{o['id']}.sill"]["source"] == "default" and reg[f"openings.{o['id']}.sill"]["value"] == 0.1
+        )
+        assert (
+            reg[f"openings.{o['id']}.head"]["source"] == "default" and reg[f"openings.{o['id']}.head"]["value"] == 2.35
+        )
+    glass_door = next(o for o in plan["openings"] if o["kind"] == "glass_door")
+    assert glass_door["sill"] == 0.0 and glass_door["height"] == pytest.approx(2.35)  # as high as the glass beside it
+    qs = [q for q in plan["questions"] if q["source"] == "default" and "full-height glass" in q["text"]]
+    assert (
+        len(qs) == 1 and qs[0]["options"] == ["with a frame", "to the ceiling"] and qs[0]["default"] == "with a frame"
+    )
+    assert not [q for q in plan["questions"] if "run to the floor" in q["text"]]  # it already does
+
+
+def test_the_glass_head_is_never_lower_than_the_doors() -> None:
+    rd = with_full_glass()
+    rd["storey"].update(ceiling_height_m=2.6, door_height_m=2.5)
+    assert all(b == (0.1, 2.5) for b in bands(finish(rd)))
+
+
+def test_full_height_glass_answers_are_a_head_height_or_to_the_ceiling() -> None:
+    rd = with_full_glass()
+    q = next(q for q in finish(rd)["questions"] if "full-height glass" in q["text"])
+    ceiling = next(q for q in finish(rd)["questions"] if "ceilings" in q["text"])
+    up = finish(rd, {q["id"]: "to the ceiling"})
+    assert all(b == (0.0, 2.6) for b in bands(up))
+    assert up["x_defaults"] and {d["source"] for d in up["x_defaults"] if d["field"].endswith((".sill", ".head"))} == {
+        "user"
+    }
+    both = finish(rd, {q["id"]: "to the ceiling", ceiling["id"]: "2.8"})  # the ceiling answer moves it too
+    assert all(b == (0.0, 2.8) for b in bands(both))
+    assert all(b == (0.1, 2.3) for b in bands(finish(rd, {q["id"]: "2.3"})))
+    assert all(b == (0.1, 2.35) for b in bands(finish(rd, {q["id"]: "with a frame"})))
+    assert not [q for q in finish(rd, {q["id"]: "2.3"})["questions"] if "full-height glass" in q["text"]]
+
+
+def test_printed_glass_heights_are_not_asked_about() -> None:
+    rd = with_full_glass()
+    for w in rd["windows"]:
+        w.update(sill_m=0.0, head_m=2.4)
+    plan = finish(rd)
+    assert all(b == (0.0, 2.4) for b in bands(plan))
+    assert not [q for q in plan["questions"] if "glass" in q["text"] and q["source"] == "default"]
+
+
+def test_door_height_is_asked_once_with_options_and_one_answer_corrects_every_door() -> None:
+    rd = with_full_glass()
+    plan = finish(rd)
+    q = q_by(plan, "How high are the doors")
+    assert q["kind"] == "choice" and q["options"] == ["2.1 m", "2.3 m", "2.4 m"] and q["default"] == "2.1 m"
+    assert len([x for x in plan["questions"] if "How high are the doors" in x["text"]]) == 1
+    doors = lambda p: {o["id"]: o["height"] for o in p["openings"] if o["kind"] in ("door", "front_door")}
+    assert set(doors(plan).values()) == {2.1} and any(o["kind"] == "front_door" for o in plan["openings"])
+    for answer in ("2.3 m", "2.3", "2300 mm", "2.3m"):
+        p2 = finish(rd, {q["id"]: answer})
+        assert set(doors(p2).values()) == {2.3}, answer  # the front door too
+        assert rec(p2, q["id"])["applied"]
+        assert {d["field"]: d["source"] for d in p2["x_defaults"]}["openings.door.height"] == "user"
+    assert set(doors(finish(rd, {q["id"]: "2.45"})).values()) == {2.45}  # a free number
+    assert set(doors(finish(rd, {q["id"]: "2.4 m"})).values()) == {2.4}
+    keep = finish(rd, {q["id"]: "2.1 m"})  # the default option: nothing measured, it still follows the ceiling
+    assert set(doors(keep).values()) == {2.1}
+    rd["storey"]["ceiling_height_m"] = 2.0
+    assert q_by(finish(rd), "How high are the doors")["options"] == ["2 m"]  # nothing taller fits
+
+
+def test_a_door_height_the_reader_gave_one_door_gives_way_to_the_answer() -> None:
+    rd = home()
+    rd["doors"][1]["height_m"] = 2.0
+    plan = finish(rd)
+    q = q_by(plan, "How high are the doors")
+    assert next(o for o in plan["openings"] if o["wall"] and o["height"] == 2.0)
+    assert {o["height"] for o in finish(rd, {q["id"]: "2.3"})["openings"]} == {2.3}
 
 
 def test_a_printed_value_is_not_asked_about() -> None:

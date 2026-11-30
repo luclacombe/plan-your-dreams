@@ -92,11 +92,9 @@ def to_plan(
     printed_dh = isinstance(dh, int | float) and 1.9 <= dh <= min(3.2, ceiling)
     register("openings.door.height", door_h, "printed" if printed_dh else "default", "" if printed_dh else
              "not printed", 0.5)  # fmt: skip
-    full = [o for o in rd.get("windows") or [] if str(o.get("glazing") or "").lower() == "full_height"]
-    heads = [
-        float(o["head_m"]) for o in full if isinstance(o.get("head_m"), int | float) and 1.8 <= o["head_m"] <= ceiling
-    ]
-    glass_head = max(heads) if heads else (ceiling if full else None)  # a glass door in a full-height facade
+    full = [o for o in rd.get("windows") or [] if _is_full(o)]
+    heads = [h for h in (_full_band(o, ceiling, door_h)[1] for o in full) if h >= 1.8]
+    glass_head = max(heads) if heads else None  # a glass door in a full-height facade reaches the same head
     plan: dict[str, Any] = {
         "schema": spec.tag("plan"),
         "source": {**(source or {}), "px_per_m": round(k, 4), "origin_px": [round(ox, 2), round(oy, 2)]},
@@ -356,7 +354,7 @@ def to_plan(
         pieces = [(s0, s1)]
         for b0, b1 in sorted(blocked(w)):
             pieces = [q for a0, a1 in pieces for q in ((a0, min(a1, b0)), (max(a0, b1), a1)) if q[1] - q[0] > 0]
-        sill, height, band_src = _glazing_band(o, ceiling)
+        sill, height, band_src = _glazing_band(o, ceiling, door_h)
         for p0, p1 in pieces:
             if p1 - p0 < 0.2:
                 continue
@@ -374,7 +372,16 @@ def to_plan(
                 }
             )
             register(f"openings.o{n}.sill", sill, band_src[0], band_src[1], 0.85)
+            if _is_full(o):  # full-height glass: where it ends is a fact of its own, asked like the sill
+                register(f"openings.o{n}.head", round(sill + height, 3), band_src[0], band_src[1], 0.85)
     _trim_windows(plan)
+    first = {d["field"]: d for d in defaults}
+    for o in plan["openings"]:  # the pieces a door cut a window into (o5_2) share the first piece's facts
+        base = re.fullmatch(r"(o\d+)_\d+", o["id"])
+        for part in ("sill", "head") if base else ():
+            e = first.get(f"openings.{base.group(1)}.{part}")
+            if e:
+                register(f"openings.{o['id']}.{part}", e["value"], e["source"], e["evidence"], e["impact"])
     _fix_swings(plan)
 
     # fixtures, structure, light points
@@ -536,19 +543,39 @@ def _touch(a: Any, b: Any) -> bool:
     return bool(pa.buffer(5).intersects(pb))
 
 
-def _glazing_band(o: dict, ceiling: float) -> tuple[float, float, tuple[str, str]]:
-    """(sill, glass height, (source, evidence)) of a stretch of glazing: the heights the sheet gives, else full
-    height for glass to the floor, else a window on a 0.9 m sill."""
+def _is_full(o: dict) -> bool:
+    """glazing the reading calls full height (glass down to the floor or a low step, as in a glass facade)."""
+    g = str(o.get("glazing") or "").lower()
+    return g == "full_height" or (not g and bool(o.get("floor_to_ceiling")))
+
+
+def _full_band(o: dict, ceiling: float, door_h: float) -> tuple[float, float, tuple[str, str]]:
+    """(sill, head, (source, evidence)) of full-height glass. Real full-height glazing has a frame at both ends, so
+    without heights from the sheet or an answer it runs from `geom.FULL_GLASS_SILL` to `FULL_GLASS_HEAD_GAP` under the
+    ceiling, never lower than the doors. The owner may say "to the ceiling" (`to_ceiling`: sill 0, head at the
+    ceiling) or give heights."""
+    s_m, h_m = o.get("sill_m"), o.get("head_m")
+    s_ok = isinstance(s_m, int | float) and 0 <= s_m <= 0.5
+    h_ok = isinstance(h_m, int | float) and 1.0 <= h_m <= ceiling
+    if o.get("to_ceiling") is True:
+        return 0.0, ceiling, ("user", "full-height glass to the ceiling")
+    sill = float(s_m) if s_ok else geom.FULL_GLASS_SILL
+    head = float(h_m) if h_ok else min(ceiling, max(ceiling - geom.FULL_GLASS_HEAD_GAP, door_h))
+    if s_ok or h_ok:
+        return sill, head, ("printed", "heights from the sheet")
+    gap = ceiling - head
+    return sill, head, ("default", f"full-height glass: frame {sill:g} m at the foot, {gap:g} m under the ceiling")
+
+
+def _glazing_band(o: dict, ceiling: float, door_h: float = DEFAULT_DOOR) -> tuple[float, float, tuple[str, str]]:
+    """(sill, glass height, (source, evidence)) of a stretch of glazing: the heights the sheet gives, else (full
+    height glass) a frame at both ends (`_full_band`), else a window on a 0.9 m sill."""
     g = str(o.get("glazing") or "").lower()
     s_m, h_m = o.get("sill_m"), o.get("head_m")
     s_ok = isinstance(s_m, int | float) and 0 <= s_m <= 1.5
     h_ok = isinstance(h_m, int | float) and 1.0 <= h_m <= ceiling
-    if g == "full_height" or (not g and o.get("floor_to_ceiling")):
-        sill = float(s_m) if s_ok and s_m <= 0.5 else 0.0
-        head = float(h_m) if h_ok else ceiling
-        src = (
-            ("printed", "heights from the sheet") if (s_ok or h_ok) else ("reader", "full-height glass; to the ceiling")
-        )
+    if _is_full(o):
+        sill, head, src = _full_band(o, ceiling, door_h)
     else:
         sill = float(s_m) if s_ok else DEFAULT_SILL
         head = float(h_m) if h_ok and h_m > sill + 0.3 else min(sill + DEFAULT_WINDOW, ceiling - 0.1)
