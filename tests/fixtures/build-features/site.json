@@ -1,0 +1,11 @@
+{
+ "schema": "dreams.site/0.1",
+ "dwelling": "apartment",
+ "storeys_above": 2,
+ "north_deg": 90,
+ "context": {
+  "kind": "city",
+  "view": "a quiet street"
+ },
+ "neighbours": []
+}

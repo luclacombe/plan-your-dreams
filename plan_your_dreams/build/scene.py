@@ -12,7 +12,7 @@ import math
 from dataclasses import dataclass, field
 from typing import Any
 
-from shapely.geometry import MultiPolygon, Polygon
+from shapely.geometry import MultiPolygon, Point, Polygon
 from shapely.ops import unary_union
 
 from plan_your_dreams import spec
@@ -28,6 +28,11 @@ NEAR = 0.1  # depth range start (m)
 SUN_BEARING = 200.0  # compass bearing of the sun: the afternoon south-west, so facades and rooms differ in light
 SUN_ELEVATION = 38.0
 OUTDOOR_STEP = 0.1  # m: a balcony or terrace floor lies this far below the floor inside (the door threshold)
+GROUND_GAP = (
+    0.02  # m: the ground lies at least this far below the lowest outdoor floor, never in the plane of any floor
+)
+VOID_MIN = 0.1  # m2: a smaller indoor area that no room covers is a rounding sliver, not a void
+VOID_SLIVER = 0.04  # m: a strip narrower than twice this between walls and rooms is a gap in the drawing, not an area
 BEAM_DEPTH = 0.3  # m: a beam's depth below the ceiling when the plan gives none
 CATEGORY_KIND = {
     "fixture": "fixture",
@@ -133,6 +138,48 @@ def structure_box(kind: str, box: dict, ceiling: float) -> dict:
     return out
 
 
+def unassigned_areas(plan: dict) -> list[Polygon]:
+    """areas inside the outer walls that no room and no wall covers (a plan read with rooms missing or split leaves
+    them): the builder floors and ceils them as bare unassigned areas, and the build check reports each with its
+    area. Needs a closed ring of exterior, facade or party walls; with an open shell nothing is inside."""
+    solid = [w for w in plan["walls"] if w["kind"] in ("exterior", "facade", "party", "interior")]
+    if not solid:
+        return []
+    shapes = geom.wall_shapes({"walls": solid})
+    shell = [s for w, s in zip(solid, shapes, strict=True) if w["kind"] != "interior"]
+    if not shell:
+        return []
+    closed = unary_union(shell).buffer(0.05).buffer(-0.05)
+    envelope = unary_union([Polygon(g.exterior) for g in getattr(closed, "geoms", [closed]) if not g.is_empty])
+    solids = [f for f in (*plan.get("fixtures", []), *plan.get("x_structure", [])) if f["kind"] in ("shaft", "column")]
+    covered = unary_union(
+        [*shapes, *(Polygon(r["polygon"]) for r in plan["rooms"]), *(geom.box_polygon(f["box"]) for f in solids)]
+    )
+    gap = envelope.difference(covered).buffer(-VOID_SLIVER).buffer(VOID_SLIVER)
+    out = [g for g in getattr(gap, "geoms", [gap]) if not g.is_empty and g.area >= VOID_MIN]
+    return sorted(out, key=lambda g: (round(g.centroid.y, 2), round(g.centroid.x, 2)))
+
+
+def ground_level(plan: dict, warnings: list[str] | None = None) -> float:
+    """height of the ground top. The home's floor is at z 0 and a balcony or terrace floor a step below it, so the
+    ground is always below that step: it is never in the plane of a floor and never above one. With the storey
+    known (storey.floor_level) it lies that many storeys down; with it unknown it lies one storey down (and the
+    build report says so), so a floor never z-fights the ground and the outdoor floors show."""
+    st = plan["storey"]
+    storey = st["ceiling_height"] + st.get("slab", 0.3)
+    level = st.get("floor_level")
+    if level is None:
+        ground = -storey
+        if warnings is not None:
+            warnings.append(
+                f"storey unknown (storey.floor_level is missing): the ground is placed one storey ({storey:.2f} m) "
+                "below the floor, so that it cannot cut the floors; the home's real height above the street is unknown"
+            )
+    else:
+        ground = -level * storey
+    return min(ground, -(OUTDOOR_STEP + GROUND_GAP))
+
+
 def cross2(a: tuple[float, float], b: tuple[float, float]) -> float:
     return a[0] * b[1] - a[1] * b[0]
 
@@ -202,7 +249,9 @@ class Builder:
         st = self.plan["storey"]
         self.ceiling = st["ceiling_height"]
         self.slab = st.get("slab", 0.3)
-        self.ground = -st.get("floor_level", 0) * (self.ceiling + self.slab)
+        self.ground = ground_level(self.plan, self.warnings)
+        self.voids = unassigned_areas(self.plan)
+        self.void_area = unary_union(self.voids) if self.voids else Polygon()
         self.materials = self.style.get("materials", {})
 
     # ---- helpers
@@ -241,7 +290,11 @@ class Builder:
                     if room == "outside":  # close the notch at an outside corner, once
                         a, b = (a - ext_a if a == 0.0 else a), (b + ext_b if b == geom.wall_len(w) else b)
                     colour = (
-                        self.surface_color(room, "wall") if room != "outside" else colors.DEFAULT_BY_KIND["building"]
+                        self.surface_color(room, "wall")
+                        if room != "outside"
+                        else colors.DEFAULT_BY_KIND["wall"]
+                        if self.faces_void(w, side, (a + b) / 2)
+                        else colors.DEFAULT_BY_KIND["building"]
                     )
                     o0, o1 = (0.0, w["thickness"] / 2) if side == "left" else (-w["thickness"] / 2, 0.0)
                     # on a balcony or terrace the skin reaches down to its floor, a step below the floor inside
@@ -290,6 +343,13 @@ class Builder:
             self.objs += skins
             for o in by_wall.get(w["id"], []):
                 self.opening(w, o)
+
+    def faces_void(self, w: dict, side: str, t: float) -> bool:
+        """is the face of w at distance t along it, on this side, an indoor area that no room covers?"""
+        if self.void_area.is_empty:
+            return False
+        p = geom.add(geom.along(w, t), geom.mul(geom.side_vec(w, side), w["thickness"] / 2 + 0.05))
+        return self.void_area.buffer(0.02).contains(Point(p))
 
     def corner_fill(self, w: dict) -> tuple[float, float]:
         """how far to extend the outside skins at the start and end of w, so that two walls meeting at a corner
@@ -455,6 +515,22 @@ class Builder:
                         f"ceiling {r['id']}",
                         room=r["id"],
                         pieces=[Piece(prism(poly, ch, ch + 0.02), self.surface_color(r["id"], "ceiling"))],
+                    )
+                )
+        # indoor area that no room covers: a bare floor and ceiling (the build check reports it with its area)
+        for i, g in enumerate(self.voids):
+            ring = list(g.exterior.coords)[:-1]
+            for kind, z0, z1, col in (
+                ("floor", -0.01, 0.0, colors.DEFAULT_BY_KIND["floor"]),
+                ("ceiling", self.ceiling, self.ceiling + 0.02, colors.DEFAULT_BY_KIND["ceiling"]),
+            ):
+                self.add(
+                    Obj(
+                        "context",
+                        f"unassigned{i}",
+                        kind,
+                        f"unassigned {kind} {i}",
+                        pieces=[Piece(prism(ring, z0, z1), col)],
                     )
                 )
 
