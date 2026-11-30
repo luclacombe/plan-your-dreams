@@ -24,6 +24,7 @@ import numpy as np
 from shapely.geometry import LineString, Point, Polygon, box
 from shapely.ops import unary_union
 
+from plan_your_dreams.core import geom
 from plan_your_dreams.plan import vocab
 from plan_your_dreams.plan.v2 import answers as A
 
@@ -68,13 +69,22 @@ def _room_map(rd: dict) -> dict[str, dict]:
     return {str(r.get("id")): r for r in rd.get("rooms") or [] if len(r.get("polygon") or []) >= 3}
 
 
+def _planted(k: str, r: dict) -> bool:
+    """a planted roof or bed (a green roof): outdoors whatever the reading's flag says, and nobody walks in, so it
+    needs no door."""
+    like = {"id": k, "name": str(r.get("label") or k), "kind": vocab.room_kind(r.get("type", ""), k), "outdoor": True}
+    return geom.is_planted(like)
+
+
 def _indoor(rooms: dict[str, dict]) -> dict[str, Polygon]:
+    """the indoor rooms (any size: a cupboard is a room) as polygons; outdoor and planted ones are left out."""
     out = {}
     for k, r in rooms.items():
         p = _poly(r)
         if (
             p is not None
             and not r.get("outdoor")
+            and not _planted(k, r)
             and vocab.room_kind(r.get("type", ""), k)
             not in (
                 "balcony",
@@ -196,6 +206,7 @@ def _door_candidates(
     doors. (option labels, option -> edits that add the door)."""
     m = lambda x: x * ppm
     kind = _norm_room(k, rooms)
+    small = polys[k].area < m(2.0) * m(1.0)
     ranked = []
     for j, pj in polys.items():
         if j == k:
@@ -216,13 +227,14 @@ def _door_candidates(
         w = best[1]
         a, b = np.array(w["a"][:2], float), np.array(w["b"][:2], float)
         L = float(np.linalg.norm(b - a))
-        if ppm > L:
+        need = m(0.75) if small else m(1.0)  # a cupboard's door is narrow, and so is the wall it is in
+        if need > L:
             continue
         u = (b - a) / L
         pts = shapely_coords(near)
         s = [float((q - a) @ u) for q in pts]
         s0, s1 = max(min(s), 0.0), min(max(s), L)
-        if s1 - s0 < m(1.0):
+        if s1 - s0 < need:
             continue
         at = a + u * ((s0 + s1) / 2)
         if any(math.dist(o["at"], at) < m(0.6) for o in doors if not o.get("held")):
@@ -239,7 +251,7 @@ def _door_candidates(
         label = f"a door to the {_name(j)}"
         options.append(label)
         effects[label] = [{"op": "add", "list": "doors", "item": {
-            "at": [round(at[0], 1), round(at[1], 1)], "width_px": round(m(0.8 if narrow else 0.9), 1),
+            "at": [round(at[0], 1), round(at[1], 1)], "width_px": round(m(0.6 if small else 0.8 if narrow else 0.9), 1),
             "between": [k, j], "kind": "hinged", "swings_into": k}}]  # fmt: skip
     return options, effects
 
@@ -329,7 +341,7 @@ def _door_question(
     if not options:
         f.append(Finding(rule, detail + "; no wall it shares with another room could hold one", "noted", (c.x, c.y)))
         return
-    none = "no door (as read)"
+    none = "no door: no access (as read)"
     options.append(none)
     effects[none] = []
     small = kind in ("storage", "utility", "other")
@@ -542,6 +554,8 @@ def check(rd: dict, ppm: float) -> list[Finding]:
                              unit="m", number=[{"op": "set", "id": str(o.get("id")), "field": "width_px", "value": "$answer"}],
                              range=(0.5, 2.6), why="the front door's width"))  # fmt: skip
 
+    _facade_doors(f, rd, indoor, walls, live, ppm)
+
     # every room reachable from the front door: by the doors (by geometry) and the open sides between rooms
     graph: dict[str, set[str]] = {k: set() for k in indoor}
     graph["outside"] = set()
@@ -572,8 +586,8 @@ def check(rd: dict, ppm: float) -> list[Finding]:
     skip_kinds = {"shaft"}
     for k in keys:  # a room with no door at all (and no open side): where is its door?
         kind = _norm_room(k, rooms)
-        if k in with_door or k in open_sides or kind in skip_kinds or indoor[k].area < m(1.0) * m(1.0):
-            continue
+        if k in with_door or k in open_sides or kind in skip_kinds:
+            continue  # any size: a meter cupboard with no door is a sealed box, unless someone says no access
         _door_question(f, k, kind, indoor, rooms, walls, live, ppm, "no_door",
                        f"the {_name(k)} has no door", f"Where is the door of the {_name(k)}? No door into it was read.")  # fmt: skip
     if front is not None:
@@ -589,8 +603,6 @@ def check(rd: dict, ppm: float) -> list[Finding]:
             kind = _norm_room(k, rooms)
             if k in seen or (k not in with_door and k not in open_sides) or kind in skip_kinds:
                 continue  # (rooms with no door at all were asked about above)
-            if indoor[k].area < m(1.0) * m(1.0):
-                continue
             _door_question(f, k, kind, indoor, rooms, walls, live, ppm, "reachable",
                            f"{k} cannot be reached from the front door through the doors found",
                            f"How do you get into the {_name(k)}? Its doors lead only to rooms the front door does not reach, or nowhere.")  # fmt: skip
@@ -765,9 +777,21 @@ def check(rd: dict, ppm: float) -> list[Finding]:
                          kind="choice"))  # fmt: skip
     # structure (columns, beams, shafts) is kept even when doubted: leaving out a column is the worse error
 
-    # light points go to what they serve
+    # light points: a wall light goes to what it serves (a mirror, a basin); a ceiling light stays where it is drawn
+    # (it lights the table or the kitchen, it does not hang over it); one the reader is unsure of is asked, not built
     for p in rd.get("light_points") or []:
-        if p.get("at") is None:
+        if p.get("at") is None or p.get("held"):
+            continue
+        if p.get("sure") is False and not p.get("confirmed"):
+            p["held"] = True
+            kind = vocab.light_kind(p.get("kind", "")).replace("_", " ")
+            where = f" in the {_name(p['room'])}" if p.get("room") in rooms else ""
+            serves = f" over the {p['serves']}" if p.get("serves") and p.get("serves") != "room" else ""
+            f.append(Finding("light_unsure", f"{kind}{where} read unsure: held", "held", tuple(p["at"]),
+                             f"Is there a {kind}{serves}{where} at the marked spot?", 0.3, [str(p.get("id"))],
+                             proposal={"list": "light_points", "item": dict(p)}, entry=p))  # fmt: skip
+            continue
+        if vocab.light_kind(p.get("kind", "")) != "wall_light":
             continue
         serves = str(p.get("serves") or "").lower()
         room = rooms.get(str(p.get("room")))
@@ -790,6 +814,62 @@ def check(rd: dict, ppm: float) -> list[Finding]:
                     )
                 )
     return f
+
+
+def _facade_doors(
+    f: list[Finding], rd: dict, indoor: dict[str, Polygon], walls: list[dict], live: list[dict], ppm: float
+) -> None:
+    """glass in the facade that may be a door, asked one panel at a time (yes or no), never as one choice among
+    panels: several panels can be doors. A panel the reader marks `may_be_door` (an opening leaf or a step drawn on
+    it) defaults to what it read, a window; a glass door it is unsure of defaults to a door. "a door" puts a glass
+    door in the panel (the whole panel when it is at most 1.4 m wide, else a 1.0 m door at its middle, the rest
+    staying glass); "a window" turns a door into full-height glass across its width."""
+    m = lambda x: x * ppm
+    for o in rd.get("windows") or []:
+        if o.get("held") or not o.get("may_be_door") or o.get("a") is None or o.get("b") is None:
+            continue
+        a, b = np.array(o["a"][:2], float), np.array(o["b"][:2], float)
+        L = float(np.linalg.norm(b - a))
+        seg = LineString([o["a"][:2], o["b"][:2]])
+        if m(0.5) > L or any(seg.distance(Point(d["at"][:2])) <= m(0.15) for d in live):
+            continue  # too narrow for a door, or a door is already read in it
+        mid = (a + b) / 2
+        s1, s2 = _side_rooms(indoor, o["a"], o["b"], m(0.35))
+        room = next((x for x in (s1, s2) if x != "outside"), str(o.get("room") or "outside"))
+        whole = m(1.4) >= L
+        door = {"at": [round(float(mid[0]), 1), round(float(mid[1]), 1)], "width_px": round(L if whole else m(1.0), 1),
+                "kind": "glass door", "between": [room, "outside"], "swings_into": room}  # fmt: skip
+        yes = ([{"op": "remove", "id": str(o.get("id"))}] if whole else []) + [
+            {"op": "add", "list": "doors", "item": door}
+        ]
+        place = f" in the {_name(room)}" if room != "outside" else ""
+        f.append(Finding("facade_door", f"glass panel {o.get('id')}{place} may be a door", "asked", tuple(mid),
+                         f"Is the glass panel{place} (marked, {L / ppm:.1f} m wide) a door you can walk out through? "
+                         "Answer for this panel only: other panels are asked on their own.", 0.75, [str(o.get("id"))],
+                         options=["a door", "a window"], default="a window", kind="choice",
+                         effects={"a door": yes, "a window": []}, why="a glass door in the facade, or fixed glass"))  # fmt: skip
+    for o in live:
+        kind = vocab.door_kind(o.get("kind", ""))
+        if kind not in ("glass_door", "sliding_door") or o.get("sure") is not False or o.get("confirmed"):
+            continue
+        host = _host_wall(o, walls, m(0.15))
+        w = float(o.get("width_px") or m(0.9))
+        no: list[dict] = [{"op": "remove", "id": str(o.get("id"))}]
+        if host is not None:
+            ha, hb = np.array(host["a"][:2], float), np.array(host["b"][:2], float)
+            u = (hb - ha) / (float(np.linalg.norm(hb - ha)) or 1.0)
+            c = np.array(o["at"][:2], float)
+            pa, pb = c - u * w / 2, c + u * w / 2
+            no.append({"op": "add", "list": "windows", "item": {
+                "a": [round(float(pa[0]), 1), round(float(pa[1]), 1)], "b": [round(float(pb[0]), 1), round(float(pb[1]), 1)],
+                "glazing": "full_height"}})  # fmt: skip
+        sides = [x for x in o.get("between") or [] if x in indoor]
+        place = f" in the {_name(sides[0])}" if sides else ""
+        f.append(Finding("facade_door", f"glass door {o.get('id')}{place} read unsure", "asked", tuple(o["at"]),
+                         f"Is the glass panel{place} (marked, {w / ppm:.1f} m wide) a door you can walk out through? "
+                         "Answer for this panel only: other panels are asked on their own.", 0.75, [str(o.get("id"))],
+                         options=["a door", "a window"], default="a door", kind="choice",
+                         effects={"a door": [], "a window": no}, why="a glass door in the facade, or fixed glass"))  # fmt: skip
 
 
 def _bx(b: Any) -> tuple[float, float, float, float]:

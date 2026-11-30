@@ -130,6 +130,9 @@ def _finish(
     rq, dropped = questions.reader_questions(rd, _known_ids(rd))
     records += A.answer_questions(rd, rq, answers, ppm)
     records += A.answer_questions(rd, questions.note_questions(answers), answers, ppm)  # the owner's own notes
+    # a structural edit free text would make (remove beam b1) waits for a yes: its own question, answered here
+    hq = questions.held_questions(records, rd, ppm)
+    records += A.answer_questions(rd, hq, answers, ppm)
     findings = K.check(rd, ppm)
     if scale.get("areas_disagree_pct"):
         findings.append(
@@ -173,7 +176,14 @@ def _finish(
     for f in findings:  # an area no room covers goes to the room beside it, unless someone says otherwise
         if f.apply_default and f.question and questions.finding_id(f) not in answers:
             A.apply_effects(rd, f.effects.get(f.default) or [], None, ppm)
-    records += A.after_checks(findings, answers, questions.finding_id, rd, ppm)
+    late = A.after_checks(findings, answers, questions.finding_id, rd, ppm)
+    records += late
+    hq_late = questions.held_questions(late, rd, ppm)
+    records += A.answer_questions(rd, hq_late, answers, ppm)
+    hq += hq_late
+    # the reader's own "which panel is the door" questions give way to the per-panel ones (several can be doors)
+    rq, superseded = questions.panel_superseded(rq, findings, answers)
+    dropped += superseded
     dropped += [
         {"text": f.detail, "reason": "no answer changes the model (kept as a finding)"}
         for f in findings
@@ -189,7 +199,7 @@ def _finish(
 
     # the defaults register: every value the model assumed becomes a question; answers go onto the reading
     ids = questions.plan_id_map(built, plan, to_m_of(plan))
-    dq = questions.default_questions(rd, plan, ids)
+    dq = questions.default_questions(rd, plan, ids, answers)
     drecs = A.answer_questions(rd, dq, answers, ppm)
     records += drecs
     if drecs:
@@ -203,13 +213,13 @@ def _finish(
             records.append({"id": k, "text": "", "answer": a, "applied": False,
                             "note": "no question with this id in this reading"})  # fmt: skip
     answered = {r["id"] for r in records}
-    asked = questions.collect(findings, rq, verify_diffs, to_m_of(plan), answered, dq, ids)
+    asked = questions.collect(findings, rq, verify_diffs, to_m_of(plan), answered, dq, ids, dropped, hq)
     plan["questions"] = [questions.public(q) for q in asked]
     if records:
         plan["x_answers"] = records
     if dropped:
         plan["x_dropped"] = dropped
-    everything = [*questions.from_findings(findings), *rq, *vq, *dq]
+    everything = [*questions.from_findings(findings), *rq, *vq, *dq, *hq]
     return plan, built, findings, removed, everything
 
 

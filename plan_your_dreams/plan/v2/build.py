@@ -15,7 +15,7 @@ from typing import Any
 
 from shapely.geometry import LineString, Point, Polygon, box
 from shapely.geometry.polygon import orient
-from shapely.ops import unary_union
+from shapely.ops import nearest_points, unary_union
 
 from plan_your_dreams import spec
 from plan_your_dreams.core import geom
@@ -41,6 +41,27 @@ def _id(text: str, used: set[str], prefix: str = "r") -> str:
     s = re.sub(r"[^a-z0-9_-]+", "_", (text or "").lower()).strip("_-") or prefix
     if not s[0].isalnum():
         s = f"{prefix}{s}"
+    out, n = s, 2
+    while out in used:
+        out, n = f"{s}_{n}", n + 1
+    used.add(out)
+    return out
+
+
+PID_PREFIX = {"walls": ("w", "rl"), "railings": ("rl", "w"), "doors": ("d",), "windows": ("g",)}
+
+
+def plan_id(rid: Any, key: str, used: set[str] | None = None, fallback: str = "") -> str:
+    """the plan.json id of a reading element: its reading id (made a safe id, with its kind's letter in front when it
+    has none), so ids stay the same when another element is removed, held or added; the check pages before and after
+    an answer label the same things alike. `used` (mutated) keeps ids unique."""
+    s = re.sub(r"[^a-z0-9_-]+", "_", str(rid or "").lower()).strip("_-")
+    if not s or s == "none":
+        s = fallback or PID_PREFIX.get(key, ("x",))[0]
+    if not s.startswith(PID_PREFIX.get(key, (s[:1],))):
+        s = f"{PID_PREFIX.get(key, ('x',))[0]}_{s}"
+    if used is None:
+        return s
     out, n = s, 2
     while out in used:
         out, n = f"{s}_{n}", n + 1
@@ -115,7 +136,8 @@ def to_plan(
         plan["unknowns"].append({"field": "storey.ceiling_height", "value": ceiling, "reason": "not printed: default"})
     plan["unknowns"].append({"field": "source.px_per_m", "value": round(k, 3), "reason": f"scale from {scale_method}"})
 
-    # walls
+    # walls (ids from the reading's, so an element keeps its id when another one is removed or held)
+    wid_used: set[str] = set()
     for i, w in enumerate(walls_px):
         kind = vocab.wall_kind(w.get("type", ""))
         screen = _has_word(w.get("type", ""), ("screen", "privacy"))
@@ -124,7 +146,7 @@ def to_plan(
         sure = w.get("sure") is not False
         plan["walls"].append(
             {
-                "id": f"w{i + 1}",
+                "id": plan_id(w.get("id"), "walls", wid_used, f"w{i + 1}"),
                 "a": list(m(w["a"])),
                 "b": list(m(w["b"])),
                 "thickness": round(max(0.05, float(w.get("thickness_px") or 0.1 * k) / k), 3),
@@ -142,7 +164,7 @@ def to_plan(
         if w.get("height", 0) is None:
             del w["height"]
     # railings, privacy screens and parapets: low or see-through walls at the height the sheet prints
-    for r in rd.get("railings") or []:
+    for j, r in enumerate(rd.get("railings") or []):
         if r.get("a") is None or r.get("b") is None or r.get("held"):
             continue
         rk = vocab.words(str(r.get("kind") or "railing"))
@@ -151,7 +173,7 @@ def to_plan(
         h = r.get("height_m")
         given = isinstance(h, int | float) and 0.3 <= h <= 3.0
         height = float(h) if given else (SCREEN_HEIGHT if screen else DEFAULT_RAILING)
-        wid = f"w{len(plan['walls']) + 1}"
+        wid = plan_id(r.get("id"), "railings", wid_used, f"rl{j + 1}")
         plan["walls"].append({
             "id": wid, "a": list(m(r["a"])), "b": list(m(r["b"])),
             "thickness": 0.2 if parapet else 0.05, "kind": "parapet" if parapet else "railing", "height": height,
@@ -306,13 +328,14 @@ def to_plan(
         return s, width
 
     n = 0
+    op_used: set[str] = set()
     lost: list[str] = []
     for o in rd.get("doors") or []:
         if o.get("at") is None or o.get("held"):
             continue
         h = host(m(o["at"]), 0.15)
         if h is None and o.get("confirmed"):  # a confirmed door with no wall around it gets a short one
-            walls.append(_stub_wall(walls, m(o["at"]), float(o.get("width_px") or 0.85 * k) / k, len(walls)))
+            walls.append(_stub_wall(walls, m(o["at"]), float(o.get("width_px") or 0.85 * k) / k, wid_used))
             h = host(m(o["at"]), 0.15)
         if h is None:
             lost.append(f"door at {m(o['at'])} has no wall within 0.15 m: left out")
@@ -324,7 +347,7 @@ def to_plan(
         kind = vocab.door_kind(o.get("kind", ""))
         n += 1
         op: dict[str, Any] = {
-            "id": f"o{n}",
+            "id": plan_id(o.get("id"), "doors", op_used, f"d{n}"),
             "wall": w["id"],
             "kind": kind,
             "at": round(s, 3),
@@ -335,7 +358,10 @@ def to_plan(
         }
         if kind in geom.DOOR_KINDS or kind == "glass_door":
             sw = rid.get(str(o.get("swings_into", "")), "outside" if o.get("swings_into") == "outside" else None)
-            op["door"] = {"hinge": "a", "swing": sw or "outside"}
+            hinge, hsrc = _hinge(o, w, s, m)
+            op["door"] = {"hinge": hinge, "swing": sw or "outside"}
+            if kind != "double_door":
+                register(f"openings.{op['id']}.hinge", hinge, hsrc[0], hsrc[1], 0.3)
         plan["openings"].append(op)
     for o in rd.get("windows") or []:
         if o.get("held"):
@@ -355,13 +381,17 @@ def to_plan(
         for b0, b1 in sorted(blocked(w)):
             pieces = [q for a0, a1 in pieces for q in ((a0, min(a1, b0)), (max(a0, b1), a1)) if q[1] - q[0] > 0]
         sill, height, band_src = _glazing_band(o, ceiling, door_h)
+        n_piece = 0
         for p0, p1 in pieces:
             if p1 - p0 < 0.2:
                 continue
             n += 1
+            n_piece += 1
+            gid = plan_id(o.get("id"), "windows", None, f"g{n}")
+            gid = plan_id(gid if n_piece == 1 else f"{gid}_{n_piece}", "windows", op_used)
             plan["openings"].append(
                 {
-                    "id": f"o{n}",
+                    "id": gid,
                     "wall": w["id"],
                     "kind": "window",
                     "at": round((p0 + p1) / 2, 3),
@@ -371,43 +401,49 @@ def to_plan(
                     "prov": {"src": "vision", "conf": 0.7},
                 }
             )
-            register(f"openings.o{n}.sill", sill, band_src[0], band_src[1], 0.85)
-            if _is_full(o):  # full-height glass: where it ends is a fact of its own, asked like the sill
-                register(f"openings.o{n}.head", round(sill + height, 3), band_src[0], band_src[1], 0.85)
+            # where the glass starts and ends are two facts: one printed leaves the other a default, asked
+            register(f"openings.{gid}.sill", sill, *band_src["sill"], 0.85)
+            register(f"openings.{gid}.head", round(sill + height, 3), *band_src["head"], 0.85 if _is_full(o) else 0.6)
     _trim_windows(plan)
     first = {d["field"]: d for d in defaults}
-    for o in plan["openings"]:  # the pieces a door cut a window into (o5_2) share the first piece's facts
-        base = re.fullmatch(r"(o\d+)_\d+", o["id"])
+    for o in plan["openings"]:  # the pieces a door cut a window into (g5_2) share the first piece's facts
+        base = o.get("x_piece_of")
         for part in ("sill", "head") if base else ():
-            e = first.get(f"openings.{base.group(1)}.{part}")
+            e = first.get(f"openings.{base}.{part}")
             if e:
                 register(f"openings.{o['id']}.{part}", e["value"], e["source"], e["evidence"], e["impact"])
+        o.pop("x_piece_of", None)
     _fix_swings(plan)
 
-    # fixtures, structure, light points
+    # fixtures, structure, light points (ids from the reading's: b1 -> b1_beam, f3 -> f3_toilet)
     syms = []
     structure = []
+    sids = rd.get("struct_ids") or {}
     for key, kind in (("columns", "column"), ("beams", "beam"), ("shafts", "shaft")):
-        for b in rd.get(key) or []:
+        names = sids.get(key) or []
+        for i, b in enumerate(rd.get(key) or []):
             if isinstance(b, list | tuple) and len(b) >= 4:
-                structure.append((kind, b, True))
+                structure.append((kind, b, True, names[i] if i < len(names) else f"{key[0]}{i + 1}"))
+    structure, merged = _merge_nested(structure)
+    lost += merged
     for f in rd.get("fixtures") or []:
         kind = vocab.fixture_kind(f.get("kind", ""))
         if not kind or f.get("held") or not isinstance(f.get("box"), list | tuple) or len(f["box"]) < 4:
             continue
         if kind in vocab.STRUCTURE:
-            structure.append((kind, f["box"], f.get("sure") is not False))
+            structure.append((kind, f["box"], f.get("sure") is not False, str(f.get("id") or kind)))
             continue
         bm = _fit_box(plan, f["box"], m)
         extra = _fixture_extra(f, kind, rd.get("fixtures") or [])
         for piece in _kitchen_runs(plan, bm) if kind == "kitchen_run" else [bm]:
-            syms.append({"what": "fixture", "kind": kind, "box": piece, "call": None, **extra})
+            syms.append({"what": "fixture", "kind": kind, "box": piece, "call": None, "rid": f.get("id"), **extra})
     notes: list[dict] = []
     for sym in syms:  # one at a time, so a fixture that does not fit gets a second try clipped to its room
         n0, k0 = len(plan["fixtures"]), len(notes)
         _place_one(plan, sym, notes, n0, k0)
+    fx_used: set[str] = set()
     for i, fx in enumerate(plan["fixtures"], 1):
-        fx["id"] = f"f{i}_{fx['kind']}"
+        fx["id"] = _id(f"{fx.pop('x_rid', None) or f'f{i}'}_{fx['kind']}", fx_used, "f")
     for fx in plan["fixtures"]:
         z = (fx.get("box") or {}).get("z")
         if fx["kind"] == "boiler" and "ventilation" in str(fx.get("desc", "")):
@@ -416,21 +452,20 @@ def to_plan(
         fx.pop("x_z_printed", None)
     polys = geom.room_polygons(plan)
     xs_: list[dict] = []
-    beam_info = [x for x in rd.get("beam_info") or [] if isinstance(x, dict)]
-    n_beam = 0
-    for kind, b, _sure in structure:
+    depth_of = {str(x.get("id")): x.get("depth_m") for x in rd.get("beam_info") or [] if isinstance(x, dict)}
+    for kind, b, _sure, sid in structure:
         p0, p1 = m((b[0], b[1])), m((b[2], b[3]))
         x0, x1 = sorted((p0[0], p1[0]))
         y0, y1 = sorted((p0[1], p1[1]))
         if x1 - x0 < 0.03 or y1 - y0 < 0.03:
             continue
+        pid = _id(f"{sid}_{kind}", fx_used, "s")
         depth = DEFAULT_BEAM_DEPTH
         if kind == "beam":
-            dm = beam_info[n_beam].get("depth_m") if n_beam < len(beam_info) else None
-            n_beam += 1
+            dm = depth_of.get(sid)
             given = isinstance(dm, int | float) and 0.1 <= dm <= 1.2
             depth = float(dm) if given else DEFAULT_BEAM_DEPTH
-            register(f"beam{n_beam}.depth", depth, "printed" if given else "default",
+            register(f"fixtures.{pid}.depth", depth, "printed" if given else "default",
                      "" if given else "not printed", 0.6)  # fmt: skip
         size = [round(x1 - x0, 3), round(y1 - y0, 3), depth if kind == "beam" else ceiling]
         bx = {"at": [round((x0 + x1) / 2, 3), round((y0 + y1) / 2, 3)], "size": size, "facing": 90.0}
@@ -438,28 +473,26 @@ def to_plan(
             bx["z"] = round(ceiling - depth, 3)
         room = geom.room_at(plan, tuple(bx["at"]), polys)
         fits = room != "outside" and polys[room].buffer(0.06).contains(geom.box_polygon(bx))
-        item = {
-            "id": f"s{len(xs_) + len(plan['fixtures']) + 1}_{kind}",
-            "kind": kind,
-            "box": bx,
-            "prov": {"src": "vision", "conf": 0.8},
-        }
+        item = {"id": pid, "kind": kind, "box": bx, "prov": {"src": "vision", "conf": 0.8}}
         if fits:
             plan["fixtures"].append({**item, "room": room})
         else:
             xs_.append({**item, "room": room})
     if xs_:
         plan["x_structure"] = xs_
+    pt_used: set[str] = set()
     for i, p in enumerate(rd.get("light_points") or []):
         if p.get("at") is None or p.get("held"):
             continue
-        at = m(p.get("snapped_at") or p["at"])
-        room = geom.room_at(plan, at, polys, tol=0.1)
-        if room == "outside":
+        kind = vocab.light_kind(p.get("kind", ""))
+        at = _light_spot(m(p.get("snapped_at") or p["at"]), rid.get(str(p.get("room"))), polys)
+        if at is None:
+            lost.append(f"light point at {m(p['at'])} lies in no room: left out")
             continue
+        room = geom.room_at(plan, at, polys, tol=0.1)
         pt: dict[str, Any] = {
-            "id": f"p{i + 1}",
-            "kind": vocab.light_kind(p.get("kind", "")),
+            "id": _id(str(p.get("id") or f"p{i + 1}"), pt_used, "p"),
+            "kind": kind,
             "at": [round(at[0], 3), round(at[1], 3)],
             "room": room,
             "prov": {"src": "vision", "conf": 0.6},
@@ -492,6 +525,8 @@ def _place_one(plan: dict, sym: dict, notes: list[dict], n0: int, k0: int) -> No
                 del notes[k0:]
     if len(plan["fixtures"]) > n0:
         fx = plan["fixtures"][-1]
+        if sym.get("rid"):
+            fx["x_rid"] = str(sym["rid"])
         if sym.get("desc"):
             fx["desc"] = sym["desc"]
         if sym.get("z") is not None:
@@ -549,27 +584,42 @@ def _is_full(o: dict) -> bool:
     return g == "full_height" or (not g and bool(o.get("floor_to_ceiling")))
 
 
-def _full_band(o: dict, ceiling: float, door_h: float) -> tuple[float, float, tuple[str, str]]:
-    """(sill, head, (source, evidence)) of full-height glass. Real full-height glazing has a frame at both ends, so
-    without heights from the sheet or an answer it runs from `geom.FULL_GLASS_SILL` to `FULL_GLASS_HEAD_GAP` under the
-    ceiling, never lower than the doors. The owner may say "to the ceiling" (`to_ceiling`: sill 0, head at the
-    ceiling) or give heights."""
+Band = dict[str, tuple[str, str]]  # "sill" / "head" -> (source, evidence)
+
+
+def _full_band(o: dict, ceiling: float, door_h: float) -> tuple[float, float, Band]:
+    """(sill, head, {"sill": (source, evidence), "head": ...}) of full-height glass. Real full-height glazing has a
+    frame at both ends, so without heights from the sheet or an answer it runs from `geom.FULL_GLASS_SILL` to
+    `FULL_GLASS_HEAD_GAP` under the ceiling, never lower than the doors. The owner may say "to the ceiling"
+    (`to_ceiling`: the head at the ceiling, the sill as printed or 0) or give heights. Each end has its own source: a
+    printed sill says nothing about the head, which stays a default (and is asked)."""
     s_m, h_m = o.get("sill_m"), o.get("head_m")
     s_ok = isinstance(s_m, int | float) and 0 <= s_m <= 0.5
     h_ok = isinstance(h_m, int | float) and 1.0 <= h_m <= ceiling
+    s_src = ("printed", "glass foot from the sheet") if s_ok else None
     if o.get("to_ceiling") is True:
-        return 0.0, ceiling, ("user", "full-height glass to the ceiling")
+        sill = float(s_m) if s_ok else 0.0
+        return sill, ceiling, {"sill": s_src or ("user", "full-height glass to the floor and the ceiling"),
+                               "head": ("user", "full-height glass to the ceiling")}  # fmt: skip
     sill = float(s_m) if s_ok else geom.FULL_GLASS_SILL
     head = float(h_m) if h_ok else min(ceiling, max(ceiling - geom.FULL_GLASS_HEAD_GAP, door_h))
-    if s_ok or h_ok:
-        return sill, head, ("printed", "heights from the sheet")
-    gap = ceiling - head
-    return sill, head, ("default", f"full-height glass: frame {sill:g} m at the foot, {gap:g} m under the ceiling")
+    gap = round(ceiling - head, 3)
+    return (
+        sill,
+        head,
+        {
+            "sill": s_src or ("default", f"full-height glass: frame {sill:g} m at the foot (not printed)"),
+            "head": ("printed", "glass top from the sheet")
+            if h_ok
+            else ("default", f"full-height glass: top {gap:g} m under the ceiling, a frame above it (not printed)"),
+        },
+    )
 
 
-def _glazing_band(o: dict, ceiling: float, door_h: float = DEFAULT_DOOR) -> tuple[float, float, tuple[str, str]]:
-    """(sill, glass height, (source, evidence)) of a stretch of glazing: the heights the sheet gives, else (full
-    height glass) a frame at both ends (`_full_band`), else a window on a 0.9 m sill."""
+def _glazing_band(o: dict, ceiling: float, door_h: float = DEFAULT_DOOR) -> tuple[float, float, Band]:
+    """(sill, glass height, {"sill": (source, evidence), "head": ...}) of a stretch of glazing: the heights the sheet
+    gives, else (full height glass) a frame at both ends (`_full_band`), else a window on a 0.9 m sill. Each end has
+    its own source: one printed height leaves the other a default."""
     g = str(o.get("glazing") or "").lower()
     s_m, h_m = o.get("sill_m"), o.get("head_m")
     s_ok = isinstance(s_m, int | float) and 0 <= s_m <= 1.5
@@ -578,12 +628,15 @@ def _glazing_band(o: dict, ceiling: float, door_h: float = DEFAULT_DOOR) -> tupl
         sill, head, src = _full_band(o, ceiling, door_h)
     else:
         sill = float(s_m) if s_ok else DEFAULT_SILL
-        head = float(h_m) if h_ok and h_m > sill + 0.3 else min(sill + DEFAULT_WINDOW, ceiling - 0.1)
-        src = (
-            ("printed", "heights from the sheet")
-            if (s_ok or h_ok)
-            else ("default", "window with a sill: no heights printed" if g == "window" else "glazing type not read")
-        )
+        h_ok = h_ok and h_m > sill + 0.3
+        head = float(h_m) if h_ok else min(sill + DEFAULT_WINDOW, ceiling - 0.1)
+        none = "window with a sill: no heights printed" if g == "window" else "glazing type not read"
+        src = {
+            "sill": ("printed", "heights from the sheet") if s_ok else ("default", none),
+            "head": ("printed", "heights from the sheet")
+            if h_ok
+            else ("default", none if not s_ok else f"window top: {DEFAULT_WINDOW:g} m of glass over the sill"),
+        }
     return round(sill, 3), round(max(0.3, head - sill), 3), src
 
 
@@ -598,12 +651,33 @@ def _door_height(o: dict, kind: str, door_h: float, ceiling: float, glass_head: 
     return round(door_h, 3)
 
 
+def _hinge(o: dict, w: dict, s: float, m: Any) -> tuple[str, tuple[str, str]]:
+    """which end of its opening a door turns on ("a": the end nearer the wall's a), and where that came from: the
+    reader's `hinge_at` (the frame post at the centre of the swing arc, page px) projected onto the wall, else "a" as
+    a default. `s` is the opening's centre along the wall (m)."""
+    p = o.get("hinge_at")
+    try:
+        q = m(p)
+    except (TypeError, ValueError, IndexError):
+        return "a", ("default", "hinge side not read")
+    L = math.dist(w["a"], w["b"]) or 1.0
+    u = ((w["b"][0] - w["a"][0]) / L, (w["b"][1] - w["a"][1]) / L)
+    t = (q[0] - w["a"][0]) * u[0] + (q[1] - w["a"][1]) * u[1]
+    if abs(t - s) < 0.05:  # on the centre: it names no end
+        return "a", ("default", "hinge side not read")
+    sure = o.get("hinge_sure") is not False
+    return ("a" if t < s else "b"), (
+        "reader" if sure else "default",
+        "from the swing arc" + ("" if sure else " (unsure)"),
+    )
+
+
 def _has_word(text: Any, keys: tuple[str, ...]) -> bool:
     w = vocab.words(str(text or "")).split("_")
     return any(k in w for k in keys)
 
 
-def _stub_wall(walls: list[dict], at: tuple[float, float], width: float, n: int) -> dict:
+def _stub_wall(walls: list[dict], at: tuple[float, float], width: float, used: set[str]) -> dict:
     """a short wall for a confirmed door that no wall reaches: along the nearest wall's direction, 0.2 m longer than
     the door."""
     best = min(walls, key=lambda w: LineString([w["a"], w["b"]]).distance(Point(at)), default=None)
@@ -614,7 +688,7 @@ def _stub_wall(walls: list[dict], at: tuple[float, float], width: float, n: int)
         u = (1.0, 0.0)
     h = width / 2 + 0.1
     return {
-        "id": f"w{n + 1}",
+        "id": plan_id("wstub", "walls", used),
         "a": [round(at[0] - u[0] * h, 4), round(at[1] - u[1] * h, 4)],
         "b": [round(at[0] + u[0] * h, 4), round(at[1] + u[1] * h, 4)],
         "thickness": 0.1,
@@ -643,8 +717,16 @@ def _trim_windows(plan: dict) -> None:
             ]
         pieces = [q for q in pieces if q[1] - q[0] >= 0.3]
         for i, (a0, a1) in enumerate(pieces):
-            keep.append({**o, "id": o["id"] if i == 0 else f"{o['id']}_{i + 1}", "at": round((a0 + a1) / 2, 3),
-                         "width": round(a1 - a0, 3)})  # fmt: skip
+            piece = {**o, "at": round((a0 + a1) / 2, 3), "width": round(a1 - a0, 3)}
+            if i:
+                piece.update(id=f"{o['id']}_{i + 1}", x_piece_of=o["id"])
+            keep.append(piece)
+    seen: set[str] = set()
+    for o in keep:  # a piece's id is unique (g1_2 cut again keeps its own)
+        base, n = o["id"], 2
+        while o["id"] in seen:
+            o["id"], n = f"{base}_{n}", n + 1
+        seen.add(o["id"])
     plan["openings"] = keep
 
 
@@ -689,8 +771,11 @@ def _kitchen_runs(plan: dict, b: tuple[float, float, float, float]) -> list[tupl
 
 
 def _at_host(plan: dict, pt: dict) -> None:
-    """a light point that serves something (a mirror, a basin, a table) goes to it: a wall light to the wall behind
-    the fixture, at the legend's height; symbols are drawn beside things to stay readable."""
+    """a wall light that serves a fixture (a mirror, a basin) goes to the wall behind it, at the legend's height;
+    symbols are drawn beside things to stay readable. A ceiling light keeps where it is drawn: "serves the kitchen"
+    or "the table" says what it lights, not that it hangs over the worktop."""
+    if pt.get("kind") != "wall_light":
+        return
     serves = vocab.words(pt.get("serves", "")).split("_")
     kinds = ("basin", "sink") if {"mirror", "basin", "washbasin", "sink"} & set(serves) else None
     if kinds is None:
@@ -700,13 +785,53 @@ def _at_host(plan: dict, pt: dict) -> None:
     if not cands:
         return
     f = min(cands, key=lambda f: math.dist(f["box"]["at"], pt["at"]))
-    if pt["kind"] == "wall_light":
-        fx, fy = geom.heading_vec(f["box"]["facing"])
-        d = f["box"]["size"][1] / 2 - 0.05
-        pt["at"] = [round(f["box"]["at"][0] - fx * d, 3), round(f["box"]["at"][1] - fy * d, 3)]
-        pt.setdefault("height", WALL_LIGHT_OVER)
-    else:
-        pt["at"] = [round(v, 3) for v in f["box"]["at"]]
+    fx, fy = geom.heading_vec(f["box"]["facing"])
+    d = f["box"]["size"][1] / 2 - 0.05
+    pt["at"] = [round(f["box"]["at"][0] - fx * d, 3), round(f["box"]["at"][1] - fy * d, 3)]
+    pt.setdefault("height", WALL_LIGHT_OVER)
+
+
+def _light_spot(at: tuple[float, float], named: str | None, polys: dict[str, Polygon]) -> tuple[float, float] | None:
+    """where a light point goes: as drawn when it lies in a room (its own, or another: the drawing wins over the
+    label); a point just outside its own room (a wall light on the facade line, drawn on the wall) goes to the nearest
+    spot of that room, outdoor ones included; else to the nearest room within 0.6 m; else nowhere."""
+    p = Point(at)
+    if named in polys and polys[named].buffer(0.1).contains(p):
+        return at
+    inside = [k for k, q in polys.items() if q.buffer(0.02).contains(p)]
+    if inside:
+        return at
+    cands = [(polys[named].distance(p), named)] if named in polys else []
+    cands = [c for c in cands if c[0] <= 0.6] or sorted((q.distance(p), k) for k, q in polys.items() if q.distance(
+        p) <= 0.6)  # fmt: skip
+    if not cands:
+        return None
+    q = polys[cands[0][1]]
+    inner = q.buffer(-0.05)
+    target = inner if not inner.is_empty else q
+    spot = nearest_points(target, p)[0]
+    return (spot.x, spot.y)
+
+
+def _merge_nested(structure: list[tuple]) -> tuple[list[tuple], list[str]]:
+    """a shaft or column read inside another of its kind (the close-up and the first read both saw it) is one: the
+    smaller goes when most of it (80%) lies inside the larger."""
+    keep, out = list(structure), []
+    boxes = [box(min(b[0], b[2]), min(b[1], b[3]), max(b[0], b[2]), max(b[1], b[3])) for _, b, *_ in keep]
+    gone: set[int] = set()
+    for i, (kind, *_rest) in enumerate(keep):
+        if kind not in ("shaft", "column") or boxes[i].area <= 0:
+            continue
+        for j, (kind2, *_r) in enumerate(keep):
+            if j == i or j in gone or kind2 != kind or boxes[j].area < boxes[i].area:
+                continue
+            if boxes[j].area == boxes[i].area and j > i:
+                continue  # two alike: the first stays
+            if boxes[i].intersection(boxes[j]).area >= 0.8 * boxes[i].area:
+                gone.add(i)
+                out.append(f"{kind} {keep[i][3]} lies inside {kind} {keep[j][3]}: merged into it")
+                break
+    return [x for i, x in enumerate(keep) if i not in gone], out
 
 
 def _clip_to_room(plan: dict, b: Any) -> tuple[float, float, float, float] | None:

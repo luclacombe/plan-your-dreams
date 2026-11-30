@@ -67,6 +67,9 @@ def apply(rd: dict, f: Any) -> dict:
             o["at"] = list(f(o["at"]))
             if o.get("width_px"):
                 o["width_px"] = float(o["width_px"]) * k
+        if o.get("hinge_at") is not None:
+            with contextlib.suppress(TypeError, ValueError, IndexError):
+                o["hinge_at"] = list(f(o["hinge_at"]))
     for o in out.get("windows") or []:
         o["a"], o["b"] = list(f(o["a"])), list(f(o["b"]))
     for o in out.get("railings") or []:
@@ -101,7 +104,7 @@ def map_item(e: dict, f: Any, k: float) -> dict:
     """one reading element (a wall, door, window, railing, room, box item) with its positions mapped by f."""
     e = copy.deepcopy(e)
     with contextlib.suppress(TypeError, ValueError, IndexError):
-        for key in ("a", "b", "at"):
+        for key in ("a", "b", "at", "hinge_at"):
             if e.get(key) is not None:
                 e[key] = list(f(e[key]))
         if e.get("polygon"):
@@ -114,7 +117,7 @@ def map_item(e: dict, f: Any, k: float) -> dict:
     return e
 
 
-POSITIONS = {"a", "b", "at", "box", "polygon"}
+POSITIONS = {"a", "b", "at", "box", "polygon", "hinge_at"}
 SIZES = {"width_px", "thickness_px"}
 
 
@@ -125,6 +128,8 @@ def map_effect(e: Any, f: Any, k: float) -> Any:
         return e
     e = copy.deepcopy(e)
     with contextlib.suppress(TypeError, ValueError, IndexError, KeyError):
+        if e.get("where") is not None:  # the place a free-text answer points at (`answers.guard` checks it)
+            e["where"] = list(f(e["where"]))
         if e.get("op") == "add" and isinstance(e.get("item"), dict):
             e["item"] = map_item(e["item"], f, k)
         elif e.get("op") == "fill" and e.get("polygon"):

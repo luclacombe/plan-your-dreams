@@ -146,19 +146,38 @@ def test_reader_questions_are_structured_and_noise_is_dropped_and_listed() -> No
     assert q1["default"] == "one door" and q1["about"] and "x 300" not in q1["text"]
     assert Q.MARKED in q1["text"]  # the reader's pixel frame is not shown
     assert q1["at"] and all(isinstance(v, float) for v in q1["at"])  # metres
-    q3 = q_by(plan, "How high is the ceiling")
-    assert q3["kind"] == "number" and q3["unit"] == "m"
+    # the reader asked the ceiling height too: one fact, one question, the register's (it shows the value used)
+    q3 = q_by(plan, "How high are the ceilings")
+    assert q3["kind"] == "number" and q3["unit"] == "m" and q3["source"] == "default"
+    assert not [q for q in plan["questions"] if "How high is the ceiling" in q["text"]]
     left = {q["text"] for q in plan["questions"]}
     assert not any("hatched strip" in t or "cupboard" in t for t in left)  # nothing is built differently: noise
     why = {d["text"]: d["reason"] for d in plan["x_dropped"]}
     assert any("hatched strip" in t for t in why) and any("cupboard" in t for t in why)
+    assert "same fact" in why["How high is the ceiling?"]
+
+
+def test_the_same_fact_asked_twice_is_shown_once_and_both_answers_are_applied() -> None:
+    rd = home()
+    rd["questions"] = reader_questions()
+    rq, _ = Q.reader_questions(rd, set())
+    reader = next(q for q in rq if "ceiling" in q["text"])
+    register = q_by(finish(rd), "How high are the ceilings")
+    plan = finish(rd, {reader["id"]: "2.7", register["id"]: "2.7"})  # an older page showed both
+    assert plan["storey"]["ceiling_height"] == pytest.approx(2.7)
+    for qid in (reader["id"], register["id"]):
+        assert rec(plan, qid)["applied"] and "no question" not in rec(plan, qid).get("note", "")
+    assert not [q for q in plan["questions"] if "ceiling" in q["text"].lower() and "lowered" not in q["text"]]
+    only_reader = finish(rd, {reader["id"]: "2.7"})  # the reader's answered: the register's is not asked again
+    assert not [q for q in only_reader["questions"] if "How high are the ceilings" in q["text"]]
 
 
 def test_a_choice_a_number_and_a_structured_answer_are_applied_and_recorded() -> None:
     rd = home()
     rd["questions"] = reader_questions()
     base = finish(rd)
-    q1, q3 = q_by(base, "one door or a double door"), q_by(base, "How high is the ceiling")
+    q1 = q_by(base, "one door or a double door")
+    q3 = next(q for q in Q.reader_questions(rd, set())[0] if "ceiling" in q["text"])  # an answer to it still counts
     plan = finish(rd, {q1["id"]: "double door", q3["id"]: "2700 mm"})
     assert plan["storey"]["ceiling_height"] == pytest.approx(2.7)
     widths = sorted(o["width"] for o in plan["openings"])
@@ -198,7 +217,7 @@ def test_a_room_with_no_door_asks_where_it_is_and_the_answer_adds_it() -> None:
 
     plan = finish(home())
     q = q_by(plan, "Where is the door of the bathroom")
-    assert q["kind"] == "choice" and q["default"] == "no door (as read)" and q["impact"] >= 0.75
+    assert q["kind"] == "choice" and q["default"] == "no door: no access (as read)" and q["impact"] >= 0.75
     assert "a door to the hall" in q["options"] and "a door to the bedroom" in q["options"]
     n = len(plan["openings"])
     plan2 = finish(home(), {q["id"]: "a door to the hall"})
@@ -682,3 +701,198 @@ def test_an_owner_note_is_applied_once_turned_into_edits_and_can_add_a_mirror_li
     assert any(p["kind"] == "wall_light" for p in plan["points"])
     free = finish(rd, {"note_x": "something the code cannot read"})  # free text until interpret turns it into edits
     assert not rec(free, "note_x")["applied"] and "no question" not in rec(free, "note_x").get("note", "")
+
+
+# ---- what the second end-to-end audit found -------------------------------------------------------------------------
+def test_a_printed_glass_foot_leaves_the_top_a_default_that_is_asked() -> None:
+    rd = with_full_glass()
+    for w in rd["windows"]:
+        w["sill_m"] = 0.103  # the sheet prints the step under the glass, not the top
+    plan = finish(rd)
+    reg = {d["field"]: d for d in plan["x_defaults"]}
+    win = [o for o in plan["openings"] if o["kind"] == "window"]
+    for o in win:
+        assert reg[f"openings.{o['id']}.sill"]["source"] == "printed"
+        assert reg[f"openings.{o['id']}.head"]["source"] == "default"
+    q = q_by(plan, "full-height glass")
+    assert "prints where it starts" in q["text"] and q["default"] == "with a frame"
+    assert all(b == (0.103, 2.35) for b in bands(plan))
+    up = finish(rd, {q["id"]: "to the ceiling"})  # the printed foot stays
+    assert all(b == (0.103, 2.6) for b in bands(up))
+    assert all(b == (0.103, 2.45) for b in bands(finish(rd, {q["id"]: "2.45"})))
+    reg2 = {d["field"]: d for d in finish(rd, {q["id"]: "2.45"})["x_defaults"]}
+    assert {reg2[f"openings.{o['id']}.head"]["source"] for o in win} <= {"user", "printed"}
+
+
+def test_a_window_with_a_printed_sill_and_no_top_asks_the_top() -> None:
+    rd = with_glass()
+    rd["windows"][0]["sill_m"] = 0.8
+    q = q_by(finish(rd), "How high is the top of the window")
+    assert q["kind"] == "number" and q["default"] == pytest.approx(2.0)
+    win = next(o for o in finish(rd, {q["id"]: "2.2"})["openings"] if o["kind"] == "window")
+    assert win["sill"] == 0.8 and win["sill"] + win["height"] == pytest.approx(2.2)
+
+
+def with_facade_panels() -> dict:
+    """three glass panels on the south facade: two the reader thinks may be doors, and an unsure glass door."""
+    rd = home()
+    rd["windows"] = [
+        {"id": "g1", "a": [120, 500], "b": [230, 500], "room": "hall", "glazing": "full_height", "may_be_door": True},
+        {"id": "g2", "a": [320, 500], "b": [430, 500], "room": "bathroom", "glazing": "full_height",
+         "may_be_door": True},
+    ]  # fmt: skip
+    rd["doors"][0]["at"] = [150, 100]  # the front door moves to the north wall
+    rd["doors"].append(
+        {"id": "d4", "at": [600, 500], "width_px": 90, "between": ["store", "outside"], "kind": "glass door",
+         "sure": False}
+    )  # fmt: skip
+    rd["questions"] = [
+        {"id": "q9", "q": "Which panel is the door: the hall one or the bathroom one?", "about": ["g1", "g2"],
+         "at": [300, 500], "kind": "choice", "default": "hall",
+         "options": [{"answer": "hall", "effect": []},
+                     {"answer": "bathroom", "effect": [{"op": "remove", "id": "g2"}, {"op": "add", "list": "doors",
+                      "item": {"at": [375, 500], "width_px": 100, "kind": "glass door"}}]}]},
+    ]  # fmt: skip
+    return rd
+
+
+def test_facade_panels_are_asked_one_at_a_time_so_several_can_be_doors() -> None:
+    rd = with_facade_panels()
+    plan = finish(rd)
+    qs = [q for q in plan["questions"] if "walk out through" in q["text"]]
+    assert len(qs) == 3 and all(q["options"] == ["a door", "a window"] for q in qs)
+    by_default = sorted(q["default"] for q in qs)
+    assert by_default == ["a door", "a window", "a window"]  # each as read
+    assert not [q for q in plan["questions"] if "Which panel is the door" in q["text"]]  # a choice cannot say both
+    assert any("one panel at a time" in d["reason"] for d in plan["x_dropped"])
+    both = finish(rd, {q["id"]: "a door" for q in qs})
+    glass = [o for o in both["openings"] if o["kind"] == "glass_door"]
+    assert len(glass) == 3 and not [o for o in both["openings"] if o["kind"] == "window"]
+    spec.validate(both, "plan")
+    unsure = next(q for q in qs if q["default"] == "a door")
+    as_window = finish(rd, {unsure["id"]: "a window"})
+    assert len([o for o in as_window["openings"] if o["kind"] == "glass_door"]) == 0
+    assert len([o for o in as_window["openings"] if o["kind"] == "window"]) == 3
+
+
+def with_beam() -> dict:
+    rd = home()
+    rd["beams"] = [[310, 190, 690, 230]]
+    rd["struct_ids"] = {"beams": ["b1"]}
+    rd["not_building"] = [{"what": "a hatched strip: a chalk stripe from the legend", "where": [400, 420]}]
+    return rd
+
+
+def test_an_owner_note_never_removes_structure_on_its_own_word() -> None:
+    rd = with_beam()
+    note = {"text": "the hatched strip is a chalk stripe, not a beam", "effect": [{"op": "remove", "id": "b1"}]}
+    plan = finish(rd, {"notes": note})
+    beams = lambda p: [f for f in [*p["fixtures"], *p.get("x_structure", [])] if f["kind"] == "beam"]
+    assert len(beams(plan)) == 1  # still there
+    r = rec(plan, "notes")
+    assert r["held"] and not r.get("effects")
+    q = q_by(plan, "was read as removing the beam b1")
+    assert q["options"] == ["remove it", "keep it"] and q["default"] == "keep it" and q["at"] and q["about"]
+    assert len(beams(finish(rd, {"notes": note, q["id"]: "keep it"}))) == 1
+    assert len(beams(finish(rd, {"notes": note, q["id"]: "remove it"}))) == 0  # a yes removes it
+    # the note points elsewhere (at the chalk stripe): refused, nothing asked
+    far = {**note, "effect": [{"op": "remove", "id": "b1", "where": [400, 420]}]}
+    plan2 = finish(rd, {"notes": far})
+    assert len(beams(plan2)) == 1 and "not that element" in rec(plan2, "notes")["rejected"][0]["reason"]
+    assert not [x for x in plan2["questions"] if "removing the beam" in x["text"]]
+    # a wall and a door too; a small change goes through
+    walls = {"text": "no wall here", "effect": [{"op": "remove", "id": "w6"}]}
+    assert len(finish(rd, {"notes": walls})["walls"]) == len(plan["walls"])
+    nudge = {"text": "the door is a bit wider", "effect": [{"op": "set", "id": "d2", "field": "width_px", "value": 95}]}
+    assert rec(finish(rd, {"notes": nudge}), "notes")["applied"]
+
+
+def test_the_interpreter_sees_what_the_reader_called_not_a_building_element(tmp_path, monkeypatch) -> None:
+    rd = with_beam()
+    seen: list[dict] = []
+
+    def fake(run_, cards, **kw):
+        seen.extend(cards)
+        return [{"answers": [{"id": "notes", "effect": [{"op": "remove", "id": "b1", "where": [200, 210]}]}]}]
+
+    monkeypatch.setattr(IN, "run_tasks", fake)
+    run = Run(tmp_path)
+    (tmp_path / "work" / "plan").mkdir(parents=True)
+    out = IN.interpret(run, "work/plan", rd, {"notes": "the strip is a chalk stripe"}, RD.View((0, 0, 800, 600), 0.5))
+    prompt = seen[0]["prompt"]
+    assert "Not building elements" in prompt and "chalk stripe from the legend" in prompt and '"where"' in prompt
+    assert out["notes"]["effect"][0]["where"] == [400.0, 420.0]  # mapped to page px with the edit
+
+
+def test_a_door_turns_on_the_post_the_reader_saw() -> None:
+    rd = home()
+    rd["doors"][1]["hinge_at"] = [300, 290]  # d2 in the wall x 300 (a at y 100, b at y 500): the post nearer b
+    plan = finish(rd)
+    door = next(o for o in plan["openings"] if o["id"] == "d2")
+    reg = {d["field"]: d for d in plan["x_defaults"]}
+    assert door["door"]["hinge"] == "b" and reg["openings.d2.hinge"]["source"] == "reader"
+    rd["doors"][1]["hinge_at"] = [300, 200]
+    assert next(o for o in finish(rd)["openings"] if o["id"] == "d2")["door"]["hinge"] == "a"
+    del rd["doors"][1]["hinge_at"]
+    plan = finish(rd)
+    assert {d["field"]: d for d in plan["x_defaults"]}["openings.d2.hinge"]["source"] == "default"
+
+
+def test_ids_stay_the_same_when_another_element_is_removed() -> None:
+    rd = with_beam()
+    rd["shafts"] = [[600, 320, 690, 420], [610, 330, 650, 380]]  # the second lies inside the first
+    rd["struct_ids"]["shafts"] = ["s1", "s2"]
+    plan = finish(rd)
+    ids = lambda p, k: sorted(x["id"] for x in p[k])
+    struct = lambda p: sorted(f["id"] for f in [*p["fixtures"], *p.get("x_structure", [])])
+    assert "s2_shaft" not in struct(plan) and "s1_shaft" in struct(plan)  # one shaft, not two
+    note = {"effect": [{"op": "remove", "id": "d3"}]}  # a note's removal: asked, then made on a yes
+    held = q_by(finish(rd, {"notes": note}), "removing the door d3")
+    plan2 = finish(rd, {"notes": note, held["id"]: "remove it"})
+    assert set(ids(plan2, "openings")) == set(ids(plan, "openings")) - {"d3"}
+    assert ids(plan2, "walls") == ids(plan, "walls") and struct(plan2) == struct(plan)
+
+
+def test_an_enclosed_room_of_any_size_needs_a_door_but_a_green_roof_does_not() -> None:
+    rd = home()
+    rd["walls"].append({"a": [300, 380], "b": [380, 380], "thickness_px": 10, "type": "interior"})
+    rd["walls"].append({"a": [380, 300], "b": [380, 380], "thickness_px": 10, "type": "interior"})
+    rd["rooms"].append({"id": "meter_cupboard", "type": "storage", "polygon": rect(310, 310, 375, 375)})
+    rd["rooms"][2]["polygon"] = [[385, 310], [490, 310], [490, 490], [310, 490], [310, 385], [385, 385]]
+    q = q_by(finish(rd), "Where is the door of the meter cupboard")
+    assert "no door: no access (as read)" in q["options"] and len(q["options"]) >= 2
+    rd["rooms"].append({"id": "green_roof", "type": "garden", "polygon": rect(110, 510, 690, 700)})
+    assert not [x for x in finish(rd)["questions"] if "green roof" in x["text"]]
+
+
+def test_light_points_keep_their_place_outdoor_ones_stay_and_unsure_ones_are_asked() -> None:
+    rd = home()
+    rd["rooms"].append({"id": "balcony", "type": "balcony", "outdoor": True, "polygon": rect(110, 510, 690, 700)})
+    rd["fixtures"].append({"id": "f2", "kind": "kitchen run", "room": "bedroom", "box": [600, 120, 680, 280]})
+    rd["light_points"] = [
+        {"kind": "ceiling", "room": "bedroom", "at": [450, 200], "serves": "kitchen"},  # lights it, not over it
+        {"kind": "wall", "room": "balcony", "at": [400, 500], "serves": "balcony", "height_m": 2.0},  # on the facade
+        {"kind": "wall", "room": "bathroom", "at": [330, 330], "serves": "basin", "sure": False},
+    ]
+    plan = finish(rd)
+    pts = {p["room"]: p for p in plan["points"]}
+    assert pts["bedroom"]["at"] == pytest.approx([4.0, 3.5], abs=0.01)  # as drawn
+    assert pts["balcony"]["kind"] == "wall_light" and pts["balcony"]["height"] == 2.0
+    assert "bathroom" not in pts  # unsure: a question, not a fact
+    q = q_by(plan, "Is there a wall light")
+    assert q["default"] == "no"
+    assert "bathroom" in {p["room"] for p in finish(rd, {q["id"]: "yes"})["points"]}
+
+
+def test_a_close_up_reads_the_hinge_post_of_a_door_the_first_read_did_not() -> None:
+    from plan_your_dreams.plan.v2 import detail as DT
+    from plan_your_dreams.plan.v2 import register as G
+
+    rd = {"doors": [{"id": "d1", "at": [100, 100], "width_px": 90, "kind": "hinged"}]}
+    assert any("hinge" in why for why, _ in DT.targets(rd, PPM))
+    view = RD.View((50, 50, 150, 150), 2.0)
+    crop = {"crop": 1, "doors": [{"at": [100, 100], "width_px": 180, "hinge_at": [20, 100]}]}
+    out, info = DT.merge(rd, [crop], [view], PPM)
+    assert out["doors"][0]["hinge_at"] == [60.0, 100.0] and out["doors"][0]["hinge_sure"] and info["hinges"] == 1
+    moved = G.apply(out, lambda p: (p[0] + 10, p[1] + 5))  # the frame fit moves the hinge with the door
+    assert moved["doors"][0]["hinge_at"] == [70.0, 105.0]

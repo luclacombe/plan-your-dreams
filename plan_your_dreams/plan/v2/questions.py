@@ -20,7 +20,7 @@ import re
 from typing import Any
 
 import numpy as np
-from shapely.geometry import LineString, Point
+from shapely.geometry import LineString, Point, Polygon
 
 from plan_your_dreams.core import geom
 from plan_your_dreams.plan import vocab
@@ -125,12 +125,19 @@ def plan_id_map(built: dict, plan: dict, to_m: Any) -> dict[str, str]:
     """reading element id -> plan.json id, for `about`. Walls and railings by their order (build numbers them so),
     rooms by their id, doors, windows, fixtures and structure by the nearest plan element of their kind."""
     out: dict[str, str] = {}
+    pw = {w["id"] for w in plan.get("walls") or []}
+    used: set[str] = set()
     ws = [w for w in built.get("walls") or [] if w.get("a") is not None and w.get("b") is not None]
-    for i, w in enumerate(ws):
-        out[str(w.get("id"))] = f"w{i + 1}"
+    for i, w in enumerate(ws):  # the same ids build gives them, in the same order
+        pid = build.plan_id(w.get("id"), "walls", used, f"w{i + 1}")
+        if pid in pw:
+            out[str(w.get("id"))] = pid
     rails = [r for r in built.get("railings") or [] if r.get("a") is not None and r.get("b") is not None]
-    for j, r in enumerate(rails):
-        out[str(r.get("id"))] = f"w{len(ws) + j + 1}"
+    for j, r in enumerate(built.get("railings") or []):
+        if r in rails and not r.get("held"):
+            pid = build.plan_id(r.get("id"), "railings", used, f"rl{j + 1}")
+            if pid in pw:
+                out[str(r.get("id"))] = pid
     slug = lambda s: re.sub(r"[^a-z0-9_-]+", "_", str(s).lower()).strip("_-")
     rooms = {r["id"]: r for r in plan.get("rooms") or []}
     for r in built.get("rooms") or []:
@@ -153,6 +160,9 @@ def plan_id_map(built: dict, plan: dict, to_m: Any) -> dict[str, str]:
     for o in built.get("doors") or []:
         if o.get("at") is None:
             continue
+        if build.plan_id(o.get("id"), "doors") in ops:  # the id build gave it (stable)
+            out[str(o.get("id"))] = build.plan_id(o.get("id"), "doors")
+            continue
         hit = nearest(
             to_m(o["at"]), [(i, c) for i, (k, c) in ops.items() if k != "window"], 0.6
         )  # a glass door is a door
@@ -160,6 +170,9 @@ def plan_id_map(built: dict, plan: dict, to_m: Any) -> dict[str, str]:
             out[str(o.get("id"))] = hit
     for o in built.get("windows") or []:
         if o.get("a") is None or o.get("b") is None:
+            continue
+        if build.plan_id(o.get("id"), "windows") in ops:
+            out[str(o.get("id"))] = build.plan_id(o.get("id"), "windows")
             continue
         a, b = to_m(o["a"]), to_m(o["b"])
         hit = nearest(
@@ -181,9 +194,12 @@ def plan_id_map(built: dict, plan: dict, to_m: Any) -> dict[str, str]:
             if hit:
                 out[str(x.get("id"))] = hit
     ids = built.get("struct_ids") or {}
+    have = {f["id"] for f in fx}
     for key, kind in (("columns", "column"), ("beams", "beam"), ("shafts", "shaft")):
         for i, b in enumerate(built.get(key) or []):
-            if i < len(ids.get(key) or []) and A._ok_box(b):
+            if i < len(ids.get(key) or []) and f"{ids[key][i]}_{kind}".lower() in have:
+                out[ids[key][i]] = f"{ids[key][i]}_{kind}".lower()
+            elif i < len(ids.get(key) or []) and A._ok_box(b):
                 hit = nearest(box_c(b), [(j, c) for j, kk, c in cands if kk == kind], 0.6)
                 if hit:
                     out[ids[key][i]] = hit
@@ -367,16 +383,94 @@ def note_questions(answers: dict[str, Any]) -> list[dict]:
     ]  # fmt: skip
 
 
+WHAT = {"walls": "wall", "doors": "door", "windows": "window", "railings": "railing", "columns": "column",
+        "beams": "beam", "shafts": "shaft", "rooms": "room"}  # fmt: skip
+
+
+def held_questions(records: list[dict], rd: dict, ppm: float) -> list[dict]:
+    """a yes/no question for each structural edit a free-text answer would make that code held back
+    (`answers.guard`): the element is marked on the check page and nothing changes until someone says yes."""
+    out = []
+    for r in records:
+        for h in r.get("held") or []:
+            e = h["effect"]
+            eid = str(e.get("id"))
+            key = h.get("key") or ""
+            loc = A._locate(rd, eid)
+            item: Any = None
+            if loc is not None:
+                item = rd[loc[0]][loc[1]]
+            elif key == "rooms":
+                ri = A._room_index(rd, eid)
+                item = rd["rooms"][ri] if ri is not None else None
+            if item is None:
+                continue
+            at = A.where(item) if key != "rooms" else None
+            size = ""
+            if key == "rooms" and len(item.get("polygon") or []) >= 3:
+                poly = Polygon(item["polygon"]).buffer(0)
+                c = poly.representative_point()
+                at, size = np.array([c.x, c.y]), f", {poly.area / ppm**2:.1f} m2"
+            elif isinstance(item, dict) and item.get("a") is not None and item.get("b") is not None:
+                size = f", {math.dist(item['a'][:2], item['b'][:2]) / ppm:.1f} m long"
+            elif isinstance(item, list | tuple) and len(item) >= 4:
+                size = f", {max(abs(item[2] - item[0]), abs(item[3] - item[1])) / ppm:.1f} m long"
+            note = " ".join(str(r.get("answer") or "").split())
+            note = note if len(note) <= 140 else note[:137] + "..."
+            what = WHAT.get(key, "element")
+            if e.get("op") == "remove":
+                text = (f"An owner note (\"{note}\") was read as removing the {what} {eid} (marked on the check page"
+                        f"{size}). Remove it? Nothing is removed on a note alone.")  # fmt: skip
+                opts = {"remove it": [e], "keep it": []}
+            else:
+                text = (f"An owner note (\"{note}\") was read as moving or resizing the {what} {eid} (marked on the "
+                        f"check page{size}) by more than {A.BIG_MOVE:g} m. Make this change?")  # fmt: skip
+                opts = {"make the change": [e], "keep it as read": []}
+            out.append({
+                "id": qid("note", f"{r['id']}|{e.get('op')}|{eid}|{e.get('field', '')}", None),
+                "text": plain(text), "impact": 0.8, "source": "check", "about": [eid], "kind": "choice",
+                "options": list(opts), "default": list(opts)[1], "_effects": opts,
+                "_at": [float(at[0]), float(at[1])] if at is not None else None,
+                "x_why": f"the {what} stays as read unless you say yes",
+            })  # fmt: skip
+    return out
+
+
+def panel_superseded(rq: list[dict], findings: list[Any], answers: dict[str, Any]) -> tuple[list[dict], list[dict]]:
+    """the reader's unanswered questions about which facade panel is a glass door, when the checks ask about each of
+    those panels on its own (`facade_door`): a choice among panels cannot say "both"."""
+    panels = {a for f in findings if f.rule == "facade_door" for a in f.about}
+    keep, out = [], []
+    for q in rq:
+        effs = [e for v in (q.get("_effects") or {}).values() for e in v or [] if isinstance(e, dict)]
+        doorish = any(
+            (e.get("op") == "add" and e.get("list") == "doors")
+            or (e.get("op") in ("set", "remove") and str(e.get("id")) in panels)
+            for e in effs
+        )
+        if q["id"] not in answers and doorish and set(q.get("about") or []) & panels:
+            out.append({"text": q["text"], "reason": "asked one panel at a time instead"})
+            continue
+        keep.append(q)
+    return keep, out
+
+
 # ---- the defaults register -> questions ----------------------------------------------------------------------
 def _screen(r: dict) -> bool:
     return any(x in vocab.words(str(r.get("kind") or "")) for x in ("screen", "privacy"))
 
 
-def default_questions(rd: dict, plan: dict, ids: dict[str, str]) -> list[dict]:
+def default_questions(rd: dict, plan: dict, ids: dict[str, str], answered: Any = ()) -> list[dict]:
     """a question for each high-impact value the model assumed (`plan["x_defaults"]`, source default or unknown),
-    with the default shown and the edits an answer makes. Glass: one question per wall."""
+    with the default shown and the edits an answer makes. Glass: one question per wall. A storey question whose id
+    is `answered` is made even when another answer already set the same value (the reader asked it too), so its
+    answer is applied and recorded, not lost as "no question with this id"."""
     reg = {e["field"]: e for e in plan.get("x_defaults") or []}
-    unset = lambda f: (reg.get(f) or {}).get("source") in ("default", "unknown") and (reg[f].get("impact", 0) >= HIGH)
+    answered = set(answered or ())
+    unset = lambda f: (
+        ((reg.get(f) or {}).get("source") in ("default", "unknown") and (reg[f].get("impact", 0) >= HIGH))
+        or (f in reg and qid("default", f, None) in answered)
+    )
     out: list[dict] = []
     ceiling = (plan.get("storey") or {}).get("ceiling_height", build.DEFAULT_CEILING)
 
@@ -534,18 +628,22 @@ def _door_question(rd: dict, d: float, ceiling: float) -> dict:
 
 
 def _glass_questions(rd: dict, plan: dict, reg: dict, ids: dict[str, str], ceiling: float) -> list[dict]:
-    """per wall, where the sheet gave no glass heights: whether glass that is not full height runs to the floor or
-    sits on a sill, and how high full-height glass reaches (a frame at both ends unless "to the ceiling")."""
+    """per wall, where the sheet did not give both glass heights: whether glass that is not full height runs to the
+    floor or sits on a sill (or, with the sill printed, how high its top is), and how high full-height glass reaches
+    (a frame at both ends unless "to the ceiling"). A printed height is never reset by an answer about the other."""
     walls = [
         w for w in rd.get("walls") or [] if w.get("a") is not None and w.get("b") is not None and not w.get("held")
     ]
     door_h = float((reg.get("openings.door.height") or {}).get("value") or build.DEFAULT_DOOR)
     by_wall: dict[tuple[str, bool], list[dict]] = {}
+    band: dict[int, build.Band] = {}
     for o in rd.get("windows") or []:
-        if o.get("held") or o.get("a") is None or o.get("b") is None:
+        if o.get("held") or o.get("a") is None or o.get("b") is None or not walls:
             continue
-        if build._glazing_band(o, ceiling, door_h)[2][0] != "default" or not walls:
+        src = build._glazing_band(o, ceiling, door_h)[2]
+        if src["sill"][0] != "default" and src["head"][0] != "default":
             continue
+        band[id(o)] = src
         mid = Point((o["a"][0] + o["b"][0]) / 2, (o["a"][1] + o["b"][1]) / 2)
         w = min(walls, key=lambda w: LineString([w["a"], w["b"]]).distance(mid))
         by_wall.setdefault((str(w["id"]), build._is_full(o)), []).append(o)
@@ -557,77 +655,143 @@ def _glass_questions(rd: dict, plan: dict, reg: dict, ids: dict[str, str], ceili
         mids = np.array([[(o["a"][0] + o["b"][0]) / 2, (o["a"][1] + o["b"][1]) / 2] for o in group])
         mid = mids.mean(axis=0)
         near = [p for p in ops if _opening_near(plan, p, group, rd)]
-        n = len(group)
         about = [ids[str(o["id"])] for o in group if str(o["id"]) in ids]
+        sill_default = any(band[id(o)]["sill"][0] == "default" for o in group)
+        head_default = any(band[id(o)]["head"][0] == "default" for o in group)
+        fields = lambda part, near=near: [
+            f"openings.{p['id']}.{part}" for p in near
+            if reg.get(f"openings.{p['id']}.{part}", {}).get("source") == "default"
+        ]  # fmt: skip
         if full:
-            out.append(_full_glass_question(wid, group, near, reg, ceiling, door_h, where, mid, about))
-            continue
-        fields = [
-            f"openings.{p['id']}.sill"
-            for p in near
-            if reg.get(f"openings.{p['id']}.sill", {}).get("source") == "default"
-        ]
-        sill = build.DEFAULT_SILL
-        floor = [{"op": "set", "id": str(o["id"]), "field": "glazing", "value": "full_height"} for o in group]
-        floor += [
-            {"op": "set", "id": str(o["id"]), "field": f, "value": None} for o in group for f in ("sill_m", "head_m")
-        ]
-        low = [{"op": "set", "id": str(o["id"]), "field": "glazing", "value": "window"} for o in group]
-        out.append(
-            {
-                "id": qid("default", f"glass|{wid}", None),
-                "text": f"Does the glass on {where} run to the floor? The plan gives no glass heights, so the model "
-                f"puts {'each of the ' + str(n) + ' windows' if n > 1 else 'the window'} on a {sill:g} m sill. "
-                "Answer 'to the floor', 'on a sill', or the sill's height in metres.",
-                "impact": 0.85,
-                "source": "default",
-                "about": about,
-                "kind": "choice",
-                "options": ["on a sill", "to the floor"],
-                "default": "on a sill",
-                "_effects": {"on a sill": low, "to the floor": floor},
-                "_number": [
-                    *low,
-                    *({"op": "set", "id": str(o["id"]), "field": "sill_m", "value": "$answer"} for o in group),
-                ],
-                "_range": (0.0, 1.5),
-                "_fields": fields,
-                "_at": [float(mid[0]), float(mid[1])],
-                "x_why": "glass to the floor, or a window on a sill",
-            }
-        )
+            out.append(_full_glass_question(wid, group, near, reg, ceiling, door_h, where, mid, about, sill_default,
+                                            head_default, fields))  # fmt: skip
+        elif sill_default:
+            out.append(_sill_question(wid, group, where, mid, about, head_default, fields("sill")))
+        else:
+            out.append(_window_head_question(wid, group, plan, ceiling, where, mid, about, fields("head")))
     return out
+
+
+def _sill_question(
+    wid: str, group: list[dict], where: str, mid: Any, about: list[str], head_default: bool, fields: list[str]
+) -> dict:
+    """glass not read as full height, with no sill printed: does it run to the floor or sit on a sill?"""
+    n = len(group)
+    sill = build.DEFAULT_SILL
+    floor = [{"op": "set", "id": str(o["id"]), "field": "glazing", "value": "full_height"} for o in group]
+    floor += [
+        {"op": "set", "id": str(o["id"]), "field": f, "value": None}
+        for o in group
+        for f in (("sill_m", "head_m") if head_default else ("sill_m",))
+    ]
+    low = [{"op": "set", "id": str(o["id"]), "field": "glazing", "value": "window"} for o in group]
+    return {
+        "id": qid("default", f"glass|{wid}", None),
+        "text": f"Does the glass on {where} run to the floor? The plan gives no glass heights, so the model "
+        f"puts {'each of the ' + str(n) + ' windows' if n > 1 else 'the window'} on a {sill:g} m sill. "
+        "Answer 'to the floor', 'on a sill', or the sill's height in metres.",
+        "impact": 0.85,
+        "source": "default",
+        "about": about,
+        "kind": "choice",
+        "options": ["on a sill", "to the floor"],
+        "default": "on a sill",
+        "_effects": {"on a sill": low, "to the floor": floor},
+        "_number": [*low, *({"op": "set", "id": str(o["id"]), "field": "sill_m", "value": "$answer"} for o in group)],
+        "_range": (0.0, 1.5),
+        "_fields": fields,
+        "_at": [float(mid[0]), float(mid[1])],
+        "x_why": "glass to the floor, or a window on a sill",
+    }
+
+
+def _window_head_question(
+    wid: str, group: list[dict], plan: dict, ceiling: float, where: str, mid: Any, about: list[str], fields: list[str]
+) -> dict:
+    """a window whose sill is printed but not its top: how high the top is (a number; the default is shown)."""
+    sills = [float(o["sill_m"]) for o in group if isinstance(o.get("sill_m"), int | float)]
+    sill = min(sills) if sills else build.DEFAULT_SILL
+    head = round(min(sill + build.DEFAULT_WINDOW, ceiling - 0.1), 3)
+    many = f"the {len(group)} windows" if len(group) > 1 else "the window"
+    return {
+        "id": qid("default", f"glasshead|{wid}", None),
+        "text": f"How high is the top of {many} on {where}, in metres? The plan prints the sill ({sill:g} m) but not "
+        f"the top, so the model puts it {head:g} m above the floor.",
+        "impact": 0.6,
+        "source": "default",
+        "about": about,
+        "kind": "number",
+        "unit": "m",
+        "default": head,
+        "_number": [{"op": "set", "id": str(o["id"]), "field": "head_m", "value": "$answer"} for o in group],
+        "_range": (min(sill + 0.3, ceiling), ceiling),
+        "_fields": fields,
+        "_at": [float(mid[0]), float(mid[1])],
+        "x_why": "how high the window reaches",
+    }
 
 
 def _full_glass_question(
     wid: str, group: list[dict], near: list[dict], reg: dict, ceiling: float, door_h: float, where: str,
-    mid: Any, about: list[str],
+    mid: Any, about: list[str], sill_default: bool, head_default: bool, fields: Any,
 ) -> dict:  # fmt: skip
-    """how high the full-height glass on one wall reaches. Default: a frame at both ends (sill 0.10 m, head 0.25 m
-    under the ceiling, never below a door). An answer is a head height in metres, or "to the ceiling"."""
-    sill, head, _ = build._full_band({}, ceiling, door_h)
+    """how high the full-height glass on one wall reaches, or (its top printed) where it starts. Default: a frame at
+    both ends (sill 0.10 m, head 0.25 m under the ceiling, never below a door). An answer about the head is a height in
+    metres, "with a frame" or "to the ceiling"; a printed sill stays as printed whatever the answer."""
+    dsill, dhead, _ = build._full_band({}, ceiling, door_h)
     ids = [str(o["id"]) for o in group]
-    fields = [
-        f"openings.{p['id']}.{part}"
-        for p in near
-        for part in ("sill", "head")
-        if reg.get(f"openings.{p['id']}.{part}", {}).get("source") == "default"
-    ]
-    reset = [
-        {"op": "set", "id": i, "field": f, "value": v}
-        for i in ids
-        for f, v in (("glazing", "full_height"), ("sill_m", None), ("head_m", None), ("to_ceiling", False))
-    ]
+    n = len(group)
+    panels = f"each of the {n} panels" if n > 1 else "the panel"
+    if not head_default:  # the top is printed, the foot is not: a frame under the glass, or glass to the floor
+        tops = sorted({float(o["head_m"]) for o in group if isinstance(o.get("head_m"), int | float)})
+        top = f" ({tops[0]:g} m)" if len(tops) == 1 else ""
+        frame = [{"op": "set", "id": i, "field": "sill_m", "value": None} for i in ids]
+        floor = [{"op": "set", "id": i, "field": "sill_m", "value": 0.0} for i in ids]
+        return {
+            "id": qid("default", f"glassfoot|{wid}", None),
+            "text": f"Where does the full-height glass on {where} start? The plan prints its top{top} but not its "
+            f"foot, so the model puts {panels} on a {dsill:g} m frame. Answer 'with a frame', 'to the floor', or "
+            "the height of the bottom of the glass in metres.",
+            "impact": 0.6,
+            "source": "default",
+            "about": about,
+            "kind": "choice",
+            "options": ["with a frame", "to the floor"],
+            "default": "with a frame",
+            "_effects": {"with a frame": frame, "to the floor": floor},
+            "_number": [{"op": "set", "id": i, "field": "sill_m", "value": "$answer"} for i in ids],
+            "_range": (0.0, 0.5),
+            "_fields": fields("sill"),
+            "_at": [float(mid[0]), float(mid[1])],
+            "x_why": "where the glass starts: a frame at the foot, or glass to the floor",
+        }
+    keep_sill = not sill_default  # printed: an answer about the top leaves it alone
+    resets = (("glazing", "full_height"), ("head_m", None), ("to_ceiling", False)) + (
+        () if keep_sill else (("sill_m", None),)
+    )
+    reset = [{"op": "set", "id": i, "field": f, "value": v} for i in ids for f, v in resets]
     top = [e for e in reset if e["field"] != "to_ceiling"] + [
         {"op": "set", "id": i, "field": "to_ceiling", "value": True} for i in ids
     ]
-    n = len(group)
+    sills = sorted({float(o["sill_m"]) for o in group if isinstance(o.get("sill_m"), int | float)})
+    if keep_sill:
+        foot = f"{sills[0]:g} m" if len(sills) == 1 else "printed heights"
+        text = (
+            f"How high does the full-height glass on {where} reach? The plan prints where it starts ({foot} above "
+            f"the floor) but not where it ends, so the model puts the top of {panels} {dhead:g} m up, with a solid "
+            f"band of {ceiling - dhead:g} m above it under the ceiling. Does the glass reach the ceiling? Answer "
+            "'with a frame', 'to the ceiling', or the height of the top of the glass in metres."
+        )
+    else:
+        text = (
+            f"How high does the full-height glass on {where} reach? The plan gives no glass heights, so the model "
+            f"puts {panels} {dsill:g} m above the floor with its top {dhead:g} m up ({ceiling - dhead:g} m under the "
+            "ceiling: real glazing has a frame at both ends). Answer 'with a frame', 'to the ceiling', or the height "
+            "of the top of the glass in metres."
+        )
     return {
         "id": qid("default", f"glassfull|{wid}", None),
-        "text": f"How high does the full-height glass on {where} reach? The plan gives no glass heights, so the model "
-        f"puts {'each of the ' + str(n) + ' panels' if n > 1 else 'the panel'} {sill:g} m above the floor with its "
-        f"top {head:g} m up ({ceiling - head:g} m under the ceiling: real glazing has a frame at both ends). "
-        "Answer 'with a frame', 'to the ceiling', or the height of the top of the glass in metres.",
+        "text": text,
         "impact": 0.85,
         "source": "default",
         "about": about,
@@ -640,9 +804,9 @@ def _full_glass_question(
             *({"op": "set", "id": i, "field": "head_m", "value": "$answer"} for i in ids),
         ],
         "_range": (max(1.8, door_h), ceiling),
-        "_fields": fields,
+        "_fields": fields("sill") + fields("head") if not keep_sill else fields("head"),
         "_at": [float(mid[0]), float(mid[1])],
-        "x_why": "how high the glass reaches: a frame at the top, or to the ceiling",
+        "x_why": "how high the glass reaches: a solid band at the top, or glass to the ceiling",
     }
 
 
@@ -672,6 +836,34 @@ def mark_answered(plan: dict, asked: list[dict], records: list[dict]) -> None:
             e["source"], e["evidence"] = "user", "answered in the confirm step"
 
 
+# ---- one fact, one question -------------------------------------------------------------------------------------
+def writes(q: dict) -> frozenset[str]:
+    """the facts an answer to this question sets ("storey.ceiling_height_m", "room.hall.ceiling_height_m",
+    "g1.head_m"): two questions that set the same facts are one question. Empty when an answer adds, removes or fills
+    (those are not compared)."""
+    effs = [e for v in (q.get("_effects") or {}).values() for e in v or []] + list(q.get("_number") or [])
+    out: set[str] = set()
+    for e in effs:
+        if not isinstance(e, dict):
+            continue
+        op, field = e.get("op"), str(e.get("field") or "")
+        if op == "storey":
+            out.add(f"storey.{field}")
+        elif op == "room":
+            out.add(f"room.{vocab.words(str(e.get('id')))}.{field}")
+        elif op == "set":
+            out.add(f"{e.get('id')}.{field}")
+        else:
+            return frozenset()
+    return frozenset(out)
+
+
+def _rank(q: dict) -> tuple:
+    """which of two questions about the same facts is shown: the one that covers more, then the register's (it
+    shows the value the model uses), then the more visible."""
+    return (len(writes(q)), q.get("source") == "default", q.get("impact", 0))
+
+
 # ---- the list ------------------------------------------------------------------------------------------------
 def collect(
     findings: list[Any],
@@ -681,12 +873,18 @@ def collect(
     answered: set[str] | None = None,
     defaults: list[dict] | None = None,
     ids: dict[str, str] | None = None,
+    dropped: list[dict] | None = None,
+    extra: list[dict] | None = None,
 ) -> list[dict]:
     """questions in the contract's shape (plan.schema.json `questions`), most visible first, positions in metres.
-    `reader` are internal questions (`reader_questions`), `defaults` those of the register. `answered` ids are left
-    out (their answers are applied); `ids` maps the reading's element ids to plan ids for `about`."""
+    `reader` are internal questions (`reader_questions`), `defaults` those of the register, `extra` any others (an
+    owner note's held removal). `answered` ids are left out (their answers are applied); `ids` maps the reading's
+    element ids to plan ids for `about`. One fact is asked once: a question whose facts an answered question set is
+    left out, and of two that set the same facts the one that covers more (then the register's) is kept; the others
+    go to `dropped`."""
     answered = answered or set()
     ids = ids or {}
+    dropped = dropped if dropped is not None else []
 
     def pos(at: Any) -> list[float] | None:
         try:
@@ -695,7 +893,22 @@ def collect(
             return None
         return [round(p[0], 3), round(p[1], 3)]
 
-    qs = [*from_findings(findings), *reader, *from_verify(verify), *(defaults or [])]
+    qs = [*from_findings(findings), *reader, *from_verify(verify), *(defaults or []), *(extra or [])]
+    done = frozenset().union(*(writes(q) for q in qs if q["id"] in answered))
+    open_ = [q for q in qs if q["id"] not in answered]
+    keep = []
+    for q in open_:
+        w = writes(q)
+        if w and w <= done:
+            dropped.append({"text": q["text"], "reason": "the same fact was answered through another question"})
+            continue
+        first = lambda o, q=q, w=w: writes(o) == w and open_.index(o) < open_.index(q)
+        if w and any(o is not q and w <= writes(o) and (_rank(o) > _rank(q) or (_rank(o) == _rank(q) and first(o)))
+                     for o in open_):  # fmt: skip
+            dropped.append({"text": q["text"], "reason": "the same fact is asked by another question"})
+            continue
+        keep.append(q)
+    qs = keep
     scale_asked = "scale" in answered or any(q["id"] == "scale" for q in qs)
     out: list[dict] = []
     for q in qs:

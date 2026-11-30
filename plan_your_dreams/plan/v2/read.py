@@ -51,13 +51,17 @@ their id). Report:
 structural, shaft). Include the facade line even where it is glass. Walls meet at corners and junctions; a door sits \
 in a gap in a wall. Railings, balustrades and privacy screens are not walls: list them under railings.
 - doors: centre point, clear width in px (between the frame posts), the two spaces it joins (room ids, or \
-"outside"), the space it swings into, kind (hinged, sliding, front door, glass door in the facade), and height_m if \
-printed.
+"outside"), the space it swings into, kind (hinged, sliding, front door, glass door in the facade), height_m if \
+printed, and hinge_at: the frame post the leaf turns on (the centre of its swing arc), with hinge_sure false when the \
+arc is not clear.
 - windows: every stretch of glazing (fixed or opening) as a segment a -> b along its wall, the room it belongs to, \
 glazing "full_height" (glass down to the floor or a low step, as in a glass facade or a French window) or "window" \
 (glass above a wall: a sill), and sill_m and head_m (heights above the floor of the bottom and top of the glass) \
-when the drawing, its notes or legend give them. Split a facade into its panels: closed panels are not glazing; glass \
-doors in it are doors (kind glass door), not windows.
+when the drawing, its notes or legend give them (give only what is printed: a printed sill says nothing about the \
+head). Split a facade into its panels: closed panels are not glazing; glass doors in it are doors (kind glass door), \
+not windows. Several panels of one facade can be doors: judge each panel on its own. A glazed panel you list as a \
+window but that shows an opening leaf, a swing or a step mark, and so could be a door to the outside, gets \
+may_be_door true; a glass door you are not sure of gets "sure": false.
 - rooms: id (from the label, snake_case), type, polygon (corner points in order), printed area in m2 if shown, and \
 outdoor true for balconies, terraces and roofs. Include cupboards, storage and outdoor spaces. Together the indoor \
 rooms should cover the whole floor inside the outer walls.
@@ -84,10 +88,12 @@ from the legend, notes and symbols. Each *_evidence says what showed it; null wh
 - dimensions: the printed dimension numbers you can read, each {text, value_mm, a, b} with a and b the two points \
 it measures between.
 - for a light point, serves (what it lights: mirror, basin, table, ...) and height_m when the legend gives one.
-- for any wall, door, window, fixture, column, beam or shaft you are not sure exists, "sure": false.
+- for any wall, door, window, fixture, column, beam, shaft or light point you are not sure exists, "sure": false.
 - questions: only what you are unsure of AND what changes the 3D model (a question whose every answer builds the \
-same thing is noise: leave it out). Each {id, q, about, at, kind, options, default, why}: q in plain words a home \
-owner understands, naming rooms and metres, never pixel coordinates; about the element ids it concerns; at a \
+same thing is noise: leave it out). Never ask which one of several facade panels is the door (more than one can be): \
+mark each candidate panel with may_be_door or "sure": false instead; it is asked panel by panel. Each {id, q, \
+about, at, kind, options, default, why}: q in plain words a home owner understands, naming rooms and metres, \
+never pixel coordinates; about the element ids it concerns; at a \
 position; kind "choice" or "yes_no" (with options) or "number" (unit m); options each {answer, effect}; default the \
 answer you would build if nobody answers (one of the options); why what changes in the 3D model. An effect is a \
 list of edits on your reading, from these: {"op": "set", "id": <element id>, "field": <field>, "value": <value>}, \
@@ -99,9 +105,9 @@ SHAPE = """Return only JSON, no prose, in this shape:
 {"scale": {"px_per_m": 0, "from": ""},
  "walls": [{"id": "w1", "a": [x, y], "b": [x, y], "thickness_px": 0, "type": ""}],
  "doors": [{"id": "d1", "at": [x, y], "width_px": 0, "between": ["", ""], "swings_into": "", "kind": "", \
-"height_m": null}],
+"height_m": null, "hinge_at": [x, y], "hinge_sure": true}],
  "windows": [{"id": "g1", "a": [x, y], "b": [x, y], "room": "", "glazing": "window", "sill_m": null, \
-"head_m": null}],
+"head_m": null, "may_be_door": false}],
  "rooms": [{"id": "", "type": "", "polygon": [[x, y]], "printed_area_m2": null, "outdoor": false}],
  "columns": [{"id": "c1", "box": [x0, y0, x1, y1]}], "beams": [{"id": "b1", "box": [x0, y0, x1, y1], \
 "depth_m": null}], "shafts": [{"id": "s1", "box": [x0, y0, x1, y1]}],
@@ -109,7 +115,7 @@ SHAPE = """Return only JSON, no prose, in this shape:
  "fixtures": [{"id": "f1", "kind": "", "room": "", "box": [x0, y0, x1, y1], "mount": null, "height_m": null, \
 "note": ""}],
  "railings": [{"id": "rl1", "a": [x, y], "b": [x, y], "kind": "railing", "height_m": null, "evidence": ""}],
- "light_points": [{"kind": "", "room": "", "at": [x, y], "serves": "", "height_m": null}],
+ "light_points": [{"kind": "", "room": "", "at": [x, y], "serves": "", "height_m": null, "sure": true}],
  "not_building": [{"what": "", "where": [x, y]}],
  "questions": [{"id": "q1", "q": "", "about": [""], "at": [x, y], "kind": "choice", "options": [{"answer": "", \
 "effect": []}], "default": "", "why": ""}],
@@ -286,7 +292,7 @@ def load_text_layer(path: Path | None) -> list[dict] | None:
     return json.loads(Path(path).read_text(encoding="utf-8"))
 
 
-IDS = {"walls": "w", "doors": "d", "windows": "g", "railings": "rl", "fixtures": "f"}
+IDS = {"walls": "w", "doors": "d", "windows": "g", "railings": "rl", "fixtures": "f", "light_points": "lp"}
 STRUCT = {"columns": "c", "beams": "b", "shafts": "s"}
 
 

@@ -7,12 +7,14 @@ wall-hung basin. One extra card (role `plan_reader`) shows the reader close-up c
 - every wet room (bathroom, toilet, laundry), for fixtures, their mounting and the door;
 - every beam with its ends, for the columns or walls it rests on;
 - the front door;
-- the smallest rooms (cupboards, meter and storage cupboards), for their doors.
+- the smallest rooms (cupboards, meter and storage cupboards), for their doors;
+- doors whose hinge side the first read did not give or was unsure of (the swing arc is small at full-sheet size).
 
 The reader gets, per crop, the elements it already reported there (in that crop's pixels) and corrects or adds.
 Code merges conservatively: an added column, shaft or fixture is kept when nothing of its kind is already within
-reach; a door's width and swing are taken from the close-up (frame posts are measurable there); a door it adds is
-kept (the checks still hold a door with no wall); nothing is removed (a removal becomes a note in the report).
+reach; a door's width, swing and hinge post are taken from the close-up (frame posts are measurable there); a door
+it adds is kept (the checks still hold a door with no wall); nothing is removed (a removal becomes a note in the
+report).
 """
 
 from __future__ import annotations
@@ -32,7 +34,7 @@ from plan_your_dreams.plan import vocab
 from plan_your_dreams.plan.v2 import read as RD
 from plan_your_dreams.plan.v2 import register as G
 
-MAX_CROPS = 6
+MAX_CROPS = 8
 SIDE = 1100  # px: a close-up is shown at least this large on its long side (enlarged when the sheet has less)
 WET = {"bathroom", "toilet", "utility"}
 
@@ -43,7 +45,7 @@ crop and correct your reading. Report, in each crop's own pixels:
 - fixtures: toilet, basin, shower (tray or screen), bath, sink, washing machine or dryer, ventilation unit; with \
 mount "wall_hung" or "floor" when the drawing or legend shows it, and a note for anything printed with it;
 - doors: centre, clear width between the frame posts in px, the two spaces it joins, the space the leaf opens into, \
-and kind;
+hinge_at (the frame post the leaf turns on: the centre of its swing arc), and kind;
 - what in the crop you reported before that is not there (by id), in "not_there".
 Only what the crop shows. A crop may show nothing new: then return empty lists for it.
 {LEGEND}
@@ -51,7 +53,8 @@ Only what the crop shows. A crop may show nothing new: then return empty lists f
 
 Return only JSON: {{"crops": [{{"crop": 1, "columns": [[x0, y0, x1, y1]], "shafts": [[x0, y0, x1, y1]], \
 "fixtures": [{{"kind": "", "room": "", "box": [x0, y0, x1, y1], "mount": null, "note": ""}}], \
-"doors": [{{"at": [x, y], "width_px": 0, "between": ["", ""], "swings_into": "", "kind": ""}}], \
+"doors": [{{"at": [x, y], "width_px": 0, "between": ["", ""], "swings_into": "", "hinge_at": [x, y], \
+"kind": ""}}], \
 "not_there": [""]}}]}}"""
 
 SCHEMA = {"type": "object", "properties": {"crops": {"type": "array", "items": {"type": "object"}}},
@@ -71,6 +74,7 @@ def targets(rd: dict, ppm: float) -> list[tuple[str, tuple[float, float, float, 
     """(why, page-px box) of the close-ups worth taking, most useful first, at most MAX_CROPS."""
     m = lambda x: x * ppm
     out: list[tuple[str, tuple[float, float, float, float]]] = []
+    hinge: list[tuple[str, tuple[float, float, float, float]]] = []
     rooms = [r for r in rd.get("rooms") or [] if isinstance(r, dict) and len(r.get("polygon") or []) >= 3]
     for r in rooms:
         kind = vocab.room_kind(r.get("type", ""), r.get("id", ""))
@@ -86,6 +90,14 @@ def targets(rd: dict, ppm: float) -> list[tuple[str, tuple[float, float, float, 
         if o.get("at") is not None and vocab.door_kind(o.get("kind", "")) == "front_door":
             x, y = float(o["at"][0]), float(o["at"][1])
             out.append(("the front door: its frame posts and width", (x - m(1.0), y - m(1.0), x + m(1.0), y + m(1.0))))
+    for o in rd.get("doors") or []:  # a hinge side not read: the arc is clearer close up
+        kind = vocab.door_kind(o.get("kind", ""))
+        if o.get("at") is None or kind in ("double_door", "sliding_door", "opening", "glass_door"):
+            continue
+        if o.get("hinge_at") is None or o.get("hinge_sure") is False:
+            x, y = float(o["at"][0]), float(o["at"][1])
+            hinge.append(("a door's hinge side: which frame post the leaf turns on",
+                          (x - m(0.9), y - m(0.9), x + m(0.9), y + m(0.9))))  # fmt: skip
     small = []
     for r in rooms:
         p = Polygon(r["polygon"]).buffer(0)
@@ -95,6 +107,7 @@ def targets(rd: dict, ppm: float) -> list[tuple[str, tuple[float, float, float, 
         b = _bbox(r["polygon"])
         if b:
             out.append((f"the {r.get('id')}: its door", b))
+    out += hinge
     pad = m(0.5)
     boxes = [(why, (b[0] - pad, b[1] - pad, b[2] + pad, b[3] + pad)) for why, b in out]
     merged: list[tuple[str, tuple[float, float, float, float]]] = []
@@ -133,9 +146,11 @@ def _listed(rd: dict, view: RD.View) -> str:
             if not _inside(view, c):
                 continue
             if key == "doors":
+                h = e.get("hinge_at")
+                hinge = f", hinged at {[round(v) for v in view.to_view(h)]}" if h is not None else ", hinge not read"
                 rows.append(f"{e.get('id')} door at {[round(v) for v in view.to_view(e['at'])]}, width "
                             f"{round(float(e.get('width_px') or 0) * view.k)} px, {e.get('between')}, opens into "
-                            f"{e.get('swings_into')}")  # fmt: skip
+                            f"{e.get('swings_into')}{hinge}")  # fmt: skip
             else:
                 b0, b1 = view.to_view(p[:2]), view.to_view(p[2:4])
                 rows.append(f"{e.get('id')} {e.get('kind')} box {[round(v) for v in (*b0, *b1)]}")
@@ -146,6 +161,13 @@ def _listed(rd: dict, view: RD.View) -> str:
                 name = (ids.get(key) or [])[i] if i < len(ids.get(key) or []) else f"{key[0]}{i + 1}"
                 rows.append(f"{name} {key[:-1]} box {[round(v) for v in (*b0, *b1)]}")
     return "; ".join(rows) or "none"
+
+
+def _page_pt(view: RD.View, p: Any) -> list[float] | None:
+    try:
+        return list(view.to_page(p)) if p is not None else None
+    except (TypeError, ValueError, IndexError):
+        return None
 
 
 def _center(b: Any) -> np.ndarray:
@@ -216,10 +238,23 @@ def merge(rd: dict, crops: list[dict], views: list[RD.View], ppm: float) -> tupl
                     info["doors_changed"] += 1
                 if d.get("swings_into"):
                     o["swings_into"] = d["swings_into"]
+                hp = _page_pt(view, d.get("hinge_at"))
+                if hp is not None:
+                    o["hinge_at"], o["hinge_sure"] = hp, True
+                    info["hinges"] = info.get("hinges", 0) + 1
             elif 0.5 * ppm <= width <= 2.6 * ppm:
                 n = len(out.get("doors") or []) + 1
+                hp = _page_pt(view, d.get("hinge_at"))
                 out.setdefault("doors", []).append(
-                    {**d, "at": at, "width_px": width, "id": f"dz{n}", "src": "close-up", "width_seen": True}
+                    {
+                        **d,
+                        "at": at,
+                        "width_px": width,
+                        "id": f"dz{n}",
+                        "src": "close-up",
+                        "width_seen": True,
+                        "hinge_at": hp,
+                    }
                 )
                 info["doors_added"] += 1
         info["not_there"] += [str(x) for x in c.get("not_there") or []]

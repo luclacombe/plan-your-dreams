@@ -51,9 +51,10 @@ shown (the reading id).
 An edit is one of:
 - {{"op": "set", "id": <element id>, "field": <field>, "value": <value>}}: fields. walls: type, thickness_px, a, b. \
 doors: at, width_px, between ([room, room], "outside" for outside), swings_into, kind (hinged, sliding, front door, \
-glass door, double door, opening), height_m. windows: a, b, room, glazing ("full_height" or "window"), sill_m, head_m. \
-railings: a, b, kind, height_m. fixtures: kind, room, box, mount, height_m. columns, beams, shafts: box (beams also \
-depth_m).
+glass door, double door, opening), height_m, hinge_at (the frame post the leaf turns on). windows: a, b, room, \
+glazing ("full_height" or "window"), sill_m, head_m. \
+railings: a, b, kind, height_m. fixtures: kind, room, box, mount, height_m. light points: at, kind, room, serves, \
+height_m. columns, beams, shafts: box (beams also depth_m).
 - {{"op": "remove", "id": <element id>}}
 - {{"op": "add", "list": <walls|doors|windows|railings|columns|beams|shafts|fixtures|light_points>, "item": \
 <element, as listed>}}: a door needs at, width_px, kind, between; a window a, b, glazing (and sill_m, head_m); a wall \
@@ -62,7 +63,12 @@ wall_light), room, and serves ("mirror" for a light over the basin's mirror).
 - {{"op": "storey", "field": <floor_level|ceiling_height_m|door_height_m|heating>, "value": <value>}} (heating: \
 underfloor, radiators, convector_pits or mixed)
 - {{"op": "room", "id": <room id>, "field": <type|outdoor|ceiling_height_m>, "value": <value>}}
-Heights are in metres. Say only what the owner says or the drawing shows: when an answer cannot be expressed in these \
+Heights are in metres. A remove, or a move of a wall, door, window, railing, column, beam, shaft or room, also \
+carries "where": the position (image-1 px) of the thing on the drawing the owner's words point at. Remove or move an \
+element only when the owner's words are about that element and its place: a note that something drawn is not a \
+building element (see "Not building elements" below: the reader already left those out) removes nothing. Such edits \
+are shown to the owner as a question before anything changes. Say only what the owner says or the drawing shows: \
+when an answer cannot be expressed in these \
 edits, or changes nothing in the model, give an empty list for it. A door is placed by the centre of its opening on \
 its wall; a glass facade panel the owner calls a door is a door of kind "glass door" at the panel's centre (and the \
 window stretch it replaces is shortened or removed).
@@ -143,8 +149,18 @@ def elements_text(rd: dict, plan_ids: dict[str, str], view: RD.View, to_m: Any) 
     for x in rd.get("light_points") or []:
         if x.get("at") is not None:
             lines.append(
-                f"light point: {x.get('kind', '')} at {P(x['at'])}, room {x.get('room')}, serves {x.get('serves')}"
+                f"light point {x.get('id', '')}: {x.get('kind', '')} at {P(x['at'])}, room {x.get('room')}, "
+                f"serves {x.get('serves')}"
             )
+    nb = [x for x in rd.get("not_building") or [] if isinstance(x, dict) and x.get("what")]
+    if nb:
+        lines.append("Not building elements (drawn on the sheet, already left out of the model, nothing to remove):")
+        for x in nb:
+            try:
+                at = f" at {P(x['where'])}"
+            except (TypeError, ValueError, IndexError, KeyError):
+                at = ""
+            lines.append(f"- {str(x['what'])[:160]}{at}")
     st = rd.get("storey") or {}
     lines.append(f"storey: {json.dumps({k: v for k, v in st.items() if not k.endswith('_evidence')})}")
     return "\n".join(lines)

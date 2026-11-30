@@ -320,7 +320,7 @@ def resolve(q: dict, answer: Any) -> tuple[str, Any]:
 
 
 # ---- effects: edits on the reading ---------------------------------------------------------------------------------
-LISTS = ("walls", "doors", "windows", "railings", "fixtures")
+LISTS = ("walls", "doors", "windows", "railings", "fixtures", "light_points")
 STRUCT = ("columns", "beams", "shafts")
 PREFIX = {"walls": "w", "doors": "d", "windows": "g", "railings": "rl", "fixtures": "f", "columns": "c",
           "beams": "b", "shafts": "s", "rooms": "r", "light_points": "lp"}  # fmt: skip
@@ -500,7 +500,7 @@ def _field(c: _Ctx, key: str, field: str, v: Any) -> Any:
             "at": lambda: c.pt(v, w), "width_px": lambda: _number(v, 0.3 * ppm, 3.5 * ppm, w),
             "between": lambda: _between(v, w), "swings_into": lambda: _word(v, w, optional=True),
             "kind": lambda: _word(v, w), "height_m": lambda: _number(v, 1.8, 3.5, w, True),
-            "held": lambda: _bool(v, w),
+            "held": lambda: _bool(v, w), "hinge_at": lambda: c.pt(v, w),
         },
         "windows": {
             "a": lambda: c.pt(v, w), "b": lambda: c.pt(v, w), "room": lambda: _word(v, w, optional=True),
@@ -516,6 +516,11 @@ def _field(c: _Ctx, key: str, field: str, v: Any) -> Any:
             "kind": lambda: _fixture(v, w), "room": lambda: _word(v, w, optional=True), "box": lambda: c.box(v, w),
             "mount": lambda: _word(v, w, MOUNT, True), "height_m": lambda: _number(v, 0.05, 3.0, w, True),
             "note": lambda: _word(v, w, optional=True), "held": lambda: _bool(v, w),
+        },
+        "light_points": {
+            "at": lambda: c.pt(v, w), "kind": lambda: _word(v, w, LIGHTS), "room": lambda: _word(v, w, optional=True),
+            "serves": lambda: _word(v, w, optional=True), "height_m": lambda: _number(v, 0.3, 4.5, w, True),
+            "held": lambda: _bool(v, w),
         },
         "columns": {"box": lambda: c.box(v, w)},
         "shafts": {"box": lambda: c.box(v, w)},
@@ -722,6 +727,8 @@ def _add(rd: dict, key: str, item: dict, c: _Ctx) -> str:
             new["swings_into"] = _word(item["swings_into"], "swings_into")
         if item.get("height_m") is not None:
             new["height_m"] = _number(item["height_m"], 1.8, 3.5, "the door height")
+        if item.get("hinge_at") is not None:
+            new["hinge_at"] = c.pt(item["hinge_at"], "the door's hinge")
     elif key == "windows":
         new = {"a": c.pt(item.get("a"), "the window"), "b": c.pt(item.get("b"), "the window"),
                "glazing": _word(item.get("glazing", "window"), "glazing", GLAZING)}  # fmt: skip
@@ -802,8 +809,15 @@ def _answer_one(rd: dict, q: dict, answer: Any, ppm: float) -> dict:
             rec["applied"] = bool(applied) and not rejected
         rec["number"] = v
     elif how == "structured":
-        applied, rejected = apply_effects(rd, v, None, ppm)
+        held: list[dict] = []
+        if isinstance(answer, dict) and ("text" in answer or is_note(q)):
+            v, held, guard_rej = guard(rd, q, v, ppm)
+            rejected += guard_rej
+        applied, rej = apply_effects(rd, v, None, ppm)
+        rejected += rej
         rec["applied"] = bool(applied)
+        if held:
+            rec["held"] = held
         if isinstance(answer, dict) and answer.get("note"):
             rec["note"] = str(answer["note"])
         if not applied and not rejected:
@@ -820,6 +834,108 @@ def _answer_one(rd: dict, q: dict, answer: Any, ppm: float) -> dict:
     if rejected:
         rec["rejected"] = rejected
     return rec
+
+
+# ---- free text never silently removes or moves structure -----------------------------------------------------------
+GUARDED = {"walls", "doors", "windows", "railings", "columns", "beams", "shafts"}
+BIG_MOVE = 0.5  # m: a free-text edit that moves or resizes a structural element more than this is asked first
+NOTE_REACH = 0.6  # m: how far the place a note points at may lie from the element it would change
+
+
+def is_note(q: dict) -> bool:
+    return str(q.get("id")) == "notes" or str(q.get("id")).startswith("note_")
+
+
+def _geom(rd: dict, key: str, i: int) -> Any:
+    """an element's shape in page px (a shapely geometry), for distances."""
+    from shapely.geometry import LineString, Point, box
+
+    if key in STRUCT:
+        b = rd[key][i]
+        return box(min(b[0], b[2]), min(b[1], b[3]), max(b[0], b[2]), max(b[1], b[3]))
+    e = rd[key][i]
+    if key == "rooms":
+        return Polygon(e["polygon"]).buffer(0) if len(e.get("polygon") or []) >= 3 else None
+    if e.get("a") is not None and e.get("b") is not None:
+        return LineString([e["a"][:2], e["b"][:2]])
+    if e.get("at") is not None:
+        return Point(e["at"][:2]).buffer(float(e.get("width_px") or 0) / 2 or 1.0)
+    if _ok_box(e.get("box")):
+        b = e["box"]
+        return box(min(b[0], b[2]), min(b[1], b[3]), max(b[0], b[2]), max(b[1], b[3]))
+    return None
+
+
+def _moved(rd: dict, key: str, i: int, field: str, value: Any, ppm: float) -> float:
+    """how far (m) setting this position field moves or resizes the element: its centre's move, or its length's
+    change, whichever is larger."""
+    try:
+        if key in STRUCT:
+            old, new = [float(x) for x in rd[key][i][:4]], [float(x) for x in value[:4]]
+        else:
+            e = rd[key][i]
+            if field in ("a", "b"):
+                a, b = e["a"][:2], e["b"][:2]
+                old = [*a, *b]
+                new = [*(value[:2] if field == "a" else a), *(value[:2] if field == "b" else b)]
+            elif field == "at":
+                old, new = [*e["at"][:2], *e["at"][:2]], [*value[:2], *value[:2]]
+            else:
+                old, new = [float(x) for x in e["box"][:4]], [float(x) for x in value[:4]]
+        old, new = np.array(old, float), np.array(new, float)
+    except (TypeError, ValueError, IndexError, KeyError):
+        return math.inf
+    c = np.linalg.norm((old[:2] + old[2:]) / 2 - (new[:2] + new[2:]) / 2)
+    size = abs(np.linalg.norm(old[2:] - old[:2]) - np.linalg.norm(new[2:] - new[:2]))
+    return float(max(c, size)) / ppm
+
+
+def guard(rd: dict, q: dict, effects: Any, ppm: float) -> tuple[list, list[dict], list[dict]]:
+    """split edits that came from free text (an owner note, a free-text answer) into those made now, those held for a
+    yes (removing a wall, door, window, railing, column, beam or shaft, or moving or resizing one by more than
+    `BIG_MOVE`, when the question was not about that element) and those refused (the note points elsewhere: its
+    `where` lies more than `NOTE_REACH` from the element). A held edit becomes a question of its own
+    (`questions.held_questions`); nothing structural goes on a note's word alone."""
+    from shapely.geometry import Point
+
+    if isinstance(effects, dict):
+        effects = [effects]
+    if not isinstance(effects, list):
+        return effects, [], []
+    about = {str(a) for a in q.get("about") or []}
+    now, held, rejected = [], [], []
+    for e in effects:
+        if not isinstance(e, dict) or e.get("op") not in ("remove", "set"):
+            now.append(e)
+            continue
+        eid = str(e.get("id", ""))
+        loc = _locate(rd, eid)
+        ri = _room_index(rd, eid) if loc is None and e["op"] == "remove" else None
+        if ri is not None and eid not in about:  # a whole room is structure too
+            loc = ("rooms", ri)
+        if loc is None or loc[0] not in (*GUARDED, "rooms") or eid in about:
+            now.append(e)
+            continue
+        key, i = loc
+        if e["op"] == "set":
+            field = str(e.get("field"))
+            if field not in ("a", "b", "at", "box") or _moved(rd, key, i, field, e.get("value"), ppm) <= BIG_MOVE:
+                now.append(e)
+                continue
+        shape = _geom(rd, key, i)
+        w = e.get("where")
+        try:
+            pw = Point(float(w[0]), float(w[1])) if w is not None else None
+        except (TypeError, ValueError, IndexError):
+            pw = None
+        if pw is not None and shape is not None and shape.distance(pw) > NOTE_REACH * ppm:
+            d = shape.distance(pw) / ppm
+            why = f"the note points at a place {d:.1f} m from {eid}: not that element"
+            rejected.append({"effect": e, "reason": why})
+            continue
+        what = "removing" if e["op"] == "remove" else "moving or resizing"
+        held.append({"effect": e, "reason": f"{what} {eid} on free text is asked first", "key": key})
+    return now, held, rejected
 
 
 def answer_questions(rd: dict, qs: list[dict], answers: dict[str, Any], ppm: float) -> list[dict]:
