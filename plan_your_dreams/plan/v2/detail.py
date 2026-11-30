@@ -209,6 +209,7 @@ def merge(rd: dict, crops: list[dict], views: list[RD.View], ppm: float) -> tupl
                        default=(math.inf, None), key=lambda t: t[0])  # fmt: skip
             if near[1] is not None and near[0] <= 0.5 * ppm:
                 o = near[1]
+                o["width_seen"] = True  # a close-up saw this door: snapping keeps its width
                 if 0.4 * ppm <= width <= 2.6 * ppm and abs(width - float(o.get("width_px") or 0)) > 0.05 * ppm:
                     o["width_px"] = width
                     o["at"] = at  # the close-up's centre goes with its width (between the frame posts)
@@ -218,10 +219,14 @@ def merge(rd: dict, crops: list[dict], views: list[RD.View], ppm: float) -> tupl
             elif 0.5 * ppm <= width <= 2.6 * ppm:
                 n = len(out.get("doors") or []) + 1
                 out.setdefault("doors", []).append(
-                    {**d, "at": at, "width_px": width, "id": f"dz{n}", "src": "close-up"}
+                    {**d, "at": at, "width_px": width, "id": f"dz{n}", "src": "close-up", "width_seen": True}
                 )
                 info["doors_added"] += 1
         info["not_there"] += [str(x) for x in c.get("not_there") or []]
+    gone = set(info["not_there"])
+    for f in out.get("fixtures") or []:
+        if isinstance(f, dict) and str(f.get("id")) in gone:
+            f["absent_in_closeup"] = True  # an unsure item a close-up does not see is held without a question
     return out, info
 
 

@@ -27,6 +27,7 @@ DEFAULT_DOOR = 2.1  # m: an interior door's height when the sheet prints none
 DEFAULT_SILL = 0.9  # m: a window with a sill, when the sheet gives no height
 DEFAULT_WINDOW = 1.2  # m: that window's glass height
 DEFAULT_RAILING = 1.0  # m: a balcony railing, when the sheet prints none
+LOWERED_DROP = 0.3  # m: a lowered ceiling with no printed height sits this far under the ceiling
 DEFAULT_BEAM_DEPTH = 0.3  # m
 SCREEN_HEIGHT = 1.8  # m: a privacy screen between balconies
 VENT_Z = 1.2  # m: a wall-mounted ventilation unit's base, when the legend gives none
@@ -200,7 +201,13 @@ def to_plan(
         low_key = next((k for k in keys if k in lowered), None)
         if low_key is not None:
             h = lowered[low_key]
-            room["ceiling_height"] = float(h) if isinstance(h, int | float) and 1.8 <= h < ceiling else ceiling - 0.3
+            room["ceiling_height"] = (
+                float(h) if isinstance(h, int | float) and 1.8 <= h < ceiling else ceiling - LOWERED_DROP
+            )
+            given = isinstance(h, int | float) and 1.8 <= h < ceiling
+            register(f"rooms.{new}.ceiling_height", round(room["ceiling_height"], 3), "printed" if given else "default",
+                     "" if given else f"lowered ceiling drawn, height not printed: {LOWERED_DROP:g} m under the "
+                     "ceiling", 0.5)  # fmt: skip
             if not isinstance(h, int | float):
                 plan["unknowns"].append(
                     {

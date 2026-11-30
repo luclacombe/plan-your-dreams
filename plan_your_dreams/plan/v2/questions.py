@@ -468,6 +468,29 @@ def default_questions(rd: dict, plan: dict, ids: dict[str, str]) -> list[dict]:
             about=[ids[str(r["id"])] for r in rs if str(r["id"]) in ids],
             at=[float(mid[0]), float(mid[1])],
         )
+    # lowered ceilings drawn with no height: one question for them all
+    back = {v: k for k, v in ids.items()}
+    low = [
+        f for f, e in reg.items()
+        if f.startswith("rooms.") and f.endswith(".ceiling_height") and e["source"] == "default"
+    ]  # fmt: skip
+    rooms = [f.split(".")[1] for f in low]
+    if rooms:
+        h = reg[low[0]]["value"]
+        names = [r.replace("_", " ") for r in rooms]
+        many = ", ".join(names[:-1]) + f" and {names[-1]}" if len(names) > 1 else names[0]
+        num(
+            "rooms.lowered.ceiling_height",
+            f"The plan marks a lowered ceiling in the {many} but prints no height, so the model uses {h:g} m "
+            f"({build.LOWERED_DROP:g} m under the ceiling). How high is it, in metres?",
+            h,
+            [{"op": "room", "id": back.get(r, r), "field": "ceiling_height_m", "value": "$answer"} for r in rooms],
+            (1.8, 4.5),
+            low,
+            0.5,
+            "the ceiling height in those rooms",
+            about=rooms,
+        )
     out += _glass_questions(rd, plan, reg, ids, float(ceiling))
     return out
 

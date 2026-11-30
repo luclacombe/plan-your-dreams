@@ -473,9 +473,15 @@ def snap_doors(rd: dict, ink: np.ndarray, ppm: float, notes: Notes | None = None
         a, b = _xy(w["a"]), _xy(w["b"])
         u = (b - a) / np.linalg.norm(b - a)
         cand = []
+        # a gap far narrower or wider than the door as read is something else (a frame post or a leaf splitting the
+        # opening, two openings run together); a width a close-up confirmed is held tighter
+        read_w = float(o.get("width_px") or 0)
+        lo, hi = (0.85, 1.2) if o.get("width_seen") else (0.7, 1.4)
         for g0, g1 in _gaps(ink, w, s - 1.2 * ppm, s + 1.2 * ppm):
             width = g1 - g0
             mid = (g0 + g1) / 2
+            if read_w > 0 and not lo * read_w <= width <= hi * read_w:
+                continue
             if 0.5 * ppm <= width <= 1.7 * ppm and abs(mid - s) <= 0.4 * ppm + width / 2:
                 cand.append((abs(mid - s), g0, g1))
         o["wall_index"] = ws.index(w)

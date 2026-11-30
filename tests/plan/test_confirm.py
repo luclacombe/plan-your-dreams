@@ -496,3 +496,61 @@ def test_printed_areas_that_disagree_with_the_scale_are_a_choice_that_code_appli
     assert q["id"] not in {x["id"] for x in plan2["questions"]}
     plan3, *_ = P.finish(home(), PPM, scale=scale, answers={q["id"]: "keep the measured scale"})
     assert plan3["source"]["px_per_m"] == pytest.approx(100.0)
+
+
+# ---- what the end-to-end run on a real sheet found ------------------------------------------------------------------
+def test_a_small_closed_pocket_with_no_door_is_a_shaft_and_a_shaft_read_there_fills_it() -> None:
+    rd = home()
+    rd["walls"].append({"a": [600, 300], "b": [600, 500], "thickness_px": 20, "type": "interior"})
+    rd["doors"][2]["at"] = [550, 300]
+    rd["rooms"][3]["polygon"] = rect(
+        510, 310, 590, 490
+    )  # the store stops at the new wall: 0.8 x 1.8 m beyond is closed
+    q = q_by(finish(rd), "belongs to no room")
+    assert q["default"] == "a shaft"
+    rd["shafts"] = [[600, 300, 700, 500]]  # the reader saw the shaft: the pocket is not a hole in the floor
+    assert not [x for x in finish(rd)["questions"] if "belongs to no room" in x["text"]]
+
+
+def test_a_lowered_ceiling_with_no_height_is_one_question_and_follows_the_ceiling() -> None:
+    rd = home()
+    rd["lowered_ceilings"] = [{"room": "hall"}, {"room": "bathroom"}]
+    plan = finish(rd)
+    q = q_by(plan, "lowered ceiling")
+    assert q["kind"] == "number" and q["source"] == "default" and "hall and bathroom" in q["text"]
+    low = {r["id"]: r.get("ceiling_height") for r in plan["rooms"]}
+    assert low["hall"] == pytest.approx(plan["storey"]["ceiling_height"] - 0.3)
+    qc = q_by(plan, "How high are the ceilings")
+    taller = finish(rd, {qc["id"]: "2.7"})  # the lowered ceilings stay 0.3 m under the answered ceiling
+    assert {r["id"]: r.get("ceiling_height") for r in taller["rooms"]}["bathroom"] == pytest.approx(2.4)
+    answered = finish(rd, {q["id"]: "2.35"})
+    assert {r["id"]: r.get("ceiling_height") for r in answered["rooms"]}["hall"] == pytest.approx(2.35)
+    assert not [x for x in answered["questions"] if "lowered ceiling" in x["text"]]
+
+
+def test_a_door_keeps_the_width_a_close_up_saw_when_the_gap_found_is_far_narrower() -> None:
+    from plan_your_dreams.plan.v2 import register as G
+
+    ink = np.zeros((300, 800), bool)
+    ink[95:106, 50:750] = True
+    ink[95:106, 300:360] = False  # a 0.6 m gap: a post splits a 1 m opening, the rest drawn over by the leaf
+    rd = {"walls": [{"a": [50, 100], "b": [750, 100], "thickness_px": 10}],
+          "doors": [{"id": "d1", "at": [350, 100], "width_px": 100, "width_seen": True}]}  # fmt: skip
+    out = G.snap_doors(rd, ink, PPM)
+    assert out["doors"][0]["width_px"] == 100 and not out["doors"][0]["snapped"]
+    rd["doors"][0]["width_px"] = 62  # read about as wide as the gap: snapped to it
+    assert G.snap_doors(rd, ink, PPM)["doors"][0]["snapped"]
+
+
+def test_an_unsure_item_a_close_up_does_not_see_is_held_without_a_question() -> None:
+    rd = home()
+    rd["storey"]["heating"] = "underfloor"
+    rd["fixtures"].append(
+        {"id": "f2", "kind": "radiator", "room": "bathroom", "box": [400, 320, 480, 340], "sure": False}
+    )
+    q = q_by(finish(rd), "radiator")
+    assert "in the bathroom" in q["text"]
+    rd["fixtures"][-1]["absent_in_closeup"] = True
+    plan = finish(rd)
+    assert not [x for x in plan["questions"] if "radiator" in x["text"]]
+    assert "radiator" not in {f["kind"] for f in plan["fixtures"]}

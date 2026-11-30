@@ -596,7 +596,9 @@ def check(rd: dict, ppm: float) -> list[Finding]:
                            f"How do you get into the {_name(k)}? Its doors lead only to rooms the front door does not reach, or nowhere.")  # fmt: skip
 
     # indoor voids: floor inside the outline of the home that no room covers
-    every = unary_union([p for p in (_poly(r) for r in rooms.values()) if p is not None] + [foot])
+    # (a shaft or a column read there fills it: solid to the ceiling)
+    solid = [box(*_bx(b)) for k in ("shafts", "columns") for _, b in _struct_boxes(rd, k)]
+    every = unary_union([p for p in (_poly(r) for r in rooms.values()) if p is not None] + [foot, *solid])
     void = env.difference(every).buffer(-m(0.12)).buffer(m(0.12))
     parts = [g for g in (void.geoms if hasattr(void, "geoms") else [void]) if g.geom_type == "Polygon"]
     for g in sorted(parts, key=lambda g: -g.area)[:4]:
@@ -623,7 +625,11 @@ def check(rd: dict, ppm: float) -> list[Finding]:
             effects["a shaft"] = [{"op": "add", "list": "shafts", "item": {"box": [round(v, 1) for v in g.bounds]}}]
         options.append("leave it empty")
         effects["leave it empty"] = []
-        default = options[0] if near else "a cupboard"  # a floor and a ceiling beat none: a box nobody lives in
+        # a floor and a ceiling beat none. A small closed box with no door is a shaft (solid to the ceiling); a
+        # cupboard has a door
+        doored = any(d.get("at") is not None and g.distance(Point(d["at"])) <= m(0.3) for d in rd.get("doors") or [])
+        small_shut = "a shaft" in options and not doored and area <= 2.5
+        default = options[0] if near else ("a shaft" if small_shut else "a cupboard")
         c = g.representative_point()
         beside = f" next to the {_name(beside_[0])}" if beside_ else ""
         f.append(Finding("void", f"{area:.1f} m2 inside the home belongs to no room", "fixed",
@@ -739,15 +745,18 @@ def check(rd: dict, ppm: float) -> list[Finding]:
         if kind != "radiator" and x.get("sure") is not False:
             continue
         x["held"] = True
+        if x.get("sure") is False and x.get("absent_in_closeup"):
+            continue  # unsure in the reading and not seen in the close-up: left out, nothing to ask
         b = box(*_bx(x["box"]))
         size = math.sqrt(b.area) / ppm
+        where = f" in the {_name(str(x['room']))}" if x.get("room") in rooms else ""
         why = (
             f"the home is heated by {heating}"
             if kind == "radiator" and heating != "unknown"
             else "the reading is unsure"
         )
         f.append(Finding("free_standing", f"{kind} held back: {why}", "held", (b.centroid.x, b.centroid.y),
-                         f"Is there a {kind.replace('_', ' ')} here?", min(0.9, 0.4 + 0.3 * size),
+                         f"Is there a {kind.replace('_', ' ')}{where} at the marked spot?", min(0.9, 0.4 + 0.3 * size),
                          proposal={"list": "fixtures", "item": dict(x)}, entry=x))  # fmt: skip
     if heating == "unknown":
         f.append(Finding("heating", "the heating system is not read", "asked", None,

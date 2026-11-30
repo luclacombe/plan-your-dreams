@@ -253,6 +253,20 @@ def from_reading(d: dict) -> dict[str, Any]:
     return out
 
 
+HUNG = ("wall-hung", "wall hung", "wall-mounted", "wall mounted", "suspended", "floating")
+STANDING = ("floor-standing", "floor standing", "pedestal", "on the floor")
+
+
+def _mount(f: dict) -> str:
+    """a plan fixture's mounting as the builder reads it: its words first, then a raised base."""
+    d = str(f.get("desc") or "").lower()
+    if any(x in d for x in HUNG):
+        return "wall_hung"
+    if any(x in d for x in STANDING):
+        return "floor"
+    return "wall_hung" if (_num(f["box"].get("z")) or 0.0) > 0.1 else "floor"
+
+
 def _from_metres(plan: dict, to_px: Any, px_per_m: float, size: Any) -> dict[str, Any]:
     out = empty(px_per_m, size)
     walls = geom.walls_by_id(plan)
@@ -265,6 +279,8 @@ def _from_metres(plan: dict, to_px: Any, px_per_m: float, size: Any) -> dict[str
         if kind in ("railing", "parapet", "low"):
             if kind == "low":
                 kind = "screen" if h is not None and h >= 1.5 else "parapet"
+            elif kind == "railing" and (w.get("x_screen") or (h is not None and h >= 1.5)):
+                kind = "screen"  # how the builder reads it: a privacy screen, frosted, full height
             out["railings"].append({"a": to_px(w["a"]), "b": to_px(w["b"]), "kind": kind, "height": h})
     for o in plan.get("openings", []):
         if o["wall"] not in walls:
@@ -317,7 +333,7 @@ def _from_metres(plan: dict, to_px: Any, px_per_m: float, size: Any) -> dict[str
                     "group": vocab.FIXTURE_GROUP.get(f["kind"]),
                     "box": b,
                     "room": f.get("room"),
-                    "mount": "wall_hung" if (_num(f["box"].get("z")) or 0.0) > 0.1 else "floor",
+                    "mount": _mount(f),
                 }
             )
     for p in plan.get("points", []):
@@ -706,7 +722,8 @@ def _voids(plan: dict, ppm: float, region: Any = None) -> tuple[float, int] | No
     walls, indoor, outdoor = _solid(plan, ppm)
     if not walls or not indoor:
         return None
-    solid = unary_union([*walls, *indoor])
+    shafts = [box(*b[:4]) for k in ("shafts", "columns") for b in plan.get(k) or []]  # solid to the ceiling
+    solid = unary_union([*walls, *indoor, *shafts])
     env = unary_union([Polygon(g.exterior) for g in getattr(solid, "geoms", [solid]) if g.geom_type == "Polygon"])
     if outdoor:
         env = env.difference(unary_union(outdoor))

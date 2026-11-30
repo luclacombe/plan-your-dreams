@@ -343,3 +343,42 @@ def test_shifted_moves_a_px_plan_to_another_frame() -> None:
     assert copy.deepcopy(t) == t  # the source is untouched
     s = RS.score(half, RS.shifted(t, dx=-10, dy=-20, k=0.5), RS.ALL, groups=["sink", "shower", "toilet"])
     assert s["glazing_band_recall"] == 1.0 and s["void_m2"] == 0
+
+
+def test_screens_and_mounting_are_read_as_the_builder_reads_them() -> None:
+    plan = {
+        "storey": {"ceiling_height": 2.6},
+        "walls": [
+            {
+                "id": "w1",
+                "a": [0, 0],
+                "b": [4, 0],
+                "thickness": 0.05,
+                "kind": "railing",
+                "height": 1.8,
+                "x_screen": True,
+            },
+            {"id": "w2", "a": [0, 0], "b": [0, 3], "thickness": 0.05, "kind": "railing", "height": 1.0},
+        ],
+        "openings": [],
+        "rooms": [],
+        "fixtures": [
+            {
+                "id": "f1",
+                "kind": "basin",
+                "desc": "wall-hung",
+                "box": {"at": [1, 1], "size": [0.5, 0.4, 0.85], "facing": 0},
+            },
+            {
+                "id": "f2",
+                "kind": "toilet",
+                "desc": "floor-standing",
+                "box": {"at": [2, 1], "size": [0.4, 0.6, 0.4], "facing": 0},
+            },
+        ],
+        "points": [],
+        "source": {"px_per_m": 100, "origin_px": [0, 400]},
+    }
+    px = RS.from_plan(plan, (800, 600))
+    assert sorted(r["kind"] for r in px["railings"]) == ["railing", "screen"]
+    assert [f["mount"] for f in px["fixtures"]] == ["wall_hung", "floor"]
