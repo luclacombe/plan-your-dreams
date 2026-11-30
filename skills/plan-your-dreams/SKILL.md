@@ -48,8 +48,9 @@ dreams new runs/<name> --plan <plan file> [--brief brief.md] [--ref image ...] [
 dreams run runs/<name>
 ```
 
-`--executor host` makes you the designer: you answer the style and furnishing cards. Everything measured (reading the
-plan, judging, painting) always runs on OpenRouter with fixed models; you cannot answer those cards.
+`--executor host` makes you the designer: you answer the style and furnishing cards. Everything measured runs on fixed
+models you cannot answer for: the plan is read by Claude Opus (on the user's Claude subscription when the `claude` CLI
+is logged in, else on OpenRouter) and checked by a second model; judging and painting run on OpenRouter.
 
 `dreams run` skips stages that are up to date, so after any stop you fix the cause and run the same command again.
 Look at the exit code every time:
@@ -85,6 +86,9 @@ For each card whose role is `designer`:
 4. When all cards are done, run `dreams run` again. The stage checks your answers against the plan (a sofa inside its
    room, nothing blocking a door). If it sends a card back with errors, read them in `dreams task show` and answer again.
 
+To change an answer after it was accepted, edit `work/design/furniture_edits.json` (or `look.json`) and run
+`dreams run` again. The stage reruns and re-checks the edited answer. Do not use `--force`: it resets both design cards.
+
 Answer only `designer` cards. If a card has any other role, do not answer it: stop and tell the user, because that
 would mean the run is misconfigured.
 
@@ -92,11 +96,27 @@ would mean the run is misconfigured.
 
 The stage name is in the message. Show the user the output and ask whether it is right before continuing:
 
-- After `plan`: show the plan reading: the overlay image (list `runs/<name>/work/plan/` and open the image there) and a summary of
-  `plan.json` (rooms, their areas, doors, windows, the scale and any `unknowns`). Wrong walls or rooms are fixed by
-  editing `plan.json` by hand with the user; a hand edit is kept by later stages.
-- After `cameras`: show the top-down camera plan image if there is one in `runs/<name>/work/cameras/` (list the folder), and list the
-  shots from `shots.json` (room, intent). The user may move or remove shots.
+- After `plan` (the confirm step): open `runs/<name>/work/plan/check.png` and show it. Left is the drawing, right is
+  what will be built from `plan.json`, every element labelled with its id; the orange numbers are the open questions.
+  `check.html` next to it has the same picture with the counts (spaces, doors, glass doors, windows, columns, shafts)
+  and the questions, most visible first. Tell the user the counts and ask them to compare with the home they know,
+  then ask the open questions one at a time, most visible first (the first few matter most). Each question has an id,
+  sometimes options, and a default that stands if nobody answers.
+  - Write the user's answers to `runs/<name>/plan_answers.json`, keyed by question id:
+    `{"answers": {"q1a2b3c": "yes", "scale": 0.93, "heating": "underfloor"}}`. Use the option words when the
+    question has options; "yes" builds an entry the checks held back; "remove it" accepts a removal the checker
+    proposed; for `scale`, the true length in metres of what the question marks (often the front door's width), or
+    `{"room": "<id>", "area_m2": <printed area>}`.
+  - Run `dreams run runs/<name>` again: the plan stage reruns from its cached reading (free), applies the answers and
+    the checks run again; it pauses again with the new check page. When the user is happy, run again to continue.
+  - What the answers cannot say (a wall in the wrong place, a missing fixture) is a hand edit of `plan.json`, made with
+    the user; a hand-edited `plan.json` is kept by later stages, and the plan stage then no longer reruns.
+  - Do not approve the plan for the user. Entries the checks held back are not built until someone says yes.
+- After `cameras`: show `work/cameras/cameras.png` (the plan, the furniture and the cameras as numbered cones; the
+  numbers are the view numbers in the report) and list the shots from `shots.json` at the run root (number, room,
+  intent, warnings). The pause message prints both paths. The user may move or remove shots by editing `shots.json`;
+  after an edit run `dreams cameras runs/<name>` to redraw the picture before continuing. A warning that starts
+  "mostly wall" means the view would show mostly wall: move that camera back or aim it across the room.
 
 Then run `dreams run runs/<name>` again to continue.
 
