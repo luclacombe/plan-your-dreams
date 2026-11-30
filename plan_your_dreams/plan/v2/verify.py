@@ -267,8 +267,35 @@ def _shown(e: Any, view: RD.View) -> Any:
     return [round(c) for c in (*view.to_view(e[:2]), *view.to_view(e[2:]))]
 
 
-def apply_fixes(rd: dict, fixes: list[dict], crops: list[tuple[dict, RD.View, dict]]) -> tuple[dict, list[dict], int]:
-    """apply the re-read's fixes: (reading, unsure differences as {text, at}, number of changes)."""
+def _where(e: Any) -> np.ndarray | None:
+    """an element's position (page px): a wall or window by its middle, a door by its centre, a box by its centre."""
+    try:
+        if isinstance(e, dict):
+            if e.get("at") is not None:
+                return np.array(e["at"][:2], float)
+            if e.get("a") is not None and e.get("b") is not None:
+                return (np.array(e["a"][:2], float) + np.array(e["b"][:2], float)) / 2
+            if G._ok_box(e.get("box")):
+                b = e["box"]
+                return np.array([(b[0] + b[2]) / 2, (b[1] + b[3]) / 2], float)
+            return None
+        if G._ok_box(e):
+            return np.array([(e[0] + e[2]) / 2, (e[1] + e[3]) / 2], float)
+    except (TypeError, ValueError, IndexError):
+        return None
+    return None
+
+
+def apply_fixes(
+    rd: dict, fixes: list[dict], crops: list[tuple[dict, RD.View, dict]], reach_px: float = 100.0
+) -> tuple[dict, list[dict], int]:
+    """apply the re-read's fixes: (reading, open differences as {text, at[, proposal]}, number of changes).
+
+    Verify proposes, it does not delete: it may add an element or adjust one (a removal paired with an addition of the
+    same kind within `reach_px`, a metre at the eval scale, is a move), but an element the reader saw that the re-read
+    calls not real stays in the reading, and its removal becomes a question for the user with the removal as the
+    proposal. On a real plan a re-read once dropped real facade glass doors; a missing glass door is the worse error.
+    """
     out = copy.deepcopy(rd)
     drop: dict[str, set[int]] = {}
     adds: dict[str, list[Any]] = {}
@@ -291,16 +318,37 @@ def apply_fixes(rd: dict, fixes: list[dict], crops: list[tuple[dict, RD.View, di
             continue
         if verdict != "real":
             continue
-        for eid in fx.get("remove") or []:
-            if eid in ids:
-                name, j = ids[eid]
-                drop.setdefault(name, set()).add(j)
-                n += 1
         page = G.apply({k: v for k, v in (fx.get("add") or {}).items() if isinstance(v, list)}, view.to_page)
+        added: dict[str, list[np.ndarray]] = {}
         for name in ("walls", "doors", "windows", "columns", "beams", "shafts"):
             for e in page.get(name) or []:
                 adds.setdefault(name, []).append(e)
                 n += 1
+                p = _where(e)
+                if p is not None:
+                    added.setdefault(name, []).append(p)
+        for eid in fx.get("remove") or []:
+            if eid not in ids:
+                continue
+            name, j = ids[eid]
+            e = (rd.get(name) or [])[j]
+            p = _where(e)
+            moved = p is not None and any(float(np.linalg.norm(p - q)) <= reach_px for q in added.get(name, []))
+            if moved:
+                drop.setdefault(name, set()).add(j)
+                n += 1
+                continue
+            what = name[:-1]
+            note = diff.get("note") or ""
+            unsure.append(
+                {
+                    "text": f"The checker thinks this {what} is not in the drawing: remove it?"
+                    + (f" ({note})" if note else ""),
+                    "at": list(p) if p is not None else diff["at"],
+                    "proposal": {"action": "remove", "list": name, "item": copy.deepcopy(e)},
+                    "options": ["remove it", "keep it"],
+                }
+            )
     for name, js in drop.items():
         out[name] = [e for j, e in enumerate(out.get(name) or []) if j not in js]
     for name, es in adds.items():
@@ -329,6 +377,7 @@ def verify(
     region = (0, 0, w, h)
     info: dict[str, Any] = {"rounds": []}
     left: list[dict] = []
+    asked: list[dict] = []  # unsure verdicts and proposed removals, kept from every round
     for rnd in range(1, ROUNDS + 1):
         view, images = RD.write_inputs(run, gray, region, work)
         W, H = round(w * view.k), round(h * view.k)
@@ -381,8 +430,15 @@ def verify(
             "max_tokens": 16000,
         }
         [fix] = run_tasks(run, [rcard])
-        rd2, unsure, n = apply_fixes(rd, fix.get("fixes") or [], crops)
-        row.update(changes=n, unsure=len(unsure))
+        rd2, unsure, n = apply_fixes(rd, fix.get("fixes") or [], crops, reach_px=1.0 * ppm)
+        row.update(changes=n, unsure=len(unsure), proposed=sum(1 for x in unsure if x.get("proposal")))
+        for x in unsure:  # the same element flagged again in a later round is asked once
+            if not any(
+                y.get("proposal", {}).get("list") == x.get("proposal", {}).get("list")
+                and float(np.hypot(y["at"][0] - x["at"][0], y["at"][1] - x["at"][1])) <= 0.3 * ppm
+                for y in asked
+            ):
+                asked.append(x)
         if n:
             rd = remeasure(rd2, ink, (w, h), ppm)
         if rnd == ROUNDS or not n:
@@ -394,8 +450,9 @@ def verify(
                 and str(f.get("verdict", "")).lower() in ("real", "not_real")
                 and str(f.get("diff", "")).isdigit()
             }
-            left = [x for i, x in enumerate(left) if i not in settled] + unsure
+            left = [x for i, x in enumerate(left) if i not in settled]
             break
+    left = left + asked
     info["left"] = len(left)
     return rd, left, info
 

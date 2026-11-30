@@ -38,8 +38,9 @@ CHECKPOINTS = {"guided": ("plan", "cameras"), "auto": ()}
 class Paused(Exception):
     """guided mode stopped after a checkpoint stage; check its output and run again to continue."""
 
-    def __init__(self, stage: str):
-        super().__init__(f"paused after '{stage}' for review: check its output, then run again to continue")
+    def __init__(self, stage: str, hint: str = ""):
+        msg = f"paused after '{stage}' for review: check its output, then run again to continue"
+        super().__init__(f"{msg}\n{hint}" if hint else msg)
         self.stage = stage
 
 
@@ -95,5 +96,6 @@ def run_all(
             raise
         report(f"{name:8} {done[name]}")
         if done[name] == "ran" and name in pause and not only:
-            raise Paused(name)
+            hint = getattr(module(name), "checkpoint", None)
+            raise Paused(name, hint(run) if hint else "")
     return done

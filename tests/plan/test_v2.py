@@ -97,7 +97,9 @@ def test_the_plan_is_valid_and_carries_questions() -> None:
     kinds = sorted(o["kind"] for o in res.plan["openings"])
     assert kinds == ["door", "front_door", "window"]
     qs = res.plan["questions"]
-    assert [q["id"] for q in qs] == [f"q{i + 1}" for i in range(len(qs))]
+    assert len({q["id"] for q in qs}) == len(qs)
+    again = P.run_code(reading(), drawing()).plan
+    assert [q["id"] for q in again["questions"]] == [q["id"] for q in qs]  # ids are stable: answers find them
     assert [q["impact"] for q in qs] == sorted((q["impact"] for q in qs), reverse=True)
     assert {"reader", "check"} <= {q["source"] for q in qs}  # the reader's question and the heating question
 
@@ -154,11 +156,20 @@ def test_verify_applies_the_reread_and_redraws(monkeypatch: pytest.MonkeyPatch) 
     ]
     crops = [({"at": [400, 200]}, view, ids), ({"at": [500, 300]}, view, {}), ({"at": [1, 1]}, view, {})]
     out, unsure, n = VF.apply_fixes(rd, fixes, crops)
-    assert n == 2 and len(out["walls"]) == len(rd["walls"]) - 1 and out["columns"] == [[300.0, 300.0, 320.0, 320.0]]
-    assert unsure == [{"text": "Is there a step here?", "at": [500, 300]}]
+    # verify proposes, it does not delete: the wall the reader saw stays, its removal is a question
+    assert n == 1 and len(out["walls"]) == len(rd["walls"]) and out["columns"] == [[300.0, 300.0, 320.0, 320.0]]
+    assert unsure[1] == {"text": "Is there a step here?", "at": [500, 300]}
+    assert unsure[0]["proposal"]["action"] == "remove" and unsure[0]["proposal"]["list"] == "walls"
+    # a removal with an addition of the same kind nearby is a move, and is made
+    w = rd["walls"][ids[wid][1]]
+    shifted = {"a": [w["a"][0] + 6, w["a"][1]], "b": [w["b"][0] + 6, w["b"][1]], "thickness_px": 8}
+    moved = [{"diff": 1, "verdict": "real", "remove": [wid], "add": {"walls": [shifted]}}]
+    out, unsure, n = VF.apply_fixes(rd, moved, crops)
+    assert n == 2 and not unsure and len(out["walls"]) == len(rd["walls"])
+    assert out["walls"][-1]["a"][0] == w["a"][0] + 6
 
 
-def test_the_plan_stage_runs_reader_v2_when_asked(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_plan_stage_runs_reader_v2_by_default(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
     from plan_your_dreams.core import stages
     from plan_your_dreams.core.runfolder import new_run
 
@@ -168,13 +179,20 @@ def test_the_plan_stage_runs_reader_v2_when_asked(tmp_path, monkeypatch: pytest.
 
     def fake_read_plan(run, page_rel, work, **kw):  # the model read replaced by a fixed reading
         assert kw.get("text_items") is None  # an image has no text layer
-        return P.run_code(reading(), drawing(), source={"file": page_rel, "page": 1})
+        return P.run_code(reading(), drawing(), source={"file": page_rel, "page": 1}, answers=kw.get("answers"))
 
     monkeypatch.setattr(P, "read_plan", fake_read_plan)
-    assert stages.run_stage(run, "plan", reader="v2") == "ran"
+    assert stages.run_stage(run, "plan") == "ran"  # reader v2 is the default
     plan = spec.load(run.path("plan.json"), "plan")
     assert plan["questions"] and run.path("work", "plan", "overlay.png").exists()
+    assert run.path("work", "plan", "check.html").exists() and run.path("work", "plan", "check.png").exists()
     assert "Open questions" in run.path("work", "plan", "report.md").read_text()
+    assert stages.run_stage(run, "plan") == "up to date"
+    # answering reruns the stage (the answers file is an input) and the answered question leaves the list
+    run.path("plan_answers.json").write_text('{"answers": {"heating": "radiators"}}')
+    assert stages.run_stage(run, "plan") == "ran"
+    plan = spec.load(run.path("plan.json"), "plan")
+    assert plan["storey"]["heating"] == "radiators" and "heating" not in {q["id"] for q in plan["questions"]}
 
 
 def _pdf_with_text(path, text: str, x: float, y: float) -> None:
@@ -211,3 +229,56 @@ def test_the_pdf_text_layer_comes_in_page_pixels(tmp_path) -> None:
     k = gray.shape[1] / 200  # px per pt of the rasterised page
     assert 50 * k < items[0]["x"] < 90 * k and abs(items[0]["y"] - (100 - 44) * k) < 8 * k
     assert RD.text_layer(tmp_path / "plan.png") is None
+
+
+def test_answers_build_held_entries_set_the_scale_and_leave_the_list() -> None:
+    from plan_your_dreams.plan.v2 import questions as Q
+
+    rd = copy.deepcopy(reading())
+    rd["walls"].append({"a": [120, 200], "b": [390, 200], "thickness_px": 4, "type": "interior"})  # a thin line
+    res = P.run_code(rd, drawing())
+    thin = next(q for q in res.plan["questions"] if "only a line on the floor" in q["text"])
+    scale_q = next(q for q in res.plan["questions"] if q["id"] == "scale")
+    assert scale_q["default"] == pytest.approx(0.93, abs=0.03)  # the model's estimate of the front door's width
+    n_walls = len(res.plan["walls"])
+    ans = {thin["id"]: "a wall", "scale": 0.9, "heating": "underfloor"}
+    res2 = P.run_code(rd, drawing(), answers=ans)
+    assert len(res2.plan["walls"]) == n_walls + 1  # the confirmed wall is built
+    assert res2.plan["storey"]["heating"] == "underfloor"
+    door_px = next(o for o in res2.measured["doors"] if "front" in o["kind"])["width_px"]
+    assert res2.plan["source"]["px_per_m"] == pytest.approx(door_px / 0.9, rel=1e-3)
+    left = {q["id"] for q in res2.plan["questions"]}
+    assert not {thin["id"], "scale", "heating"} & left
+    assert {r["id"] for r in res2.plan["x_answers"]} == set(ans)
+    assert Q.qid("check", "x", (100, 100)) == Q.qid("check", "x", (104, 96))  # ids survive small moves
+
+
+def test_a_removal_verify_proposes_waits_for_the_user() -> None:
+    from plan_your_dreams.plan.v2 import questions as Q
+
+    res = P.run_code(reading(), drawing())
+    cur = res.measured
+    wall = max(cur["walls"], key=lambda w: abs(w["a"][0] - w["b"][0]))  # a long horizontal wall
+    diffs = [{"text": "The checker thinks this wall is not in the drawing: remove it?",
+              "at": [(wall["a"][0] + wall["b"][0]) / 2, (wall["a"][1] + wall["b"][1]) / 2],
+              "proposal": {"action": "remove", "list": "walls", "item": copy.deepcopy(wall)}}]  # fmt: skip
+    plan, *_ = P.finish(cur, res.px_per_m, diffs, scale=res.scale)
+    q = next(q for q in plan["questions"] if q["source"] == "verify")
+    assert q["default"] == "keep it" and len(plan["walls"]) == len(res.plan["walls"])
+    assert q["id"] == Q.qid("verify", vocab.words(diffs[0]["text"])[:40], diffs[0]["at"])
+    plan2, *_ = P.finish(cur, res.px_per_m, diffs, scale=res.scale, answers={q["id"]: "remove it"})
+    assert len(plan2["walls"]) == len(res.plan["walls"]) - 1
+
+
+def test_the_check_page_shows_both_pictures_counts_and_questions(tmp_path) -> None:
+    from plan_your_dreams.plan.v2 import confirm
+
+    res = P.run_code(reading(), drawing())
+    c = confirm.counts(res.plan)
+    assert c["spaces"] == 2 and c["doors"] == 2 and c["windows"] == 1
+    png, page = confirm.write(res.plan, drawing(), tmp_path, "test")
+    im = cv2.imread(str(png))
+    assert im.shape[1] > 2 * im.shape[0] * 0.9  # two pictures side by side
+    text = page.read_text()
+    assert "check.png" in text and res.plan["questions"][0]["id"] in text and "plan_answers.json" in text
+    assert "open question" in confirm.summary(res.plan)

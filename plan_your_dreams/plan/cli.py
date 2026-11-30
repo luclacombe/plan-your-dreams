@@ -23,8 +23,13 @@ def register(sub: argparse._SubParsersAction) -> None:
     p = sub.add_parser("plan", help="read the floor plan into plan.json (overlay and report in work/plan/)")
     p.add_argument("run", help="run folder")
     p.add_argument("--page", type=int, default=1, help="PDF page to read (default 1)")
-    p.add_argument("--no-symbols", action="store_true", help="skip reading fixtures and points (one card less)")
+    p.add_argument("--no-symbols", action="store_true", help="v1 only: skip reading fixtures and points")
     p.add_argument("--force", action="store_true", help="replace a provided or hand-edited plan.json")
-    p.add_argument("--reader", choices=["v1", "v2"], help="plan reader (default v1, or DREAMS_PLAN_READER)")
+    p.add_argument(
+        "--reader",
+        choices=["v1", "v2"],
+        help="plan reader: v2 (default) or v1 (the old raster reader, kept as the eval baseline); "
+        "or DREAMS_PLAN_READER",
+    )
     p.add_argument("--legend", help="v2: an image of the sheet's legend, shown to the reader")
     p.set_defaults(func=cmd_plan)

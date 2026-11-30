@@ -36,6 +36,8 @@ class Finding:
     about: list[str] = field(default_factory=list)
     proposal: dict | None = None
     options: list[str] = field(default_factory=list)
+    default: Any = None  # the answer that stands until someone answers
+    entry: Any = field(default=None, repr=False, compare=False)  # the reading entry it is about (not serialised)
 
 
 def _poly(r: dict) -> Polygon | None:
@@ -106,7 +108,7 @@ def check(rd: dict, ppm: float) -> list[Finding]:
             mid = ((w["a"][0] + w["b"][0]) / 2, (w["a"][1] + w["b"][1]) / 2)
             f.append(Finding("thin_wall", f"a {100 * t:.0f} cm line inside {s1} is read as a wall", "held", mid,
                              "Is this line a wall, or only a line on the floor (an opening, a change of floor)?", 0.8,
-                             ["wall"], options=["a wall", "no wall here"]))  # fmt: skip
+                             ["wall"], options=["a wall", "no wall here"], entry=w))  # fmt: skip
 
     # doors: width, joins two spaces, exactly one front door
     for o in doors:
@@ -116,16 +118,16 @@ def check(rd: dict, ppm: float) -> list[Finding]:
         if w is not None and w < 0.5:
             o["held"] = True
             f.append(Finding("door_width", f"a {w:.2f} m door is too narrow to be a door", "held", tuple(o["at"]),
-                             f"Is there a door here ({w * 100:.0f} cm wide as read)?", 0.6, proposal={"list": "doors", "item": dict(o)}))  # fmt: skip
+                             f"Is there a door here ({w * 100:.0f} cm wide as read)?", 0.6, proposal={"list": "doors", "item": dict(o)}, entry=o))  # fmt: skip
         elif w is not None and w > wide_ok:
             f.append(Finding("door_width", f"a {w:.2f} m {kind} is wider than doors are", "asked", tuple(o["at"]),
                              f"Is this {w:.1f} m opening one door, a double door, or an open passage?", 0.6,
-                             options=["one door", "double door", "sliding door", "open passage"]))  # fmt: skip
+                             options=["one door", "double door", "sliding door", "open passage"], entry=o))  # fmt: skip
         b = [str(x) for x in o.get("between") or []]
         if len(b) == 2 and b[0] == b[1]:
             o["held"] = True
             f.append(Finding("door_joins", f"a door with {b[0]} on both sides", "held", tuple(o["at"]),
-                             f"Which two spaces does the door at this position join? (read as {b[0]} on both sides)", 0.6))  # fmt: skip
+                             f"Which two spaces does the door at this position join? (read as {b[0]} on both sides)", 0.6, entry=o))  # fmt: skip
     fronts = [o for o in doors if vocab.door_kind(o.get("kind", "")) == "front_door" and not o.get("held")]
     if len(fronts) > 1:
         hallish = lambda o: any(
@@ -136,14 +138,14 @@ def check(rd: dict, ppm: float) -> list[Finding]:
             if o is not keep:
                 o["kind"] = "hinged"
         f.append(Finding("front_door", f"{len(fronts)} front doors read; kept the one into the hall", "fixed", tuple(keep["at"]),
-                         "Is this the front door of the home?", 0.7))  # fmt: skip
+                         "Is this the front door of the home?", 0.7, options=["yes", "no"], entry=keep))  # fmt: skip
     elif not fronts:
         out_doors = [o for o in doors if "outside" in [str(x) for x in o.get("between") or []] and not o.get("held")]
         cand = [o for o in out_doors if vocab.door_kind(o.get("kind", "")) not in ("glass_door", "sliding_door")]
         if len(cand) == 1:
             cand[0]["kind"] = "front door"
             f.append(Finding("front_door", "no front door read; the one door to the outside is taken as it", "fixed",
-                             tuple(cand[0]["at"]), "Is this the front door of the home?", 0.7))  # fmt: skip
+                             tuple(cand[0]["at"]), "Is this the front door of the home?", 0.7, options=["yes", "no"], entry=cand[0]))  # fmt: skip
         else:
             f.append(Finding("front_door", "no front door read", "asked", None, "Which door is the front door?", 0.8))
 
@@ -196,7 +198,7 @@ def check(rd: dict, ppm: float) -> list[Finding]:
             mid = ((o["a"][0] + o["b"][0]) / 2, (o["a"][1] + o["b"][1]) / 2)
             f.append(Finding("window_interior", f"a window between {s1} and {s2}, not on an exterior wall", "held", mid,
                              f"Is there really a window between {s1} and {s2}?", 0.7,
-                             proposal={"list": "windows", "item": dict(o)}))  # fmt: skip
+                             proposal={"list": "windows", "item": dict(o)}, entry=o))  # fmt: skip
 
     # thin rooms are annotation strips or wall cavities, unless a cupboard or shaft
     for k, p in list(indoor.items()):
@@ -208,7 +210,7 @@ def check(rd: dict, ppm: float) -> list[Finding]:
             c = p.representative_point()
             f.append(Finding("thin_room", f"{k} is narrower than 0.6 m", "held", (c.x, c.y),
                              f"Is {k} a room? It is narrower than 60 cm (it may be a drawn strip or a wall cavity).", 0.5,
-                             about=[k]))  # fmt: skip
+                             about=[k], options=["a room", "not a room"], entry=rooms[k]))  # fmt: skip
 
     # wet rooms have sanitary fixtures; printed areas agree
     fx = [x for x in rd.get("fixtures") or [] if isinstance(x.get("box"), list | tuple) and len(x["box"]) >= 4]
@@ -246,7 +248,7 @@ def check(rd: dict, ppm: float) -> list[Finding]:
                 c = b.centroid
                 f.append(Finding("contradiction", f"{x.get('kind')} is also read as '{what}'", "held", (c.x, c.y),
                                  f"Is there a {x.get('kind')} here, or is it only a label?", 0.5,
-                                 proposal={"list": "fixtures", "item": dict(x)}))  # fmt: skip
+                                 proposal={"list": "fixtures", "item": dict(x)}, entry=x))  # fmt: skip
                 break
 
     # heating is a plan fact; uncertain free-standing items are not built
@@ -269,7 +271,7 @@ def check(rd: dict, ppm: float) -> list[Finding]:
         )
         f.append(Finding("free_standing", f"{kind} held back: {why}", "held", (b.centroid.x, b.centroid.y),
                          f"Is there a {kind.replace('_', ' ')} here?", min(0.9, 0.4 + 0.3 * size),
-                         proposal={"list": "fixtures", "item": dict(x)}))  # fmt: skip
+                         proposal={"list": "fixtures", "item": dict(x)}, entry=x))  # fmt: skip
     if heating == "unknown":
         f.append(Finding("heating", "the heating system is not read", "asked", None,
                          "How is the home heated: underfloor heating, radiators or convector pits?", 0.3,

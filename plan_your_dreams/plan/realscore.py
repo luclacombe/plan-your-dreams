@@ -197,8 +197,8 @@ def from_truth(truth: dict) -> dict[str, Any]:
     )
 
 
-def from_plan(plan: dict, size: tuple[int, int] | None = None) -> dict[str, Any]:
-    """a plan.json, back into the pixels of the page it was read from (`source`: skew, origin, scale)."""
+def plan_to_px(plan: dict, size: tuple[int, int] | None = None) -> Any:
+    """plan metres -> the pixels of the page it was read from (`source`: skew, origin, scale), as a function."""
     s = plan.get("source") or {}
     ppm = float(s.get("px_per_m") or 100.0)
     ox, oy = s.get("origin_px") or (0.0, 0.0)
@@ -213,7 +213,13 @@ def from_plan(plan: dict, size: tuple[int, int] | None = None) -> dict[str, Any]
         dx, dy = x - cx, y - cy
         return (cx + dx * math.cos(skew) + dy * math.sin(skew), cy - dx * math.sin(skew) + dy * math.cos(skew))
 
-    return _from_metres(plan, to_px, ppm, size)
+    return to_px
+
+
+def from_plan(plan: dict, size: tuple[int, int] | None = None) -> dict[str, Any]:
+    """a plan.json, back into the pixels of the page it was read from (`source`: skew, origin, scale)."""
+    ppm = float((plan.get("source") or {}).get("px_per_m") or 100.0)
+    return _from_metres(plan, plan_to_px(plan, size), ppm, size)
 
 
 # ---- metrics -------------------------------------------------------------------------------------------------------

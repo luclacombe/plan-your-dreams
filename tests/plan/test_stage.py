@@ -26,6 +26,12 @@ SAMPLE_PNG = SAMPLE / "plan.png"
 SAMPLE_PLAN = SAMPLE / "plan.json"
 
 
+@pytest.fixture(autouse=True)
+def _reader_v1(monkeypatch: pytest.MonkeyPatch) -> None:
+    """these tests drive reader v1 (the eval baseline); reader v2, the default, is tested in test_v2.py."""
+    monkeypatch.setenv("DREAMS_PLAN_READER", "v1")
+
+
 def truth_answers(truth: dict):
     """a reply function for FakeOpenRouter: each card answered as a perfect reader would, in its own frame."""
     w, h = truth["size"]

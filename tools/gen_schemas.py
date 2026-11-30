@@ -299,12 +299,19 @@ S["plan"] = schema(
                     "options": arr(s()),
                     "proposal": {
                         "type": "object",
-                        "description": "what is held back until confirmed: {list, item}, the entry to add on yes",
+                        "description": "what is held back until confirmed: {list, item}, the entry to add on yes; "
+                        "{action: remove, list, item}, an element verify would remove on yes; {measure}, what the "
+                        "scale question asks about",
+                    },
+                    "default": {
+                        "description": "the answer that stands until someone answers (a held entry stays out, a "
+                        "proposed removal is not made, the scale stays the model's estimate)"
                     },
                 },
                 ["id", "text", "impact", "source"],
             ),
-            description="open questions for the user, most visible first; held-back entries are not built",
+            description="open questions for the user, most visible first; held-back entries are not built. "
+            "Answers go to plan_answers.json in the run folder, keyed by question id (stable across reruns)",
         ),
     },
     ["storey", "walls", "openings", "rooms"],

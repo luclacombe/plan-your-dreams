@@ -16,6 +16,8 @@ import numpy as np
 from plan_your_dreams.core.runfolder import InputError, Run
 from plan_your_dreams.core.tasks import run_tasks
 from plan_your_dreams.plan import vision as V
+from plan_your_dreams.plan import vocab
+from plan_your_dreams.plan.v2 import answers as A
 from plan_your_dreams.plan.v2 import build, questions
 from plan_your_dreams.plan.v2 import checks as K
 from plan_your_dreams.plan.v2 import read as RD
@@ -35,6 +37,7 @@ class Result:
     notes: G.Notes
     removed: list[str] = field(default_factory=list)
     verify: dict = field(default_factory=dict)
+    measured: dict = field(default_factory=dict)  # the reading after measure (and verify), before checks
 
 
 def measure(
@@ -76,15 +79,32 @@ def finish(
     verify_diffs: list[dict] | None = None,
     source: dict | None = None,
     scale: dict | None = None,
+    answers: dict[str, Any] | None = None,
 ) -> tuple[dict, dict, list[K.Finding], list[str]]:
-    """checks, questions and plan.json on a measured reading: (plan, the reading as built, findings, removed)."""
+    """answers, checks, questions and plan.json on a measured reading: (plan, the reading as built, findings,
+    removed). `answers` (question id -> answer, `answers.py`) are applied first; answered questions leave the list."""
     rd = copy.deepcopy(rd)
+    answers = answers or {}
+    verify_diffs = verify_diffs or []
+    scale = dict(scale or {})
+    records: list[dict] = []
+    measure = A.scale_measure(rd)
+    if "scale" in answers:
+        new = A.scale_from(answers["scale"], measure, rd)
+        records.append({"id": "scale", "text": "scale", "answer": answers["scale"], "applied": new is not None})
+        if new:
+            ppm, scale = new, {**scale, "method": "user", "areas_disagree_pct": None}
+    if "heating" in answers and (h := A.heating(answers["heating"])):
+        rd.setdefault("storey", {})["heating"] = h
+        records.append({"id": "heating", "text": "heating", "answer": answers["heating"], "applied": True})
+    vids = {i: questions.qid("verify", vocab.words(d["text"])[:40], d.get("at")) for i, d in enumerate(verify_diffs)}
+    rd, recs = A.remove_proposed(rd, verify_diffs, answers, vids, ppm)
+    records += recs
     findings = K.check(rd, ppm)
-    scale = scale or {}
     if scale.get("areas_disagree_pct"):
         findings.append(
             K.Finding(
-                "scale",
+                "scale_areas",
                 f"printed room areas put the scale {scale['areas_disagree_pct']:+.1f}% from the one used",
                 "asked",
                 None,
@@ -93,18 +113,28 @@ def finish(
             )
         )
     if scale.get("method") in ("model", "areas", None):
+        est = f" The model measures {measure['px'] / ppm:.2f} m." if measure else ""
         findings.append(
             K.Finding(
                 "scale",
                 "no printed dimension matched the walls: the scale is "
                 + ("the model's estimate" if scale.get("method") == "model" else "from printed room areas"),
                 "asked",
-                None,
-                "No printed dimension could be matched: which length on the plan do you know (a wall, a room)?",
+                tuple(measure["at"]) if measure else None,
+                "No printed dimension could be matched, so every size follows the model's estimate. "
+                + (
+                    f"{measure['what']} (marked), in metres?{est}"
+                    if measure
+                    else "Which length do you know, in metres?"
+                )
+                + " A printed room area works too.",
                 0.9,  # every size in the model follows from it
                 ["scale"],
+                proposal={"measure": measure} if measure else None,
+                default=round(measure["px"] / ppm, 2) if measure else None,
             )
         )
+    records += A.after_checks(findings, answers, questions.finding_id)
     scale_method = scale.get("method")
     built = K.apply(rd)
     ox_oy: dict[str, float] = {}
@@ -114,7 +144,10 @@ def finish(
 
     plan, removed = build.to_plan(built, ppm, source=source, scale_method=scale_method)
     ox_oy["ox"], ox_oy["oy"] = plan["source"]["origin_px"]
-    plan["questions"] = questions.collect(findings, rd.get("questions") or [], verify_diffs or [], to_m)
+    answered = {r["id"] for r in records}
+    plan["questions"] = questions.collect(findings, rd.get("questions") or [], verify_diffs, to_m, answered)
+    if records:
+        plan["x_answers"] = records
     return plan, built, findings, removed
 
 
@@ -156,6 +189,7 @@ def read_plan(
     region: tuple[int, int, int, int] | None = None,
     verify: bool = True,
     prefix: str = "",
+    answers: dict[str, Any] | None = None,
 ) -> Result:
     gray = V.load_page(run.path(page_rel), page=page)
     if float((gray < 200).mean()) < 0.001:
@@ -164,7 +198,15 @@ def read_plan(
     region = region or (0, 0, w, h)
     rd = read(run, gray, region, work, text_items, legend, prefix)
     return run_code(
-        rd, gray, text_items, source={"file": page_rel, "page": page}, run=run, work=work, verify=verify, prefix=prefix
+        rd,
+        gray,
+        text_items,
+        source={"file": page_rel, "page": page},
+        run=run,
+        work=work,
+        verify=verify,
+        prefix=prefix,
+        answers=answers,
     )
 
 
@@ -178,18 +220,21 @@ def run_code(
     work: str = "work/plan",
     verify: bool = False,
     prefix: str = "",
+    answers: dict[str, Any] | None = None,
 ) -> Result:
     """everything after the read: measure, checks, (verify with model calls when run is given), plan."""
     steps, ppm, scale, frame, notes = measure(rd, gray, text_items)
     cur = steps["rooms"]
-    plan, built, findings, removed = finish(cur, ppm or 100.0, source=source, scale=scale)
+    plan, built, findings, removed = finish(cur, ppm or 100.0, source=source, scale=scale, answers=answers)
     steps["checked"] = built
     vinfo: dict[str, Any] = {}
     if verify and run is not None:
         from plan_your_dreams.plan.v2 import verify as VF
 
         cur, left, vinfo = VF.verify(run, gray, cur, plan, ppm or 100.0, work, prefix)
-        plan, built, findings, removed = finish(cur, ppm or 100.0, left, source=source, scale=scale)
+        plan, built, findings, removed = finish(cur, ppm or 100.0, left, source=source, scale=scale, answers=answers)
         steps["verified"] = built
     steps["plan"] = plan
-    return Result(plan, steps, ppm, scale, frame, findings, notes, removed, vinfo)
+    res = Result(plan, steps, ppm, scale, frame, findings, notes, removed, vinfo)
+    res.measured = cur
+    return res
