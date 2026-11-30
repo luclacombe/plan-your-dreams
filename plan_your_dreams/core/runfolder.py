@@ -214,6 +214,9 @@ class Run:
         if partial:
             self._update_stage(name, status="pending", note="partial run: run the stage in full to finish it")
         else:
+            # an input the stage itself created while it ran (a task answer) is recorded as it ended, so the stage is
+            # up to date right after it finishes and an edit of that file later is seen as a change
+            ins = {**self._hashes(inputs), **ins}
             self._update_stage(name, status="done", note="", inputs=ins, outputs=self._hashes(outputs), protected=[])
 
     def _hashes(self, files: list[str]) -> dict[str, str]:

@@ -341,6 +341,50 @@ def test_an_invented_furniture_id_goes_back_to_the_designer_instead_of_failing_e
     validate_all(run)
 
 
+def piano_at(run: Run) -> list[float]:
+    return next(i for i in run.load("furnish")["items"] if i["id"] == "piano_1")["box"]["at"]
+
+
+def test_a_design_answer_edited_after_it_was_accepted_takes_effect_and_only_what_depends_on_it_reruns(
+    make_run: Any,
+) -> None:
+    run = make_run("studio", brief=BRIEF, executor="host")
+    with pytest.raises(tasks.TaskPending):
+        stages.run_stage(run, "design")
+    answer(run, "design-look", look())
+    answer(run, "design-furniture", edits(piano()))
+    assert stages.run_stage(run, "design") == "ran"
+    assert stages.run_stage(run, "design") == "up to date"  # the answers the stage just read are part of its record
+    assert stages.run_stage(run, "cameras") == "ran" and stages.run_stage(run, "cameras") == "up to date"
+    before = piano_at(run)
+    spent = run.spent()
+
+    write_json(run.path("work", "design", "furniture_edits.json"), edits(piano(at=(2.2, 0.55))))  # revise the answer
+    assert stages.run_stage(run, "design") == "ran"
+    assert piano_at(run) != before  # the edited answer is the one applied (nudged to a valid spot)
+    assert stages.run_stage(run, "cameras") == "ran"  # furnish.json changed: what reads it follows
+    assert run.spent() == spent and run.info["stages"]["design"]["status"] == "done"
+    assert stages.run_stage(run, "design") == "up to date" and stages.run_stage(run, "cameras") == "up to date"
+
+    write_json(run.path("work", "design", "furniture_edits.json"), edits(piano(at=(2.2, 0.55))))  # same text again
+    assert stages.run_stage(run, "design") == "up to date"
+
+
+def test_revising_the_look_answer_leaves_furniture_answer_alone(make_run: Any) -> None:
+    run = make_run("studio", brief=BRIEF, executor="host")
+    with pytest.raises(tasks.TaskPending):
+        stages.run_stage(run, "design")
+    answer(run, "design-look", look())
+    answer(run, "design-furniture", edits(piano()))
+    stages.run_stage(run, "design")
+    items = run.load("furnish")["items"]
+    revised = look()
+    revised["style"]["name"] = "a-new-name"
+    write_json(run.path("work", "design", "look.json"), revised)
+    assert stages.run_stage(run, "design") == "ran" and run.load("style")["name"] == "a-new-name"
+    assert [i["id"] for i in run.load("furnish")["items"]] == [i["id"] for i in items]
+
+
 # ---- protection and the CLI --------------------------------------------------------------------------------------
 def test_hand_edited_outputs_are_kept_and_protected(make_run: Any) -> None:
     run = make_run("studio")

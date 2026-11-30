@@ -51,6 +51,11 @@ extra context never changes the plan reading. Guided mode pauses after `plan` (c
 the stage raises `TaskPending` (exit 3), the host answers with `dreams task show/done`, and the rerun checks the
 answers like any other.
 
+The answer files (`work/design/look.json`, `work/design/furniture_edits.json`) are inputs of the stage. To revise an
+answer after it was accepted, edit its file and run again: the stage reruns and re-checks the edited answer (no
+`--force`, no card reset), and only the stages that read `site.json`, `style.json` or `furnish.json` rerun after it,
+because they are judged by those files' hashes.
+
 Kinds come from the shared registry `spec/kinds.json` (54 kinds): category, default size, front, the only legal
 part names, whether it stands against a wall, clearance, and whether a camera may stand inside it. The builder makes
 the same kinds, so design and builder cannot drift apart. Changes to `kinds.json` go through the orchestrator.
