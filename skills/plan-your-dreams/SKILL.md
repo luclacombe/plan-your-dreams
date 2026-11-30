@@ -103,10 +103,18 @@ The stage name is in the message. Show the user the output and ask whether it is
   then ask the open questions one at a time, most visible first (the first few matter most). Each question has an id,
   sometimes options, and a default that stands if nobody answers.
   - Write the user's answers to `runs/<name>/plan_answers.json`, keyed by question id:
-    `{"answers": {"q1a2b3c": "yes", "scale": 0.93, "heating": "underfloor"}}`. Use the option words when the
-    question has options; "yes" builds an entry the checks held back; "remove it" accepts a removal the checker
-    proposed; for `scale`, the true length in metres of what the question marks (often the front door's width), or
-    `{"room": "<id>", "area_m2": <printed area>}`.
+    `{"answers": {"q1a2b3c": "yes", "q4d5e6f": "2.7", "scale": 0.93, "heating": "underfloor", "notes": "..."}}`.
+    Use the option words when the question has options; "yes" builds an entry the checks held back; "remove it"
+    accepts a removal the checker proposed; a number question takes a number in metres ("2.7", "2700 mm" works too);
+    for `scale`, the true length in metres of what the question marks (often the front door's width), or
+    `{"room": "<id>", "area_m2": <printed area>}`. If the user does not know a number, leave the question out (or
+    give the default shown): the default then stays an assumption and follows their other answers.
+  - Some questions ask for the facts a sale plan leaves out (ceiling height, door height, glass to the floor or on a
+    sill, railing and screen heights, lowered ceilings). They matter for the renders: ask them even when the drawing
+    looks complete.
+  - Anything the user tells you that no question asks (the heating, a light over the mirror, a door that opens the
+    other way) goes under `notes`, in their words. An answer in free text is fine too: a model turns it into edits.
+    Every answer is recorded in `plan.json` `x_answers` (applied or not, and why) and is not asked again.
   - Run `dreams run runs/<name>` again: the plan stage reruns from its cached reading (free), applies the answers and
     the checks run again; it pauses again with the new check page. When the user is happy, run again to continue.
   - What the answers cannot say (a wall in the wrong place, a missing fixture) is a hand edit of `plan.json`, made with

@@ -65,15 +65,42 @@ walls, hatching, furniture) the raster step fails (held-out walls 0.74 / 0.72 pr
 (`plan/v2/`) is: the model reads, code registers and measures, rules check, a second model verifies,
 and what stays unsure becomes a question.
 
+### Ingest
+
+A sale plan is one sheet: the floor plan, a legend, notes, a key plan and a title block. Read whole, the plan is a
+small part of the image (often about 15% of an A2 sheet) and the reader sees it at a fraction of the detail it can
+take: on one real sheet the plan arrived at 0.58x the linear resolution of a hand crop, and columns, door leaves and
+fixtures were lost. `v2/ingest.py` splits the sheet first:
+
+- the drawing box is the cluster of thick strokes (walls), with every cluster at least 0.3 of the heaviest one's
+  weight kept (a house drawn floor by floor on one sheet), long thin rules (frames, title-block lines) left out, and
+  6% padding for labels and dimension chains. A box over 0.6 of the image means the image is the drawing (a scan or
+  a crop): no cut;
+- otherwise a small card (role `plan_triage`, Haiku) gives boxes for the drawing, the legend and the title block and
+  the storey it prints; its drawing box is merged in when it holds the walls;
+- the text layer is split the same way: items inside the drawing go to the reader with their positions, the legend's
+  words with the legend, the title block and notes as plain text.
+
+The reader then gets the drawing at the model's native budget, never enlarged: long side at most 2576 px and at most
+3.6 MP (measured through the executor: Opus 5.5 takes about w*h/784 tokens up to about 4800, so larger images are
+downscaled by the service), plus the legend as its own image at the same budget. Every call record lists its image
+inputs with size and hash.
+
+**Close-ups** (`v2/detail.py`): after the read, up to six crops are re-read at full detail (wet rooms, beams with
+their ends, the front door, small rooms), each crop enlarged to 1100 px when small, with the elements already read
+there. The close-up adds columns, shafts, fixtures and doors it sees, takes a door's width and centre from it when
+they differ by more than 5 cm (between the frame posts), and names what it does not see; it removes nothing.
+
 | Step | Module | What |
 |---|---|---|
+| ingest | `v2/ingest.py`, `v2/detail.py` | the drawing and legend cut from the sheet (above); close-ups after the read |
 | read | `v2/read.py` | one task card, role `plan_reader` (Opus 5.5; on the Claude subscription when logged in, `core/executors.py`): the drawing, the same with a labelled grid, the legend and the PDF text layer when there are; returns walls, doors, windows, rooms, columns, beams, shafts, lowered ceilings, fixtures, light points (with what they serve), heating, printed dimensions and its own questions, in image px |
 | frame | `v2/register.py` `fit_frame` | similarity fit (ICP on the ink distance field) from a few start frames (as read, a 0-1000 frame, the model's downscaled frame); refined only when the reading is clearly off, since furniture and text ink pull a good reading off |
 | walls | `snap_walls`, `square`, `merge_collinear`, `extend_to_doors`, `junctions`, `walls_for_doors` | each wall moved across itself onto its drawn band (a fill or two face lines) and its thickness measured; turned onto the drawing's main axes (the peak direction, not the mean, which an angled facade pulls); walls split at their doors joined; corners and T-junctions closed; a door read without its wall gets one between the walls on either side |
-| openings | `snap_doors`, `place_windows` | each door moved to the gap in its wall (0.5-1.7 m wide, within 0.4 m); windows put on their wall |
+| openings | `snap_doors`, `place_windows` | each door moved to the gap in its wall (0.5-1.7 m wide, within 0.4 m, and 0.7-1.4 times the width read, 0.85-1.2 when a close-up saw it: a frame post or a leaf can split an opening into a narrower gap); windows put on their wall |
 | rooms | `rebuild_rooms` | free space between the snapped walls (doors closed), each part given to the read room it overlaps; a room split by a line drawn inside it keeps its whole floor |
 | scale | `measure_scale` | printed dimensions from the PDF text layer matched to wall spans (centre, inner-face and outer-face candidates; near-ties go to the value one convention explains, then to the model's reading); else the model's own reading, with a question at impact 0.9. Printed areas are only a check (rounded, +-2.5% per room) |
-| checks | `v2/checks.py` | door width (a front door under 0.8 m is a question, any door under 0.5 m is held), exactly one front door, windows only on exterior walls, rooms at least 0.6 m wide, wet rooms (a bathroom has a shower or a bath, a basin alone does not count; a toilet room a toilet), measured vs printed areas, contradictions with what the reader called not a building element, free-standing items, heating. Doors are checked against the geometry, not the reader's labels: the rooms on either side of a door are the room polygons along its host wall's normal. From them: the reader's `between` is replaced where the geometry clearly disagrees (a finding), every indoor room must be reachable from the front door, a room no door leads into gets "where is its door?" (impact by room kind, a bathroom high), a door with no room on either side inside the outline of the home is a question. Also: indoor area no room covers (more than 0.5 m2) is given to the room it touches, or made a cupboard, unless someone says otherwise; a beam with nothing under an end asks for columns; a wall added only to host a door nobody drew a wall for is held with its door. A check fixes only what is certain, never invents geometry unasked (a door or column is added only on an answer), and holds back an entry it doubts (not built) with a question |
+| checks | `v2/checks.py` | door width (a front door under 0.8 m is a question, any door under 0.5 m is held), exactly one front door, windows only on exterior walls, rooms at least 0.6 m wide, wet rooms (a bathroom has a shower or a bath, a basin alone does not count; a toilet room a toilet), measured vs printed areas, contradictions with what the reader called not a building element, free-standing items, heating. Doors are checked against the geometry, not the reader's labels: the rooms on either side of a door are the room polygons along its host wall's normal. From them: the reader's `between` is replaced where the geometry clearly disagrees (a finding), every indoor room must be reachable from the front door, a room no door leads into gets "where is its door?" (impact by room kind, a bathroom high), a door with no room on either side inside the outline of the home is a question. Also: indoor area no room covers (more than 0.5 m2; shafts and columns count as covered) is given to the room it touches, or, closed off, made a shaft when it is small (at most 2.5 m2) with no door and a cupboard otherwise, unless someone says otherwise; an unsure item a close-up did not see is held without a question; a beam with nothing under an end asks for columns; a wall added only to host a door nobody drew a wall for is held with its door. A check fixes only what is certain, never invents geometry unasked (a door or column is added only on an answer), and holds back an entry it doubts (not built) with a question |
 | verify | `v2/verify.py` | the reading redrawn cleanly; role `plan_verifier` (Gemini, a different model family) lists where redraw and drawing differ; the reader re-reads a crop around each difference with the elements it has there, and says real / not real / unsure with fixes; the fixed reading is measured again. At most two rounds. Verify proposes, it never deletes: additions are made, a removal paired with an addition of the same kind within 1 m is a move (made), and a bare removal becomes a question (default "keep it") |
 | questions | `v2/questions.py` | four sources: the reader's own questions (with options, a default, and what each option changes), every held entry and broken rule, the differences left after verify, and the defaults register (each value the model assumed because the sheet does not print it). Ordered by how visible a wrong answer would be in 3D (facade and structure first, light points last). Every question is structured: a stable id (a hash of source, rule and position to 20 px; `scale` and `heating` are fixed), `about` (plan ids), `at` in metres, a `kind` (choice, yes_no, number, text), `options`, a `default` that stands until someone answers, plain wording in rooms and metres (the reader's pixel coordinates are replaced by "(marked on the check page)"). A reader question whose options all build the same thing, or whose number goes nowhere, is noise: left out, and listed in `x_dropped` |
 | plan | `v2/build.py` | plan.json: walls with provenance, openings fitted into free wall stretches (clear of junctions), rooms to the wall faces, fixtures clipped to their room, structure outside rooms in `x_structure`, light points with `serves`, `storey.heating`, `questions` |
@@ -100,15 +127,19 @@ with their defaults and the page's path; the skill shows the page at the same po
 **The register becomes questions.** A value the sheet does not print and that changes what renders is a default
 (`x_defaults`), and each high-impact one is asked: the ceiling height (number, m), the storey (number; null means
 unknown, and the builder then puts the ground one storey below the floor), the door height, the height of railings and
-privacy screens (one question per kind), and, per wall, whether the glazing runs to the floor or sits on a sill (the
-default is a sill; a sill height in metres is also an answer). An answered default has source "user".
+privacy screens (one question per kind), lowered ceilings drawn without a height (one question; the default is 0.3 m
+under the ceiling, and follows an answered ceiling), and, per wall, whether the glazing runs to the floor or sits on
+a sill (the default is a sill; a sill height in metres is also an answer). An answered default has source "user". A
+number answer equal to the default the question showed keeps it a default: the owner has not measured it, so it still
+follows their other answers.
 
 **Answers.** The user answers in chat. The host agent writes the answers to `plan_answers.json` at the run root,
 `{"answers": {"<question id>": <answer>}}`, and reruns the plan stage. That file is an input of the stage, so the
 rerun happens on its own; the model cards are cached, so it costs nothing. Code applies every answer to the reading
 before the checks run, so the checks see the answered reading (`v2/answers.py`). Each option of a question carries an
-effect, a list of edits on the reading: set a field of an element, remove it, add one, set a storey value, change a
-room, or give an area to a room. Code checks each edit (a known id, a field that kind of element has, a sane value, a
+effect, a list of edits on the reading: set a field of an element, remove it, add one (a light point too), set a
+storey value, change a room, or give an area to a room. A reader's options are written in the drawing's pixels and
+mapped to the page with the reading, every position and pixel length in them. Code checks each edit (a known id, a field that kind of element has, a sane value, a
 position near the plan) and applies the valid ones.
 
 - a choice or yes/no question: the option named (the same words, yes or no, or the start of one option);
@@ -120,7 +151,9 @@ position near the plan) and applies the valid ones.
 - `scale`, asked when no printed dimension could be matched: the true length in metres of the measure it names (the
   front door's width by default, else the widest door or the longest wall), or `{"room": id, "area_m2": n}`. Its
   default is the model's own estimate;
-- "default", "as read" or "unknown": the default stands.
+- "default", "as read" or "unknown": the default stands;
+- `notes` (or `note_<topic>`): what the owner says that no question asks (the heating, a light over the mirror, a
+  door that opens the other way), in their words; it goes through the free-text card below.
 
 **Free text.** Any other answer (an answer that is not an option and, for a number question, not a number; any answer
 to a question with no options, such as one from an old reading or from verify) is turned into edits by one model card
