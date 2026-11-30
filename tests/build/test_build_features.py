@@ -176,3 +176,95 @@ def test_questions_that_hold_an_entry_back_are_reported(specs):
     res = checked(s)
     assert res["held_back"] and "q1" in res["held_back"][0]
     assert "Held back until confirmed" in check.markdown(res)
+
+
+# ---- 3. fixtures as they really are ---------------------------------------------------------------------------------
+def fixture_z(scene, ref: str, part: str | None = None) -> tuple[float, float]:
+    objs = [o for o in find(scene, ref=ref) if part is None or o.part == part]
+    assert objs, f"{ref} {part}"
+    return min(zrange(o)[0] for o in objs), max(zrange(o)[1] for o in objs)
+
+
+def with_fixture(specs: dict, ref: str, **changes) -> dict:
+    s = copy.deepcopy(specs)
+    f = next(f for f in s["plan"]["fixtures"] if f["id"] == ref)
+    box = changes.pop("box", {})
+    f["box"].update(box)
+    f.update(changes)
+    return s
+
+
+def test_a_basin_with_no_hint_is_wall_hung_with_a_mirror_where_a_mirror_light_serves_it(specs, scene):
+    body = next(o for o in find(scene, ref="basin") if o.part is None)
+    assert zrange(body)[0] == pytest.approx(0.85 - 0.2) and zrange(body)[1] == pytest.approx(0.85)  # floor clear below
+    mirror = find(scene, ref="basin", part="mirror")
+    assert len(mirror) == 1 and zrange(mirror[0])[0] > 0.85 + 0.15  # above the worktop, on the wall
+    assert any(w.startswith("basin basin: built wall-hung") for w in scene.warnings)  # the default is in the report
+
+
+def test_a_basin_gets_no_mirror_without_a_mirror_light(specs):
+    s = copy.deepcopy(specs)
+    s["plan"]["points"] = [p for p in s["plan"]["points"] if p["id"] != "ml_bath"]
+    assert not find(build_scene(s), ref="basin", part="mirror")
+
+
+def test_a_basin_the_plan_calls_a_pedestal_or_raises_keeps_the_plan(specs):
+    s = with_fixture(specs, "basin", desc="a pedestal basin")
+    assert fixture_z(build_scene(s), "basin")[0] == pytest.approx(0.0)
+    s = with_fixture(specs, "basin", box={"z": 0.65, "size": [0.6, 0.45, 0.2]})
+    sc = build_scene(s)
+    assert fixture_z(sc, "basin")[0] == pytest.approx(0.65) and not any("basin basin" in w for w in sc.warnings)
+
+
+def test_a_toilet_is_wall_hung_by_default_and_the_report_says_so(specs, scene):
+    bowl = fixture_z(scene, "toilet", "bowl")
+    assert bowl[0] >= 0.15 and bowl[1] == pytest.approx(0.36)  # hangs clear of the floor
+    assert fixture_z(scene, "toilet", "cistern")[1] == pytest.approx(1.15)  # concealed cistern in a pre-wall
+    assert any(w.startswith("toilet toilet: built wall-hung") and "no hint" in w for w in scene.warnings)
+    assert "wall-hung" in check.markdown(checked(specs, scene))
+
+
+def test_a_toilet_follows_the_plan_when_it_says_how_it_stands(specs):
+    s = with_fixture(specs, "toilet", desc="a close-coupled floor-standing toilet")
+    sc = build_scene(s)
+    assert fixture_z(sc, "toilet", "bowl")[0] == pytest.approx(0.02) and not any(
+        "toilet toilet" in w for w in sc.warnings
+    )
+    s = with_fixture(specs, "toilet", desc="a wall-hung toilet")
+    sc = build_scene(s)
+    assert fixture_z(sc, "toilet", "bowl")[0] >= 0.15 and not any("toilet toilet" in w for w in sc.warnings)
+    s = copy.deepcopy(specs)
+    s["site"]["dwelling"] = "house"  # no hint and not an apartment: no default to wall-hung
+    assert fixture_z(build_scene(s), "toilet", "bowl")[0] == pytest.approx(0.02)
+
+
+def test_a_ventilation_unit_hangs_on_the_wall_at_its_height(specs, scene):
+    lo, hi = fixture_z(scene, "vent")
+    assert lo == pytest.approx(1.2) and hi >= 1.2 + 0.8  # the default height; the box height and duct stubs above it
+    assert any(w.startswith("vent vent: built wall-mounted at 1.2") for w in scene.warnings)
+    s = with_fixture(specs, "vent", box={"z": 1.5})
+    sc = build_scene(s)
+    assert fixture_z(sc, "vent")[0] == pytest.approx(1.5) and not any(w.startswith("vent vent") for w in sc.warnings)
+
+
+def test_a_boiler_with_no_ventilation_words_stays_on_the_floor(specs):
+    s = with_fixture(specs, "vent", desc="a gas boiler")
+    assert fixture_z(build_scene(s), "vent")[0] == pytest.approx(0.0)
+
+
+def test_a_washer_with_a_dryer_on_top_is_two_units(specs, scene):
+    (washer,) = [o for o in find(scene, ref="washer")]
+    assert len(washer.pieces) == 4  # two bodies, two drum doors
+    assert fixture_z(scene, "washer")[1] == pytest.approx(0.85 * 2 + 0.01)
+    # a tall box is the pair: two units that together fill it
+    s = with_fixture(specs, "washer", desc="a washer and dryer tower", box={"size": [0.6, 0.6, 1.7]})
+    assert fixture_z(build_scene(s), "washer") == (0.0, pytest.approx(1.7 + 0.01))
+    # a plain washer is one unit
+    s = with_fixture(specs, "washer", desc="a washing machine")
+    assert len(find(build_scene(s), ref="washer")[0].pieces) == 2
+
+
+def test_a_shower_has_a_tray_and_a_glass_screen(scene):
+    tray, glass = fixture_z(scene, "shower", "tray"), find(scene, ref="shower", part="glass")
+    assert tray[1] == pytest.approx(0.05) and len(glass) == 1 and glass[0].glass
+    assert zrange(glass[0])[1] == pytest.approx(2.0)

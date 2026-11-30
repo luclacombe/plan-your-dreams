@@ -18,7 +18,7 @@ from shapely.ops import unary_union
 from plan_your_dreams import spec
 from plan_your_dreams.build import colors
 from plan_your_dreams.build.mesh import Mesh, frustum, prism, rounded
-from plan_your_dreams.build.shapes import DARK, GLASS, METAL, Piece, build_shape
+from plan_your_dreams.build.shapes import DARK, GLASS, METAL, VENT_Z, Piece, build_shape
 from plan_your_dreams.core import geom
 
 RGB = colors.RGB
@@ -540,6 +540,8 @@ class Builder:
         sources = [("plan", f) for f in [*self.plan["fixtures"], *self.plan.get("x_structure", [])]]
         sources += [("furnish", f) for f in self.furnish["items"]]
         heating = self.plan["storey"].get("heating")
+        mirrored = self.mirrored_basins()
+        defaults: dict[str, list[str]] = {}
         for spec_name, it in sources:
             room = self.rooms.get(it["room"])
             ceiling = room.get("ceiling_height", self.ceiling) if room else self.ceiling
@@ -554,7 +556,12 @@ class Builder:
             if kind not in spec.kinds():
                 self.warnings.append(f"{it['id']}: unknown kind {kind!r}, built as a plain box")
             info = geom.kind_info(kind)
-            shape = build_shape(kind, it["box"], it.get("parts"), it.get("desc"), self.materials.get(kind), ceiling)
+            opts = {"hung_default": self.site.get("dwelling") != "house", "mirror": it["id"] in mirrored}
+            shape = build_shape(
+                kind, it["box"], it.get("parts"), it.get("desc"), self.materials.get(kind), ceiling, opts
+            )
+            for d in shape.defaults:
+                defaults.setdefault(d, []).append(it["id"])
             for p in shape.missing:
                 self.warnings.append(f"{it['id']}: part {p!r} is not drawn by the {kind} shape")
             okind = CATEGORY_KIND.get(info["category"], "other")
@@ -574,6 +581,27 @@ class Builder:
                         pieces=pieces,
                     )
                 )
+
+        said = {
+            "toilet": "wall-hung (the plan gives no hint; the default for an apartment)",
+            "basin": "wall-hung (the plan gives no hint)",
+            "vent": f"wall-mounted at {VENT_Z} m (the plan gives no height)",
+        }
+        for what, ids in defaults.items():
+            self.warnings.append(f"{what} {', '.join(ids)}: built {said[what]}")
+
+    def mirrored_basins(self) -> set[str]:
+        """ids of the basins a mirror light serves: the nearest basin in the light's room, for each light."""
+        basins = [f for f in self.plan["fixtures"] if f["kind"] == "basin"]
+        out: set[str] = set()
+        for p in self.plan["points"]:
+            if p["kind"] != "wall_light" or "mirror" not in (p.get("serves") or "").lower():
+                continue
+            room = p.get("room") or geom.room_at(self.plan, tuple(p["at"]), self.polys, tol=0.1)
+            near = [b for b in basins if b["room"] == room] or basins
+            if near:
+                out.add(min(near, key=lambda b: math.dist(b["box"]["at"], p["at"]))["id"])
+        return out
 
     def point_lights(self) -> None:
         for p in self.plan["points"]:
@@ -603,7 +631,8 @@ class Builder:
                     z - 0.1,
                     z + 0.1,
                 )
-                self.add(Obj("plan", p["id"], "light", f"wall light {p['id']}", room=room, pieces=[Piece(m, METAL)]))
+                lamp = (0.9, 0.89, 0.85) if "mirror" in (p.get("serves") or "").lower() else METAL
+                self.add(Obj("plan", p["id"], "light", f"wall light {p['id']}", room=room, pieces=[Piece(m, lamp)]))
 
     # ---- context
     def footprint(self, outdoor: bool = False) -> Polygon | MultiPolygon:
