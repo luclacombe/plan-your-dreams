@@ -58,15 +58,19 @@ class Scene:
     plan: dict[str, Any] = field(default_factory=dict)
     site: dict[str, Any] = field(default_factory=dict)
 
-    def entry(self, it: Item) -> dict[str, Any]:
-        if it.spec == "furnish":
-            return next((x for x in self.furnish.get("items", []) if x["id"] == it.ref), {})
-        if it.spec == "plan":
+    def entry_of(self, spec: str, ref: str | None) -> dict[str, Any]:
+        """the spec-file entry behind an object (by its `spec` and `ref` in objects.json), {} when there is none."""
+        if spec == "furnish":
+            return next((x for x in self.furnish.get("items", []) if x["id"] == ref), {})
+        if spec == "plan":
             for key in ("fixtures", "openings", "rooms", "walls"):
-                e = next((x for x in self.plan.get(key, []) if x["id"] == it.ref), None)
+                e = next((x for x in self.plan.get(key, []) if x["id"] == ref), None)
                 if e:
                     return e
         return {}
+
+    def entry(self, it: Item) -> dict[str, Any]:
+        return self.entry_of(it.spec, it.ref)
 
     def room(self, rid: str | None) -> dict[str, Any]:
         return next((r for r in self.plan.get("rooms", []) if r["id"] == rid), {"id": rid, "kind": "other"})

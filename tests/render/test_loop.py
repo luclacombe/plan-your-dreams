@@ -183,6 +183,118 @@ def test_a_changed_prompt_moves_the_old_paints_aside(frun: Run, models: FakeMode
     assert (shot / "paints" / "v1-1.png").exists() and result(frun)["outcome"] == "pass"
 
 
+def _attempt(n: int, **kw: Any) -> dict[str, Any]:
+    return {"n": n, "kind": "paint", "x_status": "big", "framing": {"zoom": 0, "dx": 0, "dy": 0, "ok": True}} | kw
+
+
+def test_a_paint_that_was_never_judged_never_ranks_above_a_judged_one() -> None:
+    judged = _attempt(1, verdict=verdict(("major", "building", "added", "")), majors=3)
+    failed_framing = _attempt(2, verdict=None, majors=0, framing={"zoom": -12.0, "dx": 0, "dy": 0, "ok": False})
+    budget_stop = _attempt(3, verdict=None, majors=0)
+    assert max([failed_framing, judged], key=loop.rank) is judged
+    assert (
+        max([budget_stop, failed_framing], key=loop.rank) is budget_stop
+    )  # among unjudged, framing that held is better
+    assert max([failed_framing, budget_stop, judged], key=loop.rank) is judged
+
+
+def test_the_best_attempt_of_a_shot_is_a_judged_paint_even_if_a_failed_framing_paint_came_later(
+    frun: Run, models: FakeModels
+) -> None:
+    models.paints = ["ok", "ok", "zoomed", "zoomed", "zoomed", "zoomed"]
+    models.verdicts = [verdict(("major", "building", "added", ""))] * 2
+    stages.run_stage(frun, "render")
+    r = result(frun)
+    assert r["outcome"] == "needs_look" and len(r["attempts"]) == 6
+    assert r["chosen"] in ("paints/v1-1.png", "paints/v1-2.png")
+
+
+def test_a_failed_framing_check_says_what_failed(frun: Run, models: FakeModels) -> None:
+    models.paints = ["zoomed", "ok"]
+    models.verdicts = [verdict()]
+    stages.run_stage(frun, "render")
+    why = result(frun)["attempts"][0]["x_why"]
+    assert why.startswith("framing check failed: the paint is zoomed out ") and why.endswith("limit; not judged")
+
+
+def _two_views(tmp_path: Path) -> Run:
+    run = make_run(tmp_path, budget=3.0)
+    shots = read_json(run.path("shots.json"))
+    shots["shots"].append({**shots["shots"][0], "id": "second", "at": [3.1, 2.4]})
+    write_json(run.path("shots.json"), shots)
+    shutil.copytree(run.path("passes", SHOT), run.path("passes", "second"))
+    return run
+
+
+def _rebuild_like_blender(run: Run, moved: str | None = None, to: tuple[float, float] = (3.6, 2.4)) -> None:
+    """what a rebuild does to the passes: clay and lines differ in a few pixels in every view (not byte-identical),
+    and the moved shot's camera is new in its objects.json."""
+    from PIL import Image
+
+    for sid in (SHOT, "second"):
+        for name in ("clay.png", "lines.png"):
+            f = run.path("passes", sid, name)
+            im = Image.open(f).convert("RGB")
+            px = im.getpixel((5, 5))
+            im.putpixel((5, 5), (px[0] ^ 1, px[1], px[2]))
+            im.save(f)
+    if moved:
+        shots = read_json(run.path("shots.json"))
+        next(s for s in shots["shots"] if s["id"] == moved)["at"] = list(to)
+        write_json(run.path("shots.json"), shots)
+        meta = read_json(run.path("passes", moved, "objects.json"))
+        meta["camera"]["at"] = list(to)
+        write_json(run.path("passes", moved, "objects.json"), meta)
+
+
+def test_a_rebuild_that_changes_nothing_keeps_every_paint(tmp_path: Path, models: FakeModels) -> None:
+    run = _two_views(tmp_path)
+    models.verdicts = [verdict()] * 8
+    stages.run_stage(run, "render")
+    assert models.n_paints() == 4
+    _rebuild_like_blender(run)
+    stages.run_stage(run, "render", force=True)
+    assert models.n_paints() == 4 and not run.path("render", SHOT, "superseded").exists()
+
+
+def test_one_camera_edit_repaints_only_that_view(tmp_path: Path, models: FakeModels) -> None:
+    run = _two_views(tmp_path)
+    models.verdicts = [verdict()] * 8
+    stages.run_stage(run, "render")
+    kept = read_json(run.path("render", SHOT, "result.json"))
+    assert models.n_paints() == 4
+    _rebuild_like_blender(run, moved="second")
+    stages.run_stage(run, "render", force=True)
+    assert models.n_paints() == 6  # two paints for the edited view, none for the other
+    assert read_json(run.path("render", SHOT, "result.json")) == kept
+    assert not run.path("render", SHOT, "superseded").exists()
+    assert any(run.path("render", "second", "superseded").iterdir())
+
+
+def test_an_object_outside_a_view_does_not_repaint_it(tmp_path: Path, models: FakeModels) -> None:
+    run = _two_views(tmp_path)
+    models.verdicts = [verdict()] * 8
+    stages.run_stage(run, "render")
+    meta = read_json(run.path("passes", SHOT, "objects.json"))
+    meta["objects"].append(
+        {
+            **meta["objects"][0],
+            "key": 99,
+            "spec": "plan",
+            "ref": "elsewhere",
+            "bbox": [1.4, 0.2, 1.9, 0.6],
+            "center": [9, 9, 1],
+        }
+    )
+    write_json(run.path("passes", SHOT, "objects.json"), meta)
+    stages.run_stage(run, "render", force=True)
+    assert models.n_paints() == 4
+    meta["objects"][-1]["bbox"] = [0.4, 0.2, 0.9, 0.6]  # now it is in the frame
+    write_json(run.path("passes", SHOT, "objects.json"), meta)
+    stages.run_stage(run, "render", force=True)
+    assert models.n_paints() == 6
+
+
 # ---- money stops, judge errors, resume -----------------------------------------------------------------------------
 @pytest.fixture
 def tail_only(monkeypatch: pytest.MonkeyPatch) -> None:
