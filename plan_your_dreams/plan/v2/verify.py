@@ -52,14 +52,71 @@ cannot tell from the drawing, verdict "unsure" with one short question a person 
 Return only JSON: {{"fixes": [{{"diff": 1, "verdict": "real|not_real|unsure", "remove": [""], "add": {{"walls": [], \
 "doors": [], "windows": [], "columns": [], "beams": [], "shafts": []}}, "question": ""}}]}}"""
 
-VERIFY_SCHEMA = {
+_XY = {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2}
+_BOX = {"type": "array", "items": {"type": "number"}, "minItems": 4, "maxItems": 4}
+VERIFY_SCHEMA = {  # every field spelled out: structured output fills an object schema with no properties with {}
     "type": "object",
-    "properties": {"differences": {"type": "array", "items": {"type": "object"}}},
+    "properties": {
+        "differences": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "kind": {"type": "string", "enum": ["missing", "extra", "moved", "wrong_type"]},
+                    "element": {"type": "string", "enum": ELEMENTS},
+                    "at": _XY,
+                    "note": {"type": "string"},
+                },
+                "required": ["kind", "element", "at", "note"],
+            },
+        }
+    },
     "required": ["differences"],
 }
+_WALL = {
+    "type": "object",
+    "properties": {"a": _XY, "b": _XY, "thickness_px": {"type": "number"}, "type": {"type": "string"}},
+    "required": ["a", "b", "thickness_px"],
+}
+_DOOR = {
+    "type": "object",
+    "properties": {
+        "at": _XY,
+        "width_px": {"type": "number"},
+        "between": {"type": "array", "items": {"type": "string"}},
+        "kind": {"type": "string"},
+    },
+    "required": ["at", "width_px"],
+}
+_WINDOW = {"type": "object", "properties": {"a": _XY, "b": _XY, "room": {"type": "string"}}, "required": ["a", "b"]}
 REREAD_SCHEMA = {
     "type": "object",
-    "properties": {"fixes": {"type": "array", "items": {"type": "object"}}},
+    "properties": {
+        "fixes": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "diff": {"type": "integer"},
+                    "verdict": {"type": "string", "enum": ["real", "not_real", "unsure"]},
+                    "remove": {"type": "array", "items": {"type": "string"}},
+                    "add": {
+                        "type": "object",
+                        "properties": {
+                            "walls": {"type": "array", "items": _WALL},
+                            "doors": {"type": "array", "items": _DOOR},
+                            "windows": {"type": "array", "items": _WINDOW},
+                            "columns": {"type": "array", "items": _BOX},
+                            "beams": {"type": "array", "items": _BOX},
+                            "shafts": {"type": "array", "items": _BOX},
+                        },
+                    },
+                    "question": {"type": "string"},
+                },
+                "required": ["diff", "verdict"],
+            },
+        }
+    },
     "required": ["fixes"],
 }
 
