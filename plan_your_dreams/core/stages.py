@@ -8,6 +8,11 @@ and exposes:
     def outputs(run) -> list[str]     # files or folders it writes
     def run(run, **opts) -> None      # do the work; may raise TaskPending for host cards
 
+and, optionally:
+
+    def refresh(run, status) -> None  # redraw derived review files after the stage ran, was up to date or provided
+    def checkpoint_hint(run) -> str   # what to look at when guided mode pauses after this stage
+
 Core decides whether to run it (make-like: a stage that is done, whose inputs and outputs are unchanged, is up to
 date), records hashes, protects hand-edited outputs, and stops at guided-mode checkpoints. Stages never call each
 other; the only coupling is the files in the run folder.
@@ -38,8 +43,11 @@ CHECKPOINTS = {"guided": ("plan", "cameras"), "auto": ()}
 class Paused(Exception):
     """guided mode stopped after a checkpoint stage; check its output and run again to continue."""
 
-    def __init__(self, stage: str):
-        super().__init__(f"paused after '{stage}' for review: check its output, then run again to continue")
+    def __init__(self, stage: str, hint: str = ""):
+        super().__init__(
+            f"paused after '{stage}' for review: check its output, then run again to continue"
+            + (f"\n{hint}" if hint else "")
+        )
         self.stage = stage
 
 
@@ -63,6 +71,13 @@ def run_stage(run: Run, name: str, force: bool = False, partial: bool = False, *
     """returns 'ran', 'provided' or 'up to date'. partial=True for a run limited to part of the work
     (e.g. some shots): it is recorded as pending, so the next full run finishes the stage."""
     mod = module(name)
+    status = _run_stage(run, name, mod, force, partial, opts)
+    if refresh := getattr(mod, "refresh", None):  # derived review files (a picture) follow the files as they are now
+        refresh(run, status)
+    return status
+
+
+def _run_stage(run: Run, name: str, mod: ModuleType, force: bool, partial: bool, opts: dict[str, Any]) -> str:
     if not force and not partial and up_to_date(run, name, mod):
         return "up to date"
     with run.stage(name, mod.inputs(run), mod.outputs(run), force=force, partial=partial) as go:
@@ -95,5 +110,6 @@ def run_all(
             raise
         report(f"{name:8} {done[name]}")
         if done[name] == "ran" and name in pause and not only:
-            raise Paused(name)
+            hint = getattr(module(name), "checkpoint_hint", None)
+            raise Paused(name, hint(run) if hint else "")
     return done

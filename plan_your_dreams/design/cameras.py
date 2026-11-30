@@ -29,6 +29,7 @@ from plan_your_dreams.design.space import PASSAGES, Space, footprint, is_solid, 
 from plan_your_dreams.spec import checks
 
 NAME = "cameras"
+PICTURE = "work/cameras/cameras.png"  # the plan with the furniture and the numbered cameras, for the checkpoint
 
 LENSES = (16, 18, 20, 24)  # mm on a 36 mm sensor: 97, 91, 84 and 74 degrees across
 RESOLUTION = (1280, 720)
@@ -802,9 +803,35 @@ def run(run: Run, **opts: Any) -> None:
     if errs:  # the planner must never write a camera its own checks reject
         raise spec.SpecError("shots.json", errs)
     run.save("shots", doc)
-    overlay.render_topdown(plan, furnish, doc, run.path("work", "design", "topdown.png"), SENSOR)
     for s in skipped:
         print(f"cameras: no shot for {s['room']}: {s['reason']}", file=sys.stderr)
     for s in shots:
         for w in s["warnings"]:
             print(f"cameras: {s['id']}: {w}", file=sys.stderr)
+
+
+# ---- the picture of the cameras (the guided checkpoint) ----------------------------------------------------------
+def refresh(run: Run, status: str = "") -> None:
+    """redraw the camera picture from the shots.json that is there now. It runs every time the stage is asked for
+    (ran, up to date or provided), because shots.json is often edited by hand after the stage ran: the picture must
+    show the cameras that will render, not the ones the planner wrote. Free: no model, no Blender."""
+    if not (run.exists("shots") and run.exists("plan")):
+        return
+    try:
+        shots = run.load("shots")
+        furnish = run.load("furnish") if run.exists("furnish") else None
+        overlay.render_topdown(run.load("plan"), furnish, shots, run.path(PICTURE), shots.get("sensor_mm", SENSOR))
+    except (spec.SpecError, KeyError, ValueError, TypeError) as e:
+        print(f"cameras: could not draw {PICTURE}: {e}", file=sys.stderr)
+        return
+    if status in ("ran", "provided"):
+        print(f"cameras: the cameras are in shots.json at the run root; the picture of them is {PICTURE}")
+
+
+def checkpoint_hint(run: Run) -> str:
+    """what a person or agent needs at the guided checkpoint after this stage."""
+    return (
+        f"The cameras are in {run.path('shots.json')} (shots.json at the run root; edit it to move, add or remove a "
+        f"view). The picture of them, numbered like the views in the report, is {run.path(PICTURE)}. After editing "
+        f"shots.json, run `dreams cameras {run.dir}` to redraw the picture."
+    )

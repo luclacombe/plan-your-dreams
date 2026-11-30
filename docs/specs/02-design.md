@@ -12,8 +12,11 @@ cameras go. Two stages (interface in `core/stages.py`):
   `dreams cameras <run> [--shots FILE]`. User-directed cameras are kept as given.
 
 Options become input files so reruns stay make-like: `--style` writes a `style: NAME` line into `input/brief.md`,
-and `--shots` copies the file to `input/shots.json`, which the cameras stage reads. Diagnostics (the top-down
-review image) go to `work/design/`.
+and `--shots` copies the file to `input/shots.json`, which the cameras stage reads. Diagnostics go to `work/`:
+`work/design/topdown.png` (furniture, no cameras) and `work/cameras/cameras.png` (furniture and the cameras, numbered
+like the views in the report). The camera picture is redrawn from the `shots.json` that is there every time the
+stage is asked for (ran, up to date or provided), so a hand edit of `shots.json` shows after `dreams cameras <run>`;
+the stage output and the guided pause after `cameras` say where `shots.json` (the run root) and the picture are.
 
 ## Layers
 

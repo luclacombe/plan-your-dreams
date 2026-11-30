@@ -205,9 +205,38 @@ def test_stage_writes_shots_and_a_review_image(make_run: Any) -> None:
     design_and_cameras(run)
     shots = run.load("shots")
     assert {s["room"] for s in shots["shots"]} == {r["id"] for r in load_plan("railway")["rooms"]}
-    img = Image.open(run.path("work", "design", "topdown.png"))
+    img = Image.open(run.path(C.PICTURE))  # the plan with the numbered cameras, for the guided checkpoint
     assert img.width > 300 and img.height > 300
+    assert run.path("work", "design", "topdown.png").exists()  # the design stage's own picture, furniture only
     assert stages.run_stage(run, "cameras") == "up to date"
+
+
+def test_the_camera_picture_is_redrawn_when_shots_json_is_edited(make_run: Any, capsys: Any) -> None:
+    run = make_run("studio")
+    design_and_cameras(run)
+    assert "shots.json at the run root" in capsys.readouterr().out
+    before = run.path(C.PICTURE).read_bytes()
+    assert stages.run_stage(run, "cameras") == "up to date" and run.path(C.PICTURE).read_bytes() == before
+    shots = run.load("shots")
+    shots["shots"][0]["heading"] += 40
+    shots["shots"][0]["at"] = [shots["shots"][0]["at"][0] + 0.3, shots["shots"][0]["at"][1]]
+    shots["shots"].append({**shots["shots"][0], "id": "extra"})
+    run.path("shots.json").write_text(json.dumps(shots), encoding="utf-8")  # a hand edit
+    assert stages.run_stage(run, "cameras") == "provided"  # kept as the person's
+    assert run.path(C.PICTURE).read_bytes() != before
+
+
+def test_guided_checkpoint_after_cameras_says_where_the_cameras_and_their_picture_are(make_run: Any) -> None:
+    run = make_run("studio")
+    info = run.info
+    info["mode"] = "guided"
+    run.save("run.json", info)
+    with pytest.raises(stages.Paused) as e:
+        stages.run_all(run, until="cameras", report=lambda _: None)
+    msg = str(e.value)
+    assert e.value.stage == "cameras" and "paused after 'cameras'" in msg
+    assert str(run.path("shots.json")) in msg and str(run.path(C.PICTURE)) in msg and "dreams cameras" in msg
+    assert run.path(C.PICTURE).exists()
 
 
 def test_user_directed_shots_are_kept_as_given_with_warnings(make_run: Any) -> None:
