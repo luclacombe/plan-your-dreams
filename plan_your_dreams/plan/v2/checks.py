@@ -1,4 +1,4 @@
-"""Plausibility checks on a measured reading: rules a home obeys, each one an error the 29 Nov test let through.
+"""Plausibility checks on a measured reading: rules a home obeys, each one an error a model read has let through.
 
 Consistency checks (the schema, `plan_errors`) passed 100 doors in a one-bedroom flat; these ask whether the plan
 could be a real home. A check never invents geometry. It may fix what is certain (a door's kind), hold back an

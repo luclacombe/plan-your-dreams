@@ -321,7 +321,7 @@ def test_the_build_check_passes_on_the_sample_and_catches_what_is_missing(specs,
 
 
 def test_a_camera_edit_re_renders_only_that_shot(tmp_path, monkeypatch) -> None:
-    """finding 26: the build keys each shot on its scene entry and the shared scene; unchanged shots keep passes."""
+    """the build keys each shot on its scene entry and the shared scene; unchanged shots keep passes."""
     from PIL import Image
 
     from plan_your_dreams.build import post as bpost

@@ -227,8 +227,9 @@ def _summary(rows: dict[str, dict[str, dict]], order: list[str]) -> dict[str, An
 
 def real_eval(run: Run, items: list[dict[str, Any]], verify: bool = False) -> tuple[dict[str, Any], dict[str, str]]:
     """reader v2 on real sheets, scored after each step. Items as `real_items` gives them: {name, png, truth (a
-    truth file), text, legend, replay}. An adapter outside the repo may give `truth_px` (a realscore px plan) in place
-    of `truth`, with `annotated`, `region` (the scored box, page px) and `groups` (fixture groups scored)."""
+    truth file), text, legend, replay}. Your own adapter, kept outside the repo, may give `truth_px` (a realscore px
+    plan) in place of `truth`, with `annotated`, `region` (the scored box, page px) and `groups` (fixture groups
+    scored)."""
     from plan_your_dreams.plan.v2 import pipeline as P2
     from plan_your_dreams.plan.v2 import read as RD
 
@@ -239,7 +240,7 @@ def real_eval(run: Run, items: list[dict[str, Any]], verify: bool = False) -> tu
         name = _slug(it["name"])
         work = f"work/plan/{name}"
         tfile = it.get("truth") or {}
-        truth = it.get("truth_px") or RS.from_truth(tfile)  # truth_px: a px plan given directly (private adapter)
+        truth = it.get("truth_px") or RS.from_truth(tfile)  # truth_px: a px plan given directly (an adapter)
         ann = it.get("annotated", tfile.get("annotated"))
         groups = it.get("groups") or tfile.get("fixture_groups")
         text = RD.load_text_layer(it.get("text"))

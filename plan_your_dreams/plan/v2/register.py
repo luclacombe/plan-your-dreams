@@ -13,7 +13,7 @@ positions loosely (5-15 cm off), sometimes in a frame of its own (0-1000). Code 
 5. scale: from printed dimensions (the PDF text layer, or dimensions the model read) matched to wall spans, else
    from printed room areas against the rebuilt rooms, else the model's own estimate, in that order.
 
-All in image pixels (x right, y down), on a copy of the reading: the probe's JSON shape (prompt.py).
+All in image pixels (x right, y down), on a copy of the reading: the JSON shape of the read prompt (`v2/read.py`).
 """
 
 from __future__ import annotations

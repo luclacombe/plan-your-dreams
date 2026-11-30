@@ -7,7 +7,7 @@ LICENSE says CC BY-NC 4.0; the stricter Zenodo terms are the ones followed here.
 The archive is 5.5 GB; only its zip directory and the chosen plans are read, with HTTP range requests. Two splits
 are pinned by name in `heldout_manifest.json` (`splits`), with the sha256 of every file:
 
-- `dev` (30 plans): for tuning. The three plans the 29 Nov model probe read (2014, 22, 2504) are here, because
+- `dev` (30 plans): for tuning. The three plans the first model probe read (2014, 22, 2504) are here, because
   development uses those readings; the rest are the first plans of the dataset's own val split.
 - `heldout` (20 plans): never tuned on. The first plans of the dataset's own test split, minus those three.
 

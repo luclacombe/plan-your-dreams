@@ -1,6 +1,6 @@
 """Score a plan reading against real-drawing truth, element by element, in the drawing's own pixels.
 
-The metrics are the 29 Nov 2026 model probe's, so numbers compare with it:
+The metrics are those of the first model probe, so numbers compare with it:
 
 - walls: precision and recall of the wall footprints at 15 cm (and at 5 cm, which shows positional accuracy);
 - rooms: for every true room, the best polygon IoU among the read rooms (mean), and the share above 0.5;
@@ -35,7 +35,7 @@ DOORS = {"door", "front_door", "double_door", "sliding_door", "glass_door", "ope
 ALL = ["walls", "doors", "windows", "rooms", "columns", "beams", "shafts", "lowered", "fixtures", "lights"]
 CC_GROUPS = ["toilet", "sink", "shower", "bathtub", "kitchen", "hob", "fridge", "laundry", "dishwasher", "fireplace"]
 
-# the eval gate (PLAN_READING_V2 section 4): no end-to-end claim until the real set passes
+# the eval gate (docs/specs/01-plan-reading.md, Evaluation): no end-to-end claim until the real set passes
 GATES = {
     "wall_precision": 0.95,
     "wall_recall": 0.95,

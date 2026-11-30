@@ -1,6 +1,6 @@
 """Read: one task card (role `plan_reader`) asks a strong vision model for the whole plan as structure.
 
-The prompt is the one the 29 Nov 2026 probe measured (generic: any architect's sale plan, not tuned to one), with a
+The prompt is the one the first model probe measured (generic: any architect's sale plan, not tuned to one), with a
 few fields appended that later steps use (heating, ceiling height, printed dimensions with their ends, what a light
 serves, which elements the model is unsure of). Inputs: the drawing, the same with a labelled coordinate grid, the
 sheet's legend when there is one, and the PDF text layer when there is one (exact positions of every text item).

@@ -1,6 +1,7 @@
-"""Build check (design section 3.8): the built scene, seen from above, compared with plan.json by code.
+"""Build check (docs/specs/03-builder.md): the built scene, seen from above, compared with plan.json by code.
 
- This check reads the geometry layer's objects
+Looking at paints alone cannot tell whether the 3D model matches the plan: a missing wall, a door without its frame
+or a column that was never built still renders as a plausible picture. This check reads the geometry layer's objects
 (the same ones Blender instantiates) and asks, element by element: is every wall built where the plan has it and
 nothing where it has none; does every door and window have its frame (and a window its glass); is every fixture and
 piece of structure built on its footprint and at its height (columns floor to ceiling, beams at the ceiling,

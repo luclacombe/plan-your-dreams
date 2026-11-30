@@ -1,4 +1,4 @@
-"""The confirm step: one static check page a person can actually check (design section 3.7).
+"""The confirm step: one static check page a person can actually check (docs/specs/01-plan-reading.md, Confirm).
 
 The dense overlay of reader v1 drew the reading on top of the drawing, where junk lines sit on real ink and look
 right. The check page puts the original and a clean redraw of plan.json side by side, at the same scale, with every

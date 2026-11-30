@@ -68,7 +68,8 @@ every fixture and piece of structure on its footprint and at its height (columns
 under the ceiling, railings low); every room with its floor and, indoors, its ceiling at the room's height; every
 light point built; no built object that refers to nothing in plan.json. It writes `work/build/check.json`,
 `check.md` and `topview.png` (the built scene from above with the plan's walls outlined) and prints the mismatches;
-they are reported, not fatal. 
+they are reported, not fatal. It exists because paints alone cannot show that the model matches the plan: a missing
+wall, a door without its frame or a column that was never built still renders as a plausible picture.
 - Object identity is `(spec, ref, kind, part, side, seg, opening)` and must be unique (`checks.objects_errors`).
 
 ## Passes

@@ -60,8 +60,9 @@ door-width estimate and flag it in `unknowns` and the report. The method used is
 
 Reader v1 finds walls with raster code and asks a model only for text and symbols; on real drawings (double-line
 walls, hatching, furniture) the raster step fails (held-out walls 0.74 / 0.72 precision / recall, room IoU 0.14,
-570 invented windows). The 29 Nov probe showed a strong vision model reads the whole plan well, with errors code can
-check. Reader v2 (`plan/v2/`) is: the model reads, code registers and measures, rules check, a second model verifies,
+570 invented windows). An early probe (one vision-model read of whole sheets, with the prompt now in
+`plan/v2/read.py`) showed a strong vision model reads the whole plan well, with errors code can check. Reader v2
+(`plan/v2/`) is: the model reads, code registers and measures, rules check, a second model verifies,
 and what stays unsure becomes a question.
 
 | Step | Module | What |
@@ -124,7 +125,7 @@ code applied it.
   val-split sheets) and `heldout` (20 sheets, the first test-split sheets, never tuned on). Truth: walls, openings
   with the rooms they join, rooms, columns and fixed furniture as fixtures. CubiCasa splits open-plan spaces at lines
   nobody drew, so `room_iou_merged` also scores the union of truth rooms one read room covers.
-- Real plans of other people are never committed; private checks happen outside the repository.
+- Real plans of other people are never committed; score your own plans outside the repository.
 
 ## Evaluation
 
@@ -139,12 +140,12 @@ dev set, then one held-out measurement; fix only failures that repeat.
 Real plans (`plan/realscore.py`, the probe's metrics): walls within 15 cm (precision and recall of the wall raster,
 also at 5 cm), room IoU, doors within 0.5 m and whether they join the right rooms, glazing found along the truth
 windows, invented windows (away from exterior walls), columns, shafts, beams, lowered ceilings, fixtures by group,
-light points, scale error. The gate (PLAN_READING_V2 section 4) is walls 0.95 / 0.95, doors 0.9 / 0.9 (after the
+light points, scale error. The gate (`realscore.GATES`) is walls 0.95 / 0.95, doors 0.9 / 0.9 (after the
 confirm step), room IoU 0.9, no invented window, every column and shaft. `plan-real` scores reader v2 after every
 step (read, frame, walls, openings, rooms, checked, plan, confirmed), `plan-real-verified` adds the verify step, and
 `plan-real-v1` scores reader v1 the same way. `confirmed` is plan.json after a simulated user answers the door
 and window questions truthfully from the truth (a held door within 0.5 m of a true door is confirmed, a proposed
-removal of one is refused; glazing within 0.3 m); every other question keeps its default. Results record the executor each role ran on. A private plan is
+removal of one is refused; glazing within 0.3 m); every other question keeps its default. Results record the executor each role ran on. Your own plans can be
 scored by an adapter outside the repository with the same code (`real_eval` accepts a px truth and a scored region).
 
 Held-out, 20 sheets, 30 Nov 2026 (after phase B1: results `plan-real/2026-11-30T013520Z.json` and

@@ -445,7 +445,7 @@ def _trim_windows(plan: dict) -> None:
 
 def _kitchen_runs(plan: dict, b: tuple[float, float, float, float]) -> list[tuple[float, float, float, float]]:
     """a kitchen read as one box: the runs along the walls it stands against. An L-shaped kitchen drawn as one
-    outline comes back as its bounding box; built whole it fills the corner of the room solid (29 Nov test)."""
+    outline comes back as its bounding box; built whole it fills the corner of the room solid."""
     x0, y0, x1, y1 = b
     D = KITCHEN_DEPTH
     if min(x1 - x0, y1 - y0) <= D + 0.3:
