@@ -82,3 +82,49 @@ def test_surface_lookup_order(sample: dict) -> None:
     assert geom.surface(style, {"id": "bath2", "kind": "bathroom"}, "wall") == "tile"
     assert geom.surface(style, {"id": "living", "kind": "living"}, "wall") == "white"
     assert geom.surface(style, {"id": "living", "kind": "living"}, "floor") is None
+
+
+# ---- outdoor floors ------------------------------------------------------------------------------------------------
+STYLE = {
+    "surfaces": {"wall": "white", "floor": "light oak boards", "ceiling": "plaster"},
+    "by_kind": {"balcony": {"floor": "grey concrete tiles"}, "bathroom": {"floor": "dark tiles"}},
+}
+
+
+def floor_of(kind: str, name: str, style: dict | None = None, **extra: object) -> str | None:
+    room = {"id": name.lower().replace(" ", "_"), "kind": kind, "name": name, **extra}
+    return geom.surface(style or STYLE, room, "floor")
+
+
+def test_an_outdoor_room_never_gets_the_interior_floor() -> None:
+    for kind in ("balcony", "terrace", "loggia", "garden"):
+        assert "oak" not in floor_of(kind, kind.title())
+    assert "oak" not in floor_of("other", "Yard", outdoor=True)  # any outdoor room, whatever the reader called it
+    assert floor_of("bedroom", "Bedroom") == "light oak boards"  # indoors nothing changed
+    assert floor_of("bathroom", "Bathroom") == "dark tiles"
+
+
+def test_a_green_roof_gets_a_planted_surface_whatever_kind_it_was_read_as() -> None:
+    for kind, name in (("garden", "Roof"), ("terrace", "Green roof"), ("other", "roof garden")):
+        assert floor_of(kind, name, outdoor=True) == geom.PLANTED_FLOOR, name
+    assert "green roof" in geom.PLANTED_FLOOR and "low" in geom.PLANTED_FLOOR
+    assert floor_of("terrace", "Gravel strip") == geom.GRAVEL_FLOOR
+    assert floor_of("garden", "Garden") == geom.LAWN_FLOOR
+    assert floor_of("terrace", "Back terrace") == geom.HARD_FLOOR  # no style text for the kind: a hard outdoor floor
+
+
+def test_the_styles_outdoor_text_wins_over_the_default_and_the_room_wins_over_the_style() -> None:
+    assert floor_of("balcony", "Balcony") == "grey concrete tiles"
+    assert floor_of("balcony", "Gravel balcony") == geom.GRAVEL_FLOOR  # the room's own name says what it is
+    by_room = {**STYLE, "by_room": {"roof_2": {"floor": "thick moss and succulents"}}}
+    assert floor_of("garden", "Roof 2", by_room) == "thick moss and succulents"
+    assert geom.surface(STYLE, {"id": "g", "kind": "garden", "name": "Garden"}, "wall") == "white"  # only floors change
+
+
+def test_only_a_planted_outdoor_room_is_planted() -> None:
+    assert geom.is_planted({"id": "roof_2", "kind": "garden", "name": "Roof 2"})
+    assert not geom.is_planted({"id": "balcony", "kind": "balcony", "name": "Balcony"})
+    assert not geom.is_planted({"id": "green_room", "kind": "bedroom", "name": "Green room"})
+    assert geom.is_outdoor({"id": "x", "kind": "other", "outdoor": True}) and not geom.is_outdoor(
+        {"id": "x", "kind": "hall"}
+    )

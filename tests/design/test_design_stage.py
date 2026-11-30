@@ -249,6 +249,22 @@ def test_style_answers_are_checked(make_run: Any, fake: FakeOpenRouter, patch: d
     validate_all(run)
 
 
+def test_an_outdoor_room_cannot_be_given_the_interior_floor_by_the_designer(
+    make_run: Any, fake: FakeOpenRouter
+) -> None:
+    run = make_run("railway", brief="Warm and calm, please.")
+    indoor = presets.preset("warm-modern")["surfaces"]["floor"]
+    fake.replies += [
+        json.dumps(look(by_room={"balcony": {"floor": indoor}})),
+        json.dumps(look(by_room={"balcony": {"floor": "pale grey gravel"}})),
+        json.dumps(edits()),
+    ]
+    stages.run_stage(run, "design")
+    assert "cannot have the interior floor" in fake.requests[1]["messages"][-1]["content"][-1]["text"]
+    assert run.load("style")["by_room"]["balcony"]["floor"] == "pale grey gravel"
+    validate_all(run)
+
+
 def test_site_neighbours_must_stand_outside_the_plan(make_run: Any, fake: FakeOpenRouter) -> None:
     run = make_run("studio", brief="Next to a tall building.")
     bad = look()

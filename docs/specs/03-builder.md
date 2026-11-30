@@ -53,6 +53,13 @@ Three layers, so most of the code is testable without Blender:
   outdoor side start at that level. A `railing` wall is a glass balustrade (metal bars when `materials.railing`
   says metal) between posts with a handrail, at the wall's height (about 1.0-1.2 m); a railing 1.5 m or taller (or
   with `x_screen`) is a frosted privacy screen (about 1.8 m). A parapet or low wall is a wall with a coping slab.
+  An outdoor floor never takes the home's interior floor colour: `geom.surface` gives it the style's `by_room` text,
+  else what the room's name says it is (a green roof (or a garden on a roof) is a low planted green surface, a gravel strip is grey
+  gravel, a lawn is green), else the style's `by_kind` text, else by kind (garden: lawn; anything else: light grey
+  concrete tiles).
+- Structure the plan lists twice (a column, shaft or beam of the same kind and height whose footprint lies inside
+  another's) is built once, as the larger one; `scene.merged` says which, and the build check lists it under "built
+  once" and in its notes instead of reporting it as unbuilt.
 - Indoor area inside the outer walls that no room covers (`scene.unassigned_areas`) gets a bare floor and ceiling
   (`spec` context, `ref` `unassigned<i>`), so the model has no hole; the build check reports it.
 - Structure: columns and shafts as boxes from the floor to the ceiling; beams under the ceiling, their depth from

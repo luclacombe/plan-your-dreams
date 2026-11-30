@@ -38,6 +38,8 @@ PRESETS: dict[str, dict[str, Any]] = {
             "toilet": {"wall": "large pale grey matte wall tiles", "floor": "dark grey matte floor tiles"},
             "balcony": {"floor": "light grey concrete tiles"},
             "terrace": {"floor": "light grey concrete tiles"},
+            "loggia": {"floor": "light grey concrete tiles"},
+            "garden": {"floor": "short green lawn with low planting"},
         },
         "materials": {
             "kitchen_run": "flat light-oak fronts and a white quartz worktop",
@@ -89,6 +91,8 @@ PRESETS: dict[str, dict[str, Any]] = {
             "toilet": {"wall": "white glossy metro tiles", "floor": "light grey small hexagon floor tiles"},
             "balcony": {"floor": "pale wooden decking"},
             "terrace": {"floor": "pale wooden decking"},
+            "loggia": {"floor": "pale wooden decking"},
+            "garden": {"floor": "short green lawn with low planting"},
         },
         "materials": {
             "kitchen_run": "white flat fronts and a pale birch worktop",
@@ -144,6 +148,8 @@ PRESETS: dict[str, dict[str, Any]] = {
             "toilet": {"wall": "dark grey zellige-style wall tiles", "floor": "black matte floor tiles"},
             "balcony": {"floor": "dark grey concrete tiles"},
             "terrace": {"floor": "dark grey concrete tiles"},
+            "loggia": {"floor": "dark grey concrete tiles"},
+            "garden": {"floor": "short green lawn with low planting"},
         },
         "materials": {
             "kitchen_run": "matte black fronts and a stainless steel worktop",

@@ -12,7 +12,7 @@ import json
 import pytest
 from shapely.geometry import Polygon
 
-from plan_your_dreams.build import check
+from plan_your_dreams.build import check, colors
 from plan_your_dreams.build.scene import GROUND_GAP, OUTDOOR_STEP, Obj, build_scene
 from plan_your_dreams.core import geom
 from tests.conftest import FIXTURES
@@ -447,3 +447,27 @@ def test_structure_that_only_overlaps_or_differs_is_all_built(specs):
     sc = build_scene(s)
     assert sc.merged == {} and all(find(sc, ref=r) for r in ("big", "poking_out", "a_column"))
     assert checked(s, sc)["built_once"] == []
+
+
+# ---- 9. outdoor floors ----------------------------------------------------------------------------------------------
+def floor_colour(scene, room: str) -> tuple:
+    (o,) = [o for o in scene.objects if o.kind == "floor" and o.ref == room]
+    return o.pieces[0].color
+
+
+def test_a_green_roof_is_floored_green_not_with_the_interior_oak(specs):
+    s = copy.deepcopy(specs)
+    next(r for r in s["plan"]["rooms"] if r["id"] == "balcony").update(kind="garden", name="Green roof")
+    sc = build_scene(s)
+    r, g, b = floor_colour(sc, "balcony")
+    assert g > r and g > b, (r, g, b)  # green
+    assert floor_colour(sc, "bedroom") != floor_colour(sc, "balcony")
+
+
+def test_an_outdoor_room_of_an_unknown_kind_gets_an_outdoor_floor(specs):
+    s = copy.deepcopy(specs)
+    s["style"]["by_kind"] = {}
+    next(r for r in s["plan"]["rooms"] if r["id"] == "balcony").update(kind="other", outdoor=True, name="Yard")
+    sc = build_scene(s)
+    assert floor_colour(sc, "balcony") != floor_colour(sc, "bedroom")  # the oak of the rooms inside
+    assert floor_colour(sc, "balcony") == pytest.approx(colors.parse(geom.HARD_FLOOR)[0])  # light grey concrete tiles

@@ -60,6 +60,10 @@ def item_problems(space: Space, item: dict, others: list[dict], clear: bool = Tr
     room = space.rooms[item["room"]]
     errs: list[str] = []
     fp = footprint(item)
+    if geom.is_planted(room) and geom.kind_info(item["kind"])["category"] in ("furniture", "outdoor"):
+        errs.append(
+            f"item {item['id']} ({item['kind']}): room {room['id']} is planted (a green roof): no furniture on it"
+        )
     if not space.polys[room["id"]].buffer(0.06).contains(fp):
         errs.append(f"item {item['id']}: footprint leaves room {room['id']}")
     for o in others:

@@ -28,6 +28,12 @@ SILL_DEFAULT = {"window": 0.9}  # every other opening kind starts at the floor
 HEIGHT_DEFAULT = {"window": 1.2}  # m: an opening the plan gives no height for; every other kind is a door, 2.1 m
 DOOR_HEIGHT = 2.1  # m, and never above the storey's ceiling less its sill
 FULL_GLASS_SILL = 0.10  # m: full-height glazing has a frame under it, not glass down to the floor
+OUTDOOR_KINDS = (
+    "balcony",
+    "terrace",
+    "loggia",
+    "garden",
+)  # room kinds that are outdoors unless the plan says otherwise
 FULL_GLASS_HEAD_GAP = 0.25  # m: ... and a frame and header between its head and the ceiling (never below a door)
 
 
@@ -219,7 +225,7 @@ def normalize(
             o.setdefault("sill", SILL_DEFAULT.get(o["kind"], 0.0))
             o.setdefault("height", min(HEIGHT_DEFAULT.get(o["kind"], DOOR_HEIGHT), max(ceiling - o["sill"], 0.1)))
         for r in p["rooms"]:
-            r.setdefault("outdoor", r["kind"] in ("balcony", "terrace", "loggia", "garden"))
+            r.setdefault("outdoor", r["kind"] in OUTDOOR_KINDS)
             if not r["outdoor"]:
                 r.setdefault("ceiling_height", ceiling)
         for f in p.get("fixtures", []):
@@ -274,13 +280,64 @@ def kind_info(kind: str) -> dict[str, Any]:
     return kinds().get(kind, kinds()["other"])
 
 
+# ---- outdoor floors --------------------------------------------------------------------------------------------------
+# An outdoor room never takes the home's interior floor. Its floor comes from the style (by_room, then by_kind) and,
+# when the style says nothing, from here: first what the room's own name says it is (a green roof, a gravel strip, a
+# lawn), then its kind. Matching is on the room's name and id, whole words, so "gravel" never makes a balcony gravel.
+PLANTED_FLOOR = "low planted green roof: a dense carpet of small succulent plants in muted green"
+GRAVEL_FLOOR = "loose pale grey gravel"
+LAWN_FLOOR = "short green lawn with low planting"
+HARD_FLOOR = "light grey concrete tiles"
+OUTDOOR_FLOOR_WORDS: tuple[tuple[frozenset[str], str], ...] = (
+    (frozenset({"succulent", "succulents", "greenroof", "planted", "planting", "vegetated"}), PLANTED_FLOOR),
+    (frozenset({"gravel", "shingle", "pebbles", "pebble", "ballast"}), GRAVEL_FLOOR),
+    (frozenset({"lawn", "grass", "meadow"}), LAWN_FLOOR),
+)
+OUTDOOR_FLOOR_BY_KIND = {"garden": LAWN_FLOOR}  # every other outdoor kind: HARD_FLOOR
+PLANTED_PHRASES = ("green roof", "living roof", "roof garden")
+
+
+def is_outdoor(room: dict) -> bool:
+    return bool(room.get("outdoor")) or room.get("kind") in OUTDOOR_KINDS
+
+
+def _room_words(room: dict) -> tuple[str, set[str]]:
+    text = " ".join(str(room.get(k) or "") for k in ("name", "id")).lower().replace("_", " ").replace("-", " ")
+    return text, set(text.split())
+
+
+def named_floor(room: dict) -> str | None:
+    """the outdoor floor a room's own name asks for (a green roof, a gravel strip, a lawn), or None."""
+    text, words = _room_words(room)
+    if any(p in text for p in PLANTED_PHRASES) or (room.get("kind") == "garden" and "roof" in words):
+        return PLANTED_FLOOR  # a garden on a roof is a green roof
+    return next((floor for keys, floor in OUTDOOR_FLOOR_WORDS if words & keys), None)
+
+
+def outdoor_floor(room: dict) -> str:
+    """the floor text of an outdoor room when the style gives none: what its name says it is, else by kind."""
+    return named_floor(room) or OUTDOOR_FLOOR_BY_KIND.get(room.get("kind", ""), HARD_FLOOR)
+
+
+def is_planted(room: dict) -> bool:
+    """an outdoor room whose floor is planting (a green roof): nobody stands furniture on it."""
+    return is_outdoor(room) and named_floor(room) == PLANTED_FLOOR
+
+
 def surface(style: dict, room: dict, which: str) -> str | None:
-    """the style text for a room's wall, floor or ceiling: by room id, then by room kind, then the default."""
-    for layer in (
-        style.get("by_room", {}).get(room["id"]),
-        style.get("by_kind", {}).get(room["kind"]),
-        style.get("surfaces"),
-    ):
-        if layer and layer.get(which):
-            return layer[which]
-    return None
+    """the style text for a room's wall, floor or ceiling: by room id, then by room kind, then the default. An outdoor
+    room's floor never falls back to the default (interior) floor: the room's own name (a green roof, a gravel strip)
+    decides before the style's text for its kind, and `outdoor_floor` gives the answer when the style has none."""
+    outdoor = which == "floor" and is_outdoor(room)
+    by_room = style.get("by_room", {}).get(room["id"])
+    if by_room and by_room.get(which):
+        return by_room[which]
+    if outdoor and (named := named_floor(room)):
+        return named  # the room says what it is
+    by_kind = style.get("by_kind", {}).get(room["kind"])
+    if by_kind and by_kind.get(which):
+        return by_kind[which]
+    if outdoor:
+        return outdoor_floor(room)
+    default = style.get("surfaces")
+    return default[which] if default and default.get(which) else None

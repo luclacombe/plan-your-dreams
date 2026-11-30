@@ -53,6 +53,9 @@ WORDS: dict[str, RGB] = {
     "sage": (0.55, 0.62, 0.50),
     "green": (0.30, 0.48, 0.28),
     "olive": (0.45, 0.46, 0.25),
+    "succulent": (0.46, 0.52, 0.32),  # a green roof: muted green with a hint of red-brown
+    "lawn": (0.34, 0.50, 0.26),
+    "grass": (0.34, 0.50, 0.26),
     "blue": (0.28, 0.42, 0.62),
     "navy": (0.10, 0.15, 0.32),
     "teal": (0.15, 0.45, 0.46),

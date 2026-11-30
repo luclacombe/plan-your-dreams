@@ -34,7 +34,11 @@ extra context never changes the plan reading. Guided mode pauses after `plan` (c
   settled in the schema: `surfaces` (required default wall, floor and ceiling), `by_kind` (per room kind, for
   example bathrooms tiled), `by_room` (per room id, wins over `by_kind`), `materials` (per kind from `kinds.json`,
   plus door, window_frame and railing), `look` and `daylight` paragraphs for the render stage, and `refs` with the
-  kinds each reference image is for. `core.geom.surface` is the one lookup every stage uses.
+  kinds each reference image is for. `core.geom.surface` is the one lookup every stage uses. An outdoor room's floor
+  never falls back to `surfaces.floor` (the interior floor): the designer sets balcony, terrace and loggia floors in
+  `by_kind` and a garden, green roof or gravel strip in `by_room`; without that, `geom.surface` reads the
+  room's name (green roof, or a garden on a roof: low planted succulents; gravel; lawn) and then its kind. The design check refuses a `by_room`
+  outdoor floor equal to the interior floor, and a planted room (`geom.is_planted`) gets no furniture.
 - A brief adjusts the preset through one task card (role `designer`, output schema `spec.output_schema("style")`);
   the answer must pass the style schema and a check that every key it uses exists.
 
@@ -87,8 +91,12 @@ Planner:
    a camera. Rooms under 6 m2 use the small-room camera: lens 14 or 16 mm, placed in a corner or just inside a
    doorway (never mid-room), aimed across the longest diagonal, with the lens kept clear of fixtures and walls as far as
    the room allows. Record the score breakdown in `score`.
-   A camera whose view is mostly wall (half the view or more looks at a wall closer than 1 m) or shows under 30% of
-   the room's floor gets a warning, planned or hand-placed.
+   At that range a level frame at eye height holds only walls, so a small room's key items (fixtures) are scored at the
+   tilt that shows them (up to 36 degrees down, the smaller tilt wins a tie; it becomes the shot's `pitch`), the view
+   from the doorway looking in is a candidate even when a fixture stands beside the door (spots may squeeze to 0.1 m
+   from low fixtures), and one heading aims at the middle of the fixtures so that a wide lens takes them all in.
+   A camera whose view is mostly wall (half the view or more looks at a wall closer than 1 m, and fixtures are not
+   what shows) or shows under 30% of the room's floor gets a warning, planned or hand-placed.
 5. User-directed shots are copied unchanged and get `warnings` (for example "steep angle: less faithful").
 
 Not in v1: rescoring the chosen shots on their built ID pass and nudging the worst. It would loop cameras, build,

@@ -127,6 +127,10 @@ what the brief or the images give a reason to change; keep the rest of the prese
   * daylight: daytime light, ceiling lights off, lamps in view softly warm.
   * surfaces: default wall, floor and ceiling text. by_kind: overrides per room kind (bathrooms tiled, for example).
     by_room: overrides per room id. Use only room ids from plan_summary.json.
+  * outdoor rooms (outdoor: true in plan_summary.json) never take the interior floor. Balcony, terrace and loggia
+    floors are in by_kind; a garden, a green roof or a gravel strip is its own surface: set its floor in
+    by_room by the room's id ("low planted green roof, muted green", "pale grey gravel", "short green lawn").
+    Code gives such rooms a matching floor from their name when you say nothing, and no furniture goes on a green roof.
   * materials: one short phrase per object kind: how it looks (colour, material, finish), concrete enough to paint.
   * refs: one entry per reference image: id (lowercase, dashes), file (the path given), about (what it shows that
     matters), kinds (object kinds it is for, optional).
@@ -181,6 +185,13 @@ def check_look(run: Run, space: Space) -> Any:
             for r in st.get("by_room", {})
             if r not in rooms
         ]
+        for rid in st.get("by_room", {}):
+            floor = st["by_room"][rid].get("floor")
+            if rid in rooms and space.rooms[rid]["outdoor"] and floor and floor == st["surfaces"].get("floor"):
+                errs.append(
+                    f"style.by_room.{rid}: {rid} is outdoors and cannot have the interior floor ({floor!r}); "
+                    "give it an outdoor surface (decking, concrete tiles, gravel, lawn or planting)"
+                )
         for k in ("wall", "floor", "ceiling"):
             if not st["surfaces"].get(k):
                 errs.append(f"style.surfaces.{k} is required")

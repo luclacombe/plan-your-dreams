@@ -112,6 +112,18 @@ def test_balcony_gets_a_table_and_chairs() -> None:
     assert by_kind(furnish, "outdoor_table", "balcony") and len(by_kind(furnish, "outdoor_chair", "balcony")) == 2
 
 
+def test_a_green_roof_is_planted_not_furnished() -> None:
+    plan = load_plan("railway")
+    next(r for r in plan["rooms"] if r["id"] == "balcony")["name"] = "Green roof"
+    space, furnish, _ = furnish_of(plan)
+    assert not [i for i in furnish["items"] if i["room"] == "balcony"]
+    chair = item("outdoor_chair", "balcony", (1.0, 0.8))
+    chair["id"] = "c"
+    assert any("planted" in e for e in furniture_errors(plan, {"items": [chair]}, space))
+    plan = load_plan("railway")  # the same room as a balcony takes its bistro set again
+    assert by_kind(furnish_of(plan)[1], "outdoor_table", "balcony")
+
+
 def test_bathrooms_are_left_to_the_plans_fixtures() -> None:
     _, furnish, _ = furnish_of(load_plan("railway"))
     assert not [i for i in furnish["items"] if i["room"] == "bath"]

@@ -663,7 +663,7 @@ def layout(plan: dict, space: Space | None = None) -> tuple[list[dict], list[str
     notes: list[str] = []
     for room in space.plan["rooms"]:
         recipe = RECIPES.get(room["kind"])
-        if not recipe:
+        if not recipe or geom.is_planted(room):  # a green roof is planted, not furnished
             continue
         p = RoomPlacer(space, room["id"])
         recipe(p)
