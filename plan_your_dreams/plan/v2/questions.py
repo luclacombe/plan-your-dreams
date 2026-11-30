@@ -352,6 +352,21 @@ def from_verify(diffs: list[dict]) -> list[dict]:
     return out
 
 
+# ---- the owner's own notes ---------------------------------------------------------------------------------------
+NOTES = "notes"  # plan_answers.json key (or note_<anything>) for what no question asks: the heating, a light, a door
+
+
+def note_questions(answers: dict[str, Any]) -> list[dict]:
+    """a free-text question for each owner note in the answers, so `interpret` turns it into edits and it is recorded
+    in x_answers like any other answer."""
+    return [
+        {"id": str(k), "text": "A note from the owner on something the plan does not show or got wrong", "kind": "text",
+         "options": [], "source": "check"}
+        for k in answers
+        if str(k) == NOTES or str(k).startswith("note_")
+    ]  # fmt: skip
+
+
 # ---- the defaults register -> questions ----------------------------------------------------------------------
 def _screen(r: dict) -> bool:
     return any(x in vocab.words(str(r.get("kind") or "")) for x in ("screen", "privacy"))

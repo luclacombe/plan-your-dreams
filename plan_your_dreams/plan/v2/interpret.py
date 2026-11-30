@@ -24,8 +24,6 @@ from plan_your_dreams.plan.v2 import answers as A
 from plan_your_dreams.plan.v2 import read as RD
 from plan_your_dreams.plan.v2 import register as G
 
-POSITIONS = {"a", "b", "at", "box", "polygon"}
-SIZES = {"width_px", "thickness_px"}
 SCHEMA = {
     "type": "object",
     "properties": {
@@ -57,11 +55,12 @@ glass door, double door, opening), height_m. windows: a, b, room, glazing ("full
 railings: a, b, kind, height_m. fixtures: kind, room, box, mount, height_m. columns, beams, shafts: box (beams also \
 depth_m).
 - {{"op": "remove", "id": <element id>}}
-- {{"op": "add", "list": <walls|doors|windows|railings|columns|beams|shafts|fixtures>, "item": <element, as listed>}}: \
-a door needs at, width_px, kind, between; a window a, b, glazing (and sill_m, head_m); a wall a, b, \
-thickness_px, type; \
-a column, beam or shaft a box [x0, y0, x1, y1].
-- {{"op": "storey", "field": <floor_level|ceiling_height_m|door_height_m|heating>, "value": <value>}}
+- {{"op": "add", "list": <walls|doors|windows|railings|columns|beams|shafts|fixtures|light_points>, "item": \
+<element, as listed>}}: a door needs at, width_px, kind, between; a window a, b, glazing (and sill_m, head_m); a wall \
+a, b, thickness_px, type; a column, beam or shaft a box [x0, y0, x1, y1]; a light point at, kind (ceiling_light or \
+wall_light), room, and serves ("mirror" for a light over the basin's mirror).
+- {{"op": "storey", "field": <floor_level|ceiling_height_m|door_height_m|heating>, "value": <value>}} (heating: \
+underfloor, radiators, convector_pits or mixed)
 - {{"op": "room", "id": <room id>, "field": <type|outdoor|ceiling_height_m>, "value": <value>}}
 Heights are in metres. Say only what the owner says or the drawing shows: when an answer cannot be expressed in these \
 edits, or changes nothing in the model, give an empty list for it. A door is placed by the centre of its opening on \
@@ -141,6 +140,11 @@ def elements_text(rd: dict, plan_ids: dict[str, str], view: RD.View, to_m: Any) 
                 f"fixture {x['id']}{pid(x)}: {x.get('kind', '')}, room {x.get('room')}, "
                 f"box {P(x['box'][:2])} - {P(x['box'][2:4])}"
             )
+    for x in rd.get("light_points") or []:
+        if x.get("at") is not None:
+            lines.append(
+                f"light point: {x.get('kind', '')} at {P(x['at'])}, room {x.get('room')}, serves {x.get('serves')}"
+            )
     st = rd.get("storey") or {}
     lines.append(f"storey: {json.dumps({k: v for k, v in st.items() if not k.endswith('_evidence')})}")
     return "\n".join(lines)
@@ -148,21 +152,7 @@ def elements_text(rd: dict, plan_ids: dict[str, str], view: RD.View, to_m: Any) 
 
 def _page(e: Any, view: RD.View) -> Any:
     """an edit with its positions and pixel lengths from the shown image's px to page px."""
-    if not isinstance(e, dict):
-        return e
-    e, k = copy.deepcopy(e), 1 / view.k
-    try:
-        if e.get("op") == "add" and isinstance(e.get("item"), dict):
-            e["item"] = G.map_item(e["item"], view.to_page, k)
-        elif e.get("op") == "fill" and e.get("polygon"):
-            e["polygon"] = G.map_item({"polygon": e["polygon"]}, view.to_page, k)["polygon"]
-        elif e.get("op") == "set" and e.get("field") in POSITIONS and e.get("value") is not None:
-            e["value"] = G.map_item({e["field"]: e["value"]}, view.to_page, k)[e["field"]]
-        elif e.get("op") == "set" and e.get("field") in SIZES and isinstance(e.get("value"), int | float):
-            e["value"] = float(e["value"]) * k
-    except (TypeError, ValueError, IndexError, KeyError):
-        pass  # left as given: the validation rejects it with its reason
-    return e
+    return G.map_effect(e, view.to_page, 1 / view.k)
 
 
 def free_text(qs: list[dict], answers: dict[str, Any]) -> list[tuple[dict, Any]]:
@@ -199,17 +189,16 @@ def interpret(
     `reading` is the measured reading (page px) that `finish` will get; `view` the image the reader was shown
     (`read.View(region, k)`: `work/drawing.png` and `drawing_grid.png` in the run, written by `read.write_inputs`)."""
     from plan_your_dreams.plan.v2 import pipeline as P
+    from plan_your_dreams.plan.v2 import questions as Q
 
     rd = copy.deepcopy(reading)
     ppm = float(ppm or (rd.get("scale") or {}).get("px_per_m") or 100.0)
     plan, built, _, _, qs = P._finish(rd, ppm, verify_diffs, source, scale, None)
-    pending = free_text(qs, answers)
+    pending = free_text([*qs, *Q.note_questions(answers)], answers)
     if not pending:
         return answers
     ox, oy = plan["source"]["origin_px"]
     to_m = lambda p: ((float(p[0]) - ox) / ppm, (oy - float(p[1])) / ppm)
-    from plan_your_dreams.plan.v2 import questions as Q
-
     ids = Q.plan_id_map(built, plan, to_m)
     shown = []
     for q, a in pending:

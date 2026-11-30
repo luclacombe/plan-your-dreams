@@ -323,9 +323,10 @@ def resolve(q: dict, answer: Any) -> tuple[str, Any]:
 LISTS = ("walls", "doors", "windows", "railings", "fixtures")
 STRUCT = ("columns", "beams", "shafts")
 PREFIX = {"walls": "w", "doors": "d", "windows": "g", "railings": "rl", "fixtures": "f", "columns": "c",
-          "beams": "b", "shafts": "s", "rooms": "r"}  # fmt: skip
+          "beams": "b", "shafts": "s", "rooms": "r", "light_points": "lp"}  # fmt: skip
 GLAZING = {"full_height", "window"}
 MOUNT = {"wall_hung", "floor"}
+LIGHTS = {"ceiling_light", "wall_light"}
 STOREY_HEATING = {"underfloor", "radiators", "convector_pits", "mixed", "unknown"}
 
 
@@ -613,7 +614,7 @@ def _apply_one(rd: dict, e: Any, c: _Ctx) -> str:
         return f"removed {eid}"
     if op == "add":
         key, item = str(e.get("list", "")), e.get("item")
-        if key not in (*LISTS, *STRUCT, "rooms"):
+        if key not in (*LISTS, *STRUCT, "rooms", "light_points"):
             raise Rejected(f"cannot add to {key!r}")
         if not isinstance(item, dict):
             raise Rejected("an added element is an object")
@@ -742,6 +743,14 @@ def _add(rd: dict, key: str, item: dict, c: _Ctx) -> str:
             new["mount"] = _word(item["mount"], "mount", MOUNT)
         if item.get("height_m") is not None:
             new["height_m"] = _number(item["height_m"], 0.05, 3.0, "the height")
+    elif key == "light_points":
+        new = {"at": c.pt(item.get("at"), "the light"),
+               "kind": _word(item.get("kind", "ceiling_light"), "the light kind", LIGHTS)}  # fmt: skip
+        for f in ("room", "serves"):
+            if item.get(f):
+                new[f] = _word(item[f], f)
+        if item.get("height_m") is not None:
+            new["height_m"] = _number(item["height_m"], 0.3, 4.5, "the height")
     new["id"] = _new_id(rd, key, item.get("id"))
     new["added_by"] = "answer"
     rd.setdefault(key, []).append(new)
@@ -771,6 +780,11 @@ def _answer_one(rd: dict, q: dict, answer: Any, ppm: float) -> dict:
     """apply one answer to one question (an internal question: `options`, `kind`, `_effects`, `_number`, `_range`);
     the x_answers record."""
     how, v = resolve(q, answer)
+    d = q.get("default")
+    if how == "number" and q.get("source") == "default" and isinstance(d, int | float) and abs(float(v) - d) < 1e-6:
+        # the number the question showed as the model's assumption: an owner keeping it has not measured it, so it
+        # stays a default (it still follows other answers, a lowered ceiling the ceiling)
+        how = "default"
     shown = answer.get("text", answer) if isinstance(answer, dict) and "text" in answer else answer
     rec: dict[str, Any] = {"id": q["id"], "text": q.get("text", ""), "answer": shown, "applied": False}
     applied: list[dict] = []
@@ -795,7 +809,7 @@ def _answer_one(rd: dict, q: dict, answer: Any, ppm: float) -> dict:
             rec["note"] = rec.get("note") or "the answer changes nothing in the plan"
     elif how == "default":
         rec["applied"] = True
-        rec["note"] = "the default stands"
+        rec["note"] = "the default stands (it follows the other answers)"
     else:
         rec["note"] = (
             "free text: not applied by code (the host agent edits plan.json, or interpret turns it into edits)"

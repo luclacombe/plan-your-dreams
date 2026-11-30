@@ -523,6 +523,8 @@ def test_a_lowered_ceiling_with_no_height_is_one_question_and_follows_the_ceilin
     qc = q_by(plan, "How high are the ceilings")
     taller = finish(rd, {qc["id"]: "2.7"})  # the lowered ceilings stay 0.3 m under the answered ceiling
     assert {r["id"]: r.get("ceiling_height") for r in taller["rooms"]}["bathroom"] == pytest.approx(2.4)
+    both = finish(rd, {qc["id"]: "2.7", q["id"]: str(q["default"])})  # the shown default kept: still follows
+    assert {r["id"]: r.get("ceiling_height") for r in both["rooms"]}["hall"] == pytest.approx(2.4)
     answered = finish(rd, {q["id"]: "2.35"})
     assert {r["id"]: r.get("ceiling_height") for r in answered["rooms"]}["hall"] == pytest.approx(2.35)
     assert not [x for x in answered["questions"] if "lowered ceiling" in x["text"]]
@@ -554,3 +556,29 @@ def test_an_unsure_item_a_close_up_does_not_see_is_held_without_a_question() -> 
     plan = finish(rd)
     assert not [x for x in plan["questions"] if "radiator" in x["text"]]
     assert "radiator" not in {f["kind"] for f in plan["fixtures"]}
+
+
+def test_a_reader_option_that_moves_a_door_is_mapped_to_page_px_with_the_reading() -> None:
+    from plan_your_dreams.plan.v2 import register as G
+
+    rd = {"doors": [{"id": "d1", "at": [10, 10], "width_px": 20}],
+          "questions": [{"q": "which?", "options": [{"label": "there", "effect": [
+              {"op": "set", "id": "d1", "field": "at", "value": [50, 60]},
+              {"op": "set", "id": "d1", "field": "width_px", "value": 30}]}]}]}  # fmt: skip
+    out = G.apply(rd, lambda p: (2 * p[0] + 100, 2 * p[1] + 200))  # the drawing at half size, cut from the page
+    eff = out["questions"][0]["options"][0]["effect"]
+    assert eff[0]["value"] == [200, 320] and eff[1]["value"] == 60
+
+
+def test_an_owner_note_is_applied_once_turned_into_edits_and_can_add_a_mirror_light() -> None:
+    rd = home()
+    note = {"effect": [{"op": "storey", "field": "heating", "value": "radiators"},
+                       {"op": "add", "list": "light_points", "item": {"at": [350, 330], "kind": "wall_light",
+                                                                       "room": "bathroom", "serves": "mirror"}}],
+            "text": "radiators everywhere; a light over the bathroom mirror"}  # fmt: skip
+    plan = finish(rd, {"notes": note})
+    r = rec(plan, "notes")
+    assert r["applied"] and plan["storey"]["heating"] == "radiators"
+    assert any(p["kind"] == "wall_light" for p in plan["points"])
+    free = finish(rd, {"note_x": "something the code cannot read"})  # free text until interpret turns it into edits
+    assert not rec(free, "note_x")["applied"] and "no question" not in rec(free, "note_x").get("note", "")

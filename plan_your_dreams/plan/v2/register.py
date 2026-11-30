@@ -87,9 +87,8 @@ def apply(rd: dict, f: Any) -> dict:
             with contextlib.suppress(TypeError, ValueError, IndexError):
                 x["at"] = list(f(x["at"]))
         for opt in (x.get("options") or []) if isinstance(x, dict) else []:
-            for e in (opt.get("effect") or []) if isinstance(opt, dict) else []:
-                if isinstance(e, dict) and isinstance(e.get("item"), dict):
-                    e["item"] = map_item(e["item"], f, k)
+            if isinstance(opt, dict) and isinstance(opt.get("effect"), list):
+                opt["effect"] = [map_effect(e, f, k) for e in opt["effect"]]
     for x in out.get("dimensions") or []:
         if x.get("a") is not None and x.get("b") is not None:
             x["a"], x["b"] = list(f(x["a"])), list(f(x["b"]))
@@ -112,6 +111,28 @@ def map_item(e: dict, f: Any, k: float) -> dict:
         for key in ("thickness_px", "width_px"):
             if e.get(key):
                 e[key] = float(e[key]) * k
+    return e
+
+
+POSITIONS = {"a", "b", "at", "box", "polygon"}
+SIZES = {"width_px", "thickness_px"}
+
+
+def map_effect(e: Any, f: Any, k: float) -> Any:
+    """one answer edit (`answers.py` vocabulary) with its positions mapped by f and its px lengths scaled by k: an
+    added item, a filled polygon, a set position or px size. Anything else is left as given (validation judges it)."""
+    if not isinstance(e, dict):
+        return e
+    e = copy.deepcopy(e)
+    with contextlib.suppress(TypeError, ValueError, IndexError, KeyError):
+        if e.get("op") == "add" and isinstance(e.get("item"), dict):
+            e["item"] = map_item(e["item"], f, k)
+        elif e.get("op") == "fill" and e.get("polygon"):
+            e["polygon"] = map_item({"polygon": e["polygon"]}, f, k)["polygon"]
+        elif e.get("op") == "set" and e.get("field") in POSITIONS and e.get("value") is not None:
+            e["value"] = map_item({e["field"]: e["value"]}, f, k)[e["field"]]
+        elif e.get("op") == "set" and e.get("field") in SIZES and isinstance(e.get("value"), int | float):
+            e["value"] = float(e["value"]) * k
     return e
 
 

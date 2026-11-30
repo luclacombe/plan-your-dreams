@@ -129,6 +129,7 @@ def _finish(
     # the reader's own questions: answered before the checks, so the checks see the answered reading
     rq, dropped = questions.reader_questions(rd, _known_ids(rd))
     records += A.answer_questions(rd, rq, answers, ppm)
+    records += A.answer_questions(rd, questions.note_questions(answers), answers, ppm)  # the owner's own notes
     findings = K.check(rd, ppm)
     if scale.get("areas_disagree_pct"):
         findings.append(
