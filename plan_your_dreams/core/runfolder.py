@@ -116,6 +116,12 @@ class Run:
     def path(self, *parts: str) -> Path:
         return self.dir.joinpath(*parts)
 
+    def rel(self, p: str | Path) -> str:
+        """a file as a call record names it: relative to this run folder when it is inside, else just its file
+        name, so a record that gets shared carries no local folder or user name."""
+        q = Path(p).resolve()
+        return q.relative_to(self.dir).as_posix() if q.is_relative_to(self.dir) else q.name
+
     def exists(self, name: str) -> bool:
         return self.path(SPEC_FILES.get(name, name)).exists()
 

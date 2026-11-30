@@ -221,6 +221,8 @@ def _call(
     parts = []
     for im in images:
         part, irec = _image_part(im)
+        if not str(im).startswith(("data:", "http")):
+            irec["path"] = run.rel(im)
         parts.append(part)
         rec["inputs"].append(irec)
     text_part = {"type": "text", "text": text}

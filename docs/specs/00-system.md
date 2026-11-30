@@ -95,20 +95,25 @@ the agent host (with its own model, at no extra cost); a run says whether the ho
 
 **Executors: the same role, a different transport.** How a call reaches the pinned model is the role's executor
 (`core/executors.py`), decided per call: `DREAMS_EXECUTOR_<ROLE>`, else `DREAMS_EXECUTOR`, else the first available
-for the model's family.
+for the model's family (`codex` is never picked this way).
 
 | Executor | Serves | Billing | Status |
 |---|---|---|---|
 | `claude` | Claude models, through headless Claude Code (`claude -p`) on the user's Claude login | the user's subscription | default for Claude models when the CLI is logged in |
-| `codex` | OpenAI models, through `codex exec` on a ChatGPT plan | the user's subscription | a seam with a test double; untested against the real CLI |
+| `codex` | OpenAI models, through `codex exec` on a ChatGPT plan | the user's subscription | experimental and unconfined (a read-only sandbox still lets the agent read any file, and its config loads); only with an explicit `DREAMS_EXECUTOR[_<ROLE>]=codex`; a seam with a test double, untested against the real CLI |
 | `openrouter` | every model | per call, from the key | default for everything else, and the fallback |
 
 Why: a user who already pays for Claude or ChatGPT should not pay again per token for the same model, and Opus reads
 are the plan reader's main cost. The claude executor keeps each call lean (its own short system prompt instead of
-Claude Code's, only the Read tool, no session saved, no settings or MCP servers loaded), passes images as files in a
-fresh temporary folder and refuses an answer given without opening every image. A subscription call is recorded
+Claude Code's, only the Read tool, no session saved, no settings, CLAUDE.md or MCP servers loaded), passes images as
+files in a fresh temporary folder and refuses an answer given without opening every image. The prompt goes to the CLI on
+stdin (never in argv), and every `@` in it is replaced by a full-width look-alike, because Claude Code turns an
+`@path` into a file attachment that the read check cannot see. On Windows a `.cmd`/`.bat` shim is refused (install the
+native binary). A subscription call is recorded
 like any other, with tokens, the served model, `billing: subscription`, `usd` 0 and the API-equivalent cost in
-`usd_equiv`; it reserves nothing against the run budget. A usage limit stops the stage like a credit error.
+`usd_equiv`; it reserves nothing against the run budget. That holds only for a Claude.ai login (`claude auth status`
+says `authMethod: claude.ai`); a CLI logged in with an API key, a key helper or a cloud provider is billed per token, so
+its calls are recorded as `billing: api` and reserve and settle against the run budget like an OpenRouter call. A usage limit stops the stage like a credit error.
 
 The executor is part of what is measured: eval results record each role's executor, a calibration entry matches only
 the same model, executor and prompt, and a cached card answer is reused only from the same executor. `dreams doctor`
