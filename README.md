@@ -14,8 +14,9 @@ before it keeps it. You get at least one daytime image per room and a PDF.
 Requirements: [uv](https://docs.astral.sh/uv/) (installs Python and the `dreams` tool), [Blender](https://www.blender.org/)
 4.2+ and an [OpenRouter](https://openrouter.ai/) API key. Developed on macOS; CI runs the free tests on Linux and Windows too.
 
-**Status: early, works end to end.** The sample plan runs from drawing to PDF for under $2. Clean drawings read
-well, but real-world drawings with double-line walls do not yet (see [Results](#results)).
+**Status: early, works end to end.** The sample plan runs from drawing to PDF for under $2. Real drawings read
+fairly well but not yet at the bar this project sets, so the plan step shows you what it read and asks about what it
+is unsure of (see [Results](#results)).
 
 ## Install
 
@@ -73,7 +74,10 @@ open runs/home/report/report.pdf      # macOS; use xdg-open on Linux or start on
 
 `report/review.html` lets you label images good or bad. Every run is capped at 3 USD of model calls (`--budget N` for
 another cap, `--no-budget` for none); `dreams budget runs/home` shows spend and cap, and `dreams budget runs/home 5`
-sets a new one. A big drawing is scaled down and read in at most 9 tiles, so reading its plan has a cost ceiling too.
+sets a new one. The plan is read once by Claude Opus (on your Claude subscription when the `claude` CLI is logged
+in, else on OpenRouter) and checked by a second model. After the plan step, `work/plan/check.html` shows the drawing
+next to a clean redraw of what was read, with the open questions; answers go in `plan_answers.json` in the run
+folder (the agent skill does this for you), and the next run applies them.
 
 Try the sample apartment: `dreams new runs/demo --from examples/sample-01`. `dreams report runs/home`
 rebuilds the PDF and the review page alone. Exit codes (0 done, 3 task cards wait for a host, 4 budget, 6 missing tool
@@ -128,18 +132,32 @@ door painted as an open doorway, an added window on the balcony), and the PDF sa
 | Sample specs (`--from examples/sample-01`, no plan reading) | 6 / 7 | 7 | 0 | $1.33 | ~9 min |
 | Sample drawing (`--plan examples/sample-01/plan.png`, all automatic) | 6 / 7 | 6 | 1 | $1.63 | ~10 min |
 
-**Plan reading** (`dreams eval plan-reading`; see [`evals/plan/`](evals/plan/README.md)):
+**Plan reading** (reader v2: a vision model reads the plan, code registers and measures it, rules check it, a
+second model looks for differences, and what stays unsure becomes a question for you; [spec](docs/specs/01-plan-reading.md)).
+Measured 30 Nov 2026 on 20 held-out CubiCasa5K test plans that were never used for tuning (`dreams eval plan-real`;
+the reads are Claude Opus, the verify step Gemini). Each row is one step of the pipeline:
 
-| Set | Sheets | Wall IoU | Openings P / R | Door swings | Scale within 2% | Rooms found |
-| --- | --- | --- | --- | --- | --- | --- |
-| Dev: generated drawings of hand-made plans | 24 | 0.92 | 0.94 / 0.95 | 0.99 | 0.96 | 0.91 |
-| Held out: CubiCasa5K test plans | 10 | 0.10 | 0.06 / 0.17 | 0.07 | 0.00 | 0.05 |
+| Step | Walls P / R | Room IoU | Doors P / R | Glazing found | Invented windows | Columns | Fixtures |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Opus reading, as read | 0.96 / 0.94 | 0.79 | 0.86 / 0.80 | 0.92 | 2 | 0.25 | 0.71 |
+| After the code checks | 0.96 / 0.94 | 0.79 | 0.86 / 0.77 | 0.87 | 2 | 0.25 | 0.69 |
+| plan.json | 0.96 / 0.94 | 0.79 | 0.86 / 0.75 | 0.87 | 2 | 0.25 | 0.67 |
+| plan.json after you answer the door and window questions | 0.96 / 0.94 | 0.79 | 0.86 / 0.78 | 0.89 | 2 | 0.25 | 0.67 |
+| With the verify step, after you answer | 0.96 / 0.95 | 0.79 | 0.87 / 0.80 | 0.89 | 3 | 0.25 | 0.66 |
 
-The held-out row was measured at an earlier commit (`e695610`); the plan-reading code has changed since, so rerun the
-eval before relying on that number. The held-out set is a failure, and the reason is known: the wall detector looks
-for filled wall strokes, while CubiCasa draws walls as two thin parallel lines. It finds almost no walls, and
-openings, scale and rooms fail with them. The dev set is drawn by this repository's own generator, so it is the
-easier test.
+Gate (what "reads real plans well" means here): walls 0.95 / 0.95, doors 0.9 / 0.9 after you confirm, room IoU 0.9,
+no invented window, every column and shaft. **Passing:** wall precision. **Failing:** wall recall (0.94-0.95),
+doors (0.87 / 0.80 at best), room IoU (0.79), invented windows (2-3), columns (0.25). The "after you answer" rows
+simulate a user who answers the plan's door and window questions truthfully; every other question keeps its
+default. The verify step (a second model compares a clean redraw with the drawing, about $0.015 a plan) adds a
+little door recall; what it would remove it asks about instead.
+
+Known gaps: most of the room IoU gap is already in the reading (balconies and attic zones not read at all, and
+CubiCasa splits open-plan rooms at lines nobody drew: counting those as one room gives 0.83). Small columns are often
+missed. Moving a door onto the gap in its wall sometimes moves it to the wrong gap. Most CubiCasa sheets print no
+dimensions, so their scale is the model's estimate (median error about 1%, worst 15%), and the plan asks you for
+one known length. The old raster reader (`--reader v1`, kept as the baseline) scores walls 0.74 / 0.72, room IoU
+0.14 and 570 invented windows on the same set.
 
 **Judge** ([`calibration.json`](plan_your_dreams/calibration.json)): measured against 110 human labels (48 good, 62
 bad images). It passes 8% of bad images outright (21% counting "fix with an edit") and 31% of good ones (65% with
@@ -147,7 +165,7 @@ edits); its score separates good from bad with an AUC of 0.76. It is strict: it 
 lets a bad image through. The labelled images are prototype renders of one home and are not in the repository; the
 result file keeps the rates. A second home is needed before trusting it further.
 
-**Known weak spots:** double-line walls (above); automatic camera choice (on the sample drawing the balcony view faces
+**Known weak spots:** plan reading (above); automatic camera choice (on the sample drawing the balcony view faces
 the building wall, and the bathroom view faces the door, so the shower and toilet are out of view); view titles in
 the PDF repeat the room name.
 

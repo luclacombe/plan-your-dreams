@@ -1,8 +1,7 @@
 # SPEC 01: Plan reading
 
-Status: reader v1 built and tested (its known gap is double-line walls: README, Results). Reader v2 (below) built
-behind the same contract and measured on real plans; the plan stage runs it with `--reader v2`, v1 stays the
-default until the confirm step exists. Owns `plan_your_dreams/plan/`, `plan_your_dreams/synth/`, `evals/plan/`,
+Status: reader v2 (below) is the default reader, with a confirm step; reader v1 is kept only as the eval baseline
+(`--reader v1`; its known gap is double-line walls). Owns `plan_your_dreams/plan/`, `plan_your_dreams/synth/`, `evals/plan/`,
 `tests/plan/`.
 
 ## Purpose
@@ -22,8 +21,11 @@ is unsure, matters more than covering every drawing style.
 - `dreams synth sheet <plan.json> -o <png> [--style S] [--perturb P]`: draws a plan sheet from a PlanSpec, plus a
   ground-truth file with the px-to-metre transform.
 - Eval `plan-reading` (`plan/evals.py`, `EVALS`): `dreams eval plan-reading --dataset <dir>`.
-- `dreams plan <run> --reader v2 [--legend <image>]`, or `DREAMS_PLAN_READER=v2`: reader v2. A PDF's text layer is
-  read with pypdfium2 and given to the reader with exact positions.
+- `dreams plan <run> [--legend <image>]`: reader v2. A PDF's text layer is read with pypdfium2 and given to the
+  reader with exact positions. `--reader v1` (or `DREAMS_PLAN_READER=v1`) runs the old raster reader, kept as the
+  eval baseline.
+- Confirm step: `work/plan/check.html` and `check.png` (below), answers in `plan_answers.json` at the run root, an
+  input of the plan stage.
 - `dreams synth real --split dev|heldout -o <dir>`: the real-drawing sets (below). Evals `plan-real`,
   `plan-real-verified` and `plan-real-v1` score them.
 
@@ -71,17 +73,42 @@ and what stays unsure becomes a question.
 | rooms | `rebuild_rooms` | free space between the snapped walls (doors closed), each part given to the read room it overlaps; a room split by a line drawn inside it keeps its whole floor |
 | scale | `measure_scale` | printed dimensions from the PDF text layer matched to wall spans (centre, inner-face and outer-face candidates; near-ties go to the value one convention explains, then to the model's reading); else the model's own reading, with a question at impact 0.9. Printed areas are only a check (rounded, +-2.5% per room) |
 | checks | `v2/checks.py` | door width, a door joins two spaces, exactly one front door, every room reachable, windows only on exterior walls, rooms at least 0.6 m wide, wet rooms have a sanitary fixture, measured vs printed areas, contradictions with what the reader called not a building element, free-standing items, heating. A check fixes only what is certain; it holds back an entry it doubts (not built) and asks about it |
-| verify | `v2/verify.py` | the reading redrawn cleanly; role `plan_verifier` (Gemini, a different model family) lists where redraw and drawing differ; the reader re-reads a crop around each difference with the elements it has there, and says real / not real / unsure with fixes; the fixed reading is measured again. At most two rounds |
-| questions | `v2/questions.py` | the reader's questions, every held entry and broken rule, and the differences left after verify, ordered by how visible a wrong answer would be in 3D (facade and structure first, light points last) |
+| verify | `v2/verify.py` | the reading redrawn cleanly; role `plan_verifier` (Gemini, a different model family) lists where redraw and drawing differ; the reader re-reads a crop around each difference with the elements it has there, and says real / not real / unsure with fixes; the fixed reading is measured again. At most two rounds. Verify proposes, it never deletes: additions are made, a removal paired with an addition of the same kind within 1 m is a move (made), and a bare removal becomes a question (default "keep it") |
+| questions | `v2/questions.py` | the reader's questions, every held entry and broken rule, and the differences left after verify, ordered by how visible a wrong answer would be in 3D (facade and structure first, light points last). Ids are stable across reruns (a hash of source, rule and position to 20 px; `scale` and `heating` are fixed), and each question has a `default`: what the plan does when nobody answers |
 | plan | `v2/build.py` | plan.json: walls with provenance, openings fitted into free wall stretches (clear of junctions), rooms to the wall faces, fixtures clipped to their room, structure outside rooms in `x_structure`, light points with `serves`, `storey.heating`, `questions` |
 
 Contract additions (`tools/gen_schemas.py`): `storey.heating` (underfloor, radiators, convector_pits, mixed,
-unknown), `points[].serves`, top-level `questions` [{id, text, about, at, impact, source, options, proposal}].
+unknown), `points[].serves`, top-level `questions` [{id, text, about, at, impact, source, options, proposal,
+default}].
 `x_structure` is an extension field (columns, beams and shafts that do not fit a room).
 
-**For the confirm step (phase B).** plan.json carries what a person must confirm: `questions` (most visible first,
-with a position in metres and, for some, options or a proposal), held entries are not built but are in
-`work/plan/report.md`, and `prov.conf` marks snapped versus as-read elements.
+A door with no wall within 0.15 m of it (read off its wall, or in a gap no wall reaches) is held as a question;
+confirmed, it gets a short wall of its own. A door read a little off the line of a wall that stops short of it is
+moved onto that line first. A window read across a door in the same wall gives way to the door.
+
+### Confirm
+
+The plan stage writes a static check page, `work/plan/check.html` with `check.png`: the original drawing and a clean
+redraw of plan.json side by side, every wall, opening and room numbered, the counts, and the open questions sorted
+by impact with an orange marker at each one's place. No server. In guided mode the pause after the plan stage prints
+the counts, the first questions and the page's path; the skill shows the page at the same point.
+
+The user answers in chat. The host agent writes the answers to `plan_answers.json` at the run root,
+`{"answers": {"<question id>": <answer>}}`, and reruns the plan stage. That file is an input of the stage, so the
+rerun happens on its own; the model cards are cached, so it costs nothing, and the checks run again on the answered
+reading. Code applies (`v2/answers.py`):
+
+- a held entry (a question with a `proposal`): "yes" builds it; anything else leaves it out (default "no");
+- a removal verify proposed: "remove it" removes it; default "keep it";
+- a question with `options`: the chosen option (thin line: "a wall" builds it; a wide door: its kind; front door:
+  "no" makes it an ordinary door; a thin room: "a room" keeps it; heating: the system);
+- `scale`, asked when no printed dimension could be matched: the true length in metres of the measure it names
+  (the front door's width by default, else the widest door or the longest wall), or `{"room": id, "area_m2": n}`.
+  Its default is the model's own estimate;
+- anything else is recorded in `x_answers` (applied false) and the host edits plan.json by hand.
+
+Held elements are shown as questions, never built until answered. `x_answers` records every answer and whether
+code applied it.
 
 ## Datasets
 
@@ -114,24 +141,35 @@ also at 5 cm), room IoU, doors within 0.5 m and whether they join the right room
 windows, invented windows (away from exterior walls), columns, shafts, beams, lowered ceilings, fixtures by group,
 light points, scale error. The gate (PLAN_READING_V2 section 4) is walls 0.95 / 0.95, doors 0.9 / 0.9 (after the
 confirm step), room IoU 0.9, no invented window, every column and shaft. `plan-real` scores reader v2 after every
-step (read, frame, walls, openings, rooms, checked, plan), `plan-real-verified` adds the verify step, and
-`plan-real-v1` scores reader v1 the same way. Results record the executor each role ran on. A private plan is
+step (read, frame, walls, openings, rooms, checked, plan, confirmed), `plan-real-verified` adds the verify step, and
+`plan-real-v1` scores reader v1 the same way. `confirmed` is plan.json after a simulated user answers the door
+and window questions truthfully from the truth (a held door within 0.5 m of a true door is confirmed, a proposed
+removal of one is refused; glazing within 0.3 m); every other question keeps its default. Results record the executor each role ran on. A private plan is
 scored by an adapter outside the repository with the same code (`real_eval` accepts a px truth and a scored region).
 
-Held-out, 20 sheets, 30 Nov 2026 (plan step):
+Held-out, 20 sheets, 30 Nov 2026 (after phase B1: results `plan-real/2026-11-30T013520Z.json` and
+`plan-real-verified/2026-11-30T013554Z.json`):
 
 | | walls P / R | room IoU (merged) | doors P / R | door rooms | glazing | invented windows | fixtures R |
 |---|---|---|---|---|---|---|---|
 | reader v1 | 0.737 / 0.716 | 0.14 (0.18) | 0.04 / 0.36 | 0.09 | 0.37 | 570 | 0.0 |
 | reader v2, read only | 0.960 / 0.935 | 0.79 (0.83) | 0.86 / 0.80 | 0.88 | 0.92 | 2 | 0.71 |
-| reader v2, plan.json | 0.962 / 0.940 | 0.78 (0.83) | 0.86 / 0.75 | 0.88 | 0.87 | 2 | 0.64 |
-| reader v2, after verify | 0.963 / 0.941 | 0.79 (0.83) | 0.86 / 0.80 | 0.89 | 0.88 | 2 | 0.69 |
-| reader v2 with verify, plan.json | 0.963 / 0.941 | 0.79 (0.83) | 0.87 / 0.76 | 0.88 | 0.87 | 2 | 0.64 |
+| reader v2, checked | 0.962 / 0.940 | 0.79 (0.83) | 0.86 / 0.77 | 0.89 | 0.87 | 2 | 0.69 |
+| reader v2, plan.json | 0.962 / 0.940 | 0.79 (0.83) | 0.86 / 0.75 | 0.88 | 0.87 | 2 | 0.67 |
+| reader v2, confirmed | 0.961 / 0.940 | 0.79 (0.83) | 0.86 / 0.78 | 0.85 | 0.89 | 2 | 0.67 |
+| reader v2 with verify, after verify | 0.962 / 0.945 | 0.79 (0.83) | 0.86 / 0.79 | 0.89 | 0.88 | 3 | 0.69 |
+| reader v2 with verify, plan.json | 0.962 / 0.945 | 0.79 (0.83) | 0.86 / 0.77 | 0.88 | 0.88 | 3 | 0.66 |
+| reader v2 with verify, confirmed | 0.961 / 0.945 | 0.79 (0.83) | 0.87 / 0.80 | 0.85 | 0.89 | 3 | 0.66 |
 
-Verify on held-out: 30 Gemini calls ($0.29) and 29 Opus crop re-reads over 20 sheets. It changed 1 to 4 things on 7
-sheets and left 0 to 8 differences unresolved (as questions) per sheet. Its gain is small (doors 0.857 / 0.789 to
-0.863 / 0.801 against the checked step); building plan.json then loses doors (recall 0.80 to 0.76) and fixtures
-(0.69 to 0.64), where an opening cannot be fitted on a wall or a fixture box falls outside its room.
+Before phase B1 (`2026-11-30T002842Z`) plan.json lost doors (recall 0.79 at the checked step to 0.75) and fixtures
+(0.69 to 0.64). Now a door that no wall reaches is held as a question (so the checked step reads lower), and the
+confirmed step gets back to about the openings step; fixtures lose 0.69 to 0.67. The doors that still go are lost
+when they are moved onto a gap in their wall (openings step) and at junctions. Confirmed doors join the right rooms
+less often (0.85): the short wall built for a confirmed door does not separate the rooms it joins.
+
+Verify on held-out: 32 Gemini rounds ($0.31 with the Opus re-reads on the subscription) over 20 sheets; it made
+44 changes on 12 sheets and proposed 18 removals, which are now questions (default "keep it") instead of deletions.
+It added one invented window.
 
 On CubiCasa the register steps are close to neutral (the Opus reading is already within the annotation noise); they
 fix frame errors (a Gemini reading in a 0-1000 frame went from walls 0.71 / 0.61 to 0.94 / 1.0) and the scale. Most
