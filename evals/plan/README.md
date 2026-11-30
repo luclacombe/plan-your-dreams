@@ -27,7 +27,7 @@ Nothing here is committed except the hand-made specs; the sheets live in a cache
   ```
 
 - **Held-out set** (10 sheets): the first 10 plans of CubiCasa5K's own test split in `high_quality_architectural`
-  (CC BY-NC 4.0, real Finnish drawings), fetched with HTTP range requests (only those plans, not the 5.5 GB archive)
+  (CC BY-NC-SA 4.0, real Finnish drawings), fetched with HTTP range requests (only those plans, not the 5.5 GB archive)
   and converted from their SVG annotation to PlanSpec truth. Measure on it at milestones; never tune on it. It has no
   text truth, so only `plan-reading` applies.
 

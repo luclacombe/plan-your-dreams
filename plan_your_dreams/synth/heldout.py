@@ -1,6 +1,8 @@
-"""Real-drawing sets: fixed subsets of CubiCasa5K (Kalervo et al. 2019, CC BY-NC 4.0), real drawings with annotated
-walls, openings, rooms, columns and fixed furniture. Fetched on demand into a cache outside the repository, never
-committed.
+"""Real-drawing sets: fixed subsets of CubiCasa5K (Kalervo et al. 2019), real drawings with annotated walls, openings,
+rooms, columns and fixed furniture. Fetched on demand into a cache outside the repository, never committed.
+
+Licence: CC BY-NC-SA 4.0, as the Zenodo record the files come from states (record 2613548). The project's GitHub
+LICENSE says CC BY-NC 4.0; the stricter Zenodo terms are the ones followed here.
 
 The archive is 5.5 GB; only its zip directory and the chosen plans are read, with HTTP range requests. Two splits
 are pinned by name in `heldout_manifest.json` (`splits`), with the sha256 of every file:
@@ -476,7 +478,7 @@ def _write(dirs: list[Path], out: Path) -> list[Path]:
             "regions": {
                 "drawing": [max(0, bbox[0] - pad), max(0, bbox[1] - pad), min(w, bbox[2] + pad), min(h, bbox[3] + pad)]
             },
-            "source": {"dataset": "CubiCasa5K (CC BY-NC 4.0)", "item": d.name.replace("-", "/", 1)},
+            "source": {"dataset": "CubiCasa5K (CC BY-NC-SA 4.0)", "item": d.name.replace("-", "/", 1)},
         }
         shutil.copy2(png, out / f"{stem}.png")
         (out / f"{stem}.truth.json").write_text(json.dumps(truth, indent=1), encoding="utf-8")

@@ -1,5 +1,5 @@
 {
- "about": "sha256 of the files the real-drawing sets are made from, as downloaded from the CubiCasa5K archive (CC BY-NC 4.0; only hashes are kept here): model.svg and F1_scaled.png of every plan in the splits. heldout.fetch checks them. splits: dev = the three plans the Nov 2026 model probe read plus the first val-split plans of high_quality_architectural that convert; heldout = the first test-split plans that convert, minus those three.",
+ "about": "sha256 of the files the real-drawing sets are made from, as downloaded from the CubiCasa5K archive (CC BY-NC-SA 4.0; only hashes are kept here): model.svg and F1_scaled.png of every plan in the splits. heldout.fetch checks them. splits: dev = the three plans the Nov 2026 model probe read plus the first val-split plans of high_quality_architectural that convert; heldout = the first test-split plans that convert, minus those three.",
  "source": "https://zenodo.org/records/2613548/files/cubicasa5k.zip",
  "files": {
   "high_quality_architectural/1191/model.svg": "6a548e1daff8178ef70373a74eafa697a7117033668ab77ab4ba2a023750ff55",
