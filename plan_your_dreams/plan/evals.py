@@ -29,8 +29,9 @@ from typing import Any
 
 from shapely.geometry import LineString, Point
 
+from plan_your_dreams.core import openrouter
 from plan_your_dreams.core.evals import Eval
-from plan_your_dreams.core.runfolder import BudgetExceeded, Run
+from plan_your_dreams.core.runfolder import BudgetExceeded, Run, sha256_path
 from plan_your_dreams.core.tasks import TaskFailed
 from plan_your_dreams.plan import cards as C
 from plan_your_dreams.plan import pipeline as P
@@ -292,6 +293,13 @@ def real_eval(run: Run, items: list[dict[str, Any]], verify: bool = False) -> tu
             rows[it["name"]] = row
             if res.verify:
                 extra.setdefault("verify", {})[it["name"]] = res.verify
+            # what the model was shown: the sheet file, where ingest cut it, each image's size and hash, so a result
+            # shows the eval saw what a user's run sees
+            extra.setdefault("ingest", {})[it["name"]] = {
+                "sheet_sha256": sha256_path(Path(it["png"])),
+                **(res.sheet or {}),
+                "inputs": _card_inputs(run, name),
+            }
         except BudgetExceeded:
             raise
         except Exception as e:  # one bad sheet must not hide the others
@@ -305,6 +313,21 @@ def real_eval(run: Run, items: list[dict[str, Any]], verify: bool = False) -> tu
     out["reads"] = reads
     out.update(extra)
     return out, {"plan_reader_v2": RD.prompt_sha256()}
+
+
+def _card_inputs(run: Run, name: str) -> dict[str, list[dict]]:
+    """card id -> the images it showed the model: [{file, sha256 (first 16), size}]."""
+    out: dict[str, list[dict]] = {}
+    for f in sorted(run.path("tasks").glob(f"{name}-*.json")) if run.path("tasks").exists() else []:
+        card = json.loads(f.read_text(encoding="utf-8"))
+        rows = []
+        for i in card.get("inputs") or []:
+            p = run.path(i["path"])
+            if p.exists() and p.suffix.lower() in (".png", ".jpg", ".jpeg"):
+                rows.append({"file": p.name, "sha256": sha256_path(p)[:16], **openrouter.image_size(p)})
+        if rows:
+            out[f.stem] = rows
+    return out
 
 
 def simulate_answers(plan: dict, truth: dict) -> dict[str, str]:

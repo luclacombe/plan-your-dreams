@@ -46,7 +46,16 @@ def reader(opts: dict[str, Any]) -> str:
     return str(opts.get("reader") or os.environ.get("DREAMS_PLAN_READER") or "v2")
 
 
-def run_v2(run: Run, src: str, page: int, legend: str | None) -> None:
+def verify_on(opts: dict[str, Any]) -> bool:
+    """the verify step (a second model, paid on OpenRouter): on unless opts["verify"] is false or
+    DREAMS_PLAN_VERIFY=0."""
+    v = opts.get("verify")
+    if v is None:
+        v = os.environ.get("DREAMS_PLAN_VERIFY", "1").strip().lower() not in ("0", "false", "no", "off")
+    return bool(v)
+
+
+def run_v2(run: Run, src: str, page: int, legend: str | None, verify: bool = True) -> None:
     from plan_your_dreams.plan.v2 import answers as AN
     from plan_your_dreams.plan.v2 import confirm
     from plan_your_dreams.plan.v2 import pipeline as P2
@@ -59,7 +68,14 @@ def run_v2(run: Run, src: str, page: int, legend: str | None) -> None:
     except (ValueError, json.JSONDecodeError) as e:
         raise spec.SpecError(AN.FILE, [str(e)]) from e
     res = P2.read_plan(
-        run, src, WORK, page=page, text_items=text, legend=Path(legend) if legend else None, answers=answers
+        run,
+        src,
+        WORK,
+        page=page,
+        text_items=text,
+        legend=Path(legend) if legend else None,
+        answers=answers,
+        verify=verify,
     )
     gray = V.load_page(run.path(src), page=page)
     run.path(WORK).mkdir(parents=True, exist_ok=True)
@@ -107,12 +123,12 @@ def checkpoint_hint(run: Run) -> str:
 
 def run(run: Run, **opts: Any) -> None:
     """opts: page (PDF page, default 1), symbols (v1: read fixtures and points, default True), reader (v1 | v2),
-    legend (v2: an image of the sheet's legend)."""
+    legend (v2: an image of the sheet's legend), verify (v2: the paid verify step, default on)."""
     src = inputs(run)
     if not src:
         raise FileNotFoundError("no floor plan in this run: create it with `dreams new <run> --plan <image or pdf>`")
     if reader(opts) == "v2":
-        run_v2(run, src[0], int(opts.get("page") or 1), opts.get("legend"))
+        run_v2(run, src[0], int(opts.get("page") or 1), opts.get("legend"), verify_on(opts))
         return
     res = pipeline.read_plan(run, src[0], WORK, page=int(opts.get("page") or 1), symbols=opts.get("symbols", True))
     plan = res.reading.plan
