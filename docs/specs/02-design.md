@@ -74,8 +74,13 @@ Planner:
    furniture: share of the room floor seen, key items in frame (bed, sofa, kitchen run ...), heading within about 15
    degrees of a wall axis, at least `checks.MIN_LEAF_CLEARANCE` (0.5 m) from open leaves and columns, not inside a
    solid item, penalties for a near occluder at a frame edge and for slivers of other rooms.
-4. Pick at least one shot per room (tiny rooms such as a storage cupboard may be skipped with a reason), extra shots
-   for large or multi-use rooms. Record the score breakdown in `score`.
+4. Pick at least one shot per room, extra shots for large or multi-use rooms. Only a cupboard or unnamed leftover
+   under 4 m2, or anything under 1 m2, is skipped (with a reason): a bathroom, toilet or corridor of any size gets
+   a camera. Rooms under 6 m2 use the small-room camera: lens 14 or 16 mm, placed in a corner or just inside a
+   doorway (never mid-room), aimed across the longest diagonal, with the lens kept clear of fixtures and walls as far as
+   the room allows. Record the score breakdown in `score`.
+   A camera whose view is mostly wall (half the view or more looks at a wall closer than 1 m) or shows under 30% of
+   the room's floor gets a warning, planned or hand-placed.
 5. User-directed shots are copied unchanged and get `warnings` (for example "steep angle: less faithful").
 
 Not in v1: rescoring the chosen shots on their built ID pass and nudging the worst. It would loop cameras, build,

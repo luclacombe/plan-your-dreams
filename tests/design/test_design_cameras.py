@@ -68,8 +68,9 @@ def test_shots_state_every_door_and_keep_clear_of_open_leaves(planned: dict, nam
 def test_shot_defaults_follow_the_contract(planned: dict, name: str) -> None:
     plan, _, shots, _ = planned[name]
     outdoor = {r["id"] for r in plan["rooms"] if r.get("outdoor") or r["kind"] in ("balcony", "terrace")}
+    small = {r["id"] for r in C.Scene(plan, None).plan["rooms"] if C.RoomPlanner(C.Scene(plan, None), r["id"]).small}
     for s in shots:
-        assert 16 <= s["lens"] <= 24
+        assert (14 <= s["lens"] <= 16) if s["room"] in small else (16 <= s["lens"] <= 24)
         assert s["user_directed"] is False
         assert (-30 if s["room"] in outdoor else -12) <= s["pitch"] <= 0, "tilt down only, a little indoors"
         assert (s["pitch"] != 0) == ("pitch_why" in s["score"])
@@ -77,6 +78,7 @@ def test_shot_defaults_follow_the_contract(planned: dict, name: str) -> None:
         assert s["eye"] == (1.5 if s["room"] in outdoor else 1.6)
         sc, lens = s["score"], s["lens"]
         lens_cost = 0.06 * (20 - lens) if lens < 20 else 0.01 * (lens - 20)
+        lens_cost = 0.0 if s["room"] in small else lens_cost
         parts = (  # the weights of the camera planner's score; the breakdown terms are rounded to 3 decimals
             3.0 * sc["coverage"] + 2.5 * sc["key_items"] + 0.4 * sc["windows"] + 0.3 * sc["glimpse"]
             - 3.0 * sc["alignment_penalty"] - 1.5 * sc["near_penalty"] - 1.5 * sc["sliver_penalty"]
@@ -143,11 +145,53 @@ def test_the_camera_never_stands_in_a_solid_item_or_close_to_walls(planned: dict
             assert scene.space.polys[s["room"]].exterior.distance(C.Point(s["at"])) >= 0.25 - 1e-6
 
 
-def test_tiny_rooms_are_skipped_with_a_reason() -> None:
-    assert C.skip_reason({"kind": "storage"}, 1.8)
-    assert C.skip_reason({"kind": "storage"}, 3.5)
-    assert C.skip_reason({"kind": "bedroom"}, 3.5) is None
-    assert C.skip_reason({"kind": "bathroom"}, 3.0) is None
+def test_only_cupboards_leftovers_and_slivers_are_skipped_with_a_reason() -> None:
+    assert C.skip_reason({"kind": "storage"}, 1.8) and C.skip_reason({"kind": "storage"}, 3.5)
+    assert C.skip_reason({"kind": "other"}, 3.0) and C.skip_reason({"kind": "bedroom"}, 0.8)
+    assert C.skip_reason({"kind": "storage"}, 4.5) is None and C.skip_reason({"kind": "bedroom"}, 3.5) is None
+    for kind, area in (("bathroom", 2.0), ("toilet", 1.3), ("corridor", 2.2), ("hall", 1.5)):
+        assert C.skip_reason({"kind": kind}, area) is None, kind  # one image per room
+
+
+# ---- small rooms ---------------------------------------------------------------------------------------------------
+@pytest.fixture(scope="module")
+def compact() -> tuple[dict, dict, list[dict], list[dict]]:
+    """a flat with a 3.4 m2 bathroom, a 1.8 m2 toilet, a 2.2 m2 corridor and a 2 m2 cupboard off one room."""
+    plan, furnish, _ = scene_for("compact")
+    shots, skipped = C.plan_shots(plan, furnish)
+    return plan, furnish, shots, skipped
+
+
+def test_small_rooms_each_get_a_camera_and_only_the_cupboard_is_skipped(compact: tuple) -> None:
+    plan, furnish, shots, skipped = compact
+    assert [s["room"] for s in skipped] == ["store"]
+    assert {s["room"] for s in shots} == {"main", "bath", "wc", "corridor"}
+    doc = {"schema": spec.tag("shots"), "resolution": [1280, 720], "sensor_mm": 36, "shots": shots}
+    assert spec.errors(doc) == [] and checks.shots_errors(plan, doc, furnish) == []
+
+
+def test_a_small_room_camera_is_wide_in_a_corner_or_doorway_looking_across_the_room(compact: tuple) -> None:
+    plan, furnish, shots, _ = compact
+    scene = C.Scene(plan, furnish)
+    for s in (s for s in shots if s["room"] != "main"):
+        assert s["lens"] in C.WIDE_LENSES and s["score"]["spot"] in ("corner", "doorway"), s["id"]
+        poly = scene.space.polys[s["room"]]
+        assert poly.exterior.distance(C.Point(s["at"])) >= 0.25 - 1e-6, "clear of the walls"
+        a = math.radians(s["heading"])  # the view runs across the room: at least a metre to the wall in front
+        ray = C.LineString([s["at"], (s["at"][0] + 5 * math.cos(a), s["at"][1] + 5 * math.sin(a))])
+        assert poly.exterior.intersection(ray).distance(C.Point(s["at"])) >= 1.0, s["id"]
+        assert not any("mostly wall" in w for w in s["warnings"]), s["warnings"]
+    bath = next(s for s in shots if s["room"] == "bath")
+    assert bath["lens"] == min(C.WIDE_LENSES) and bath["score"]["spot"] == "corner"
+
+
+def test_a_hand_placed_camera_facing_a_near_wall_in_a_small_room_is_warned() -> None:
+    scene = scene_for("compact")[2]
+    shot = {"room": "bath", "at": [0.95, 5.3], "heading": 180, "lens": 16, "pitch": 0.0, "eye": 1.6, "doors": {}}
+    w = C.warnings_for(scene, shot)
+    assert any(x.startswith("mostly wall") for x in w), w
+    across = {**shot, "at": [0.55, 5.85], "heading": -60.0, "lens": 14}
+    assert not any("mostly wall" in x for x in C.warnings_for(scene, across))
 
 
 # ---- the stage ---------------------------------------------------------------------------------------------------
