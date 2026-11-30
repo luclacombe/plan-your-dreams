@@ -67,7 +67,13 @@ def run_eval(
     if ev is None:
         raise KeyError(f"no eval named {name!r}; known: {', '.join(sorted(registry())) or 'none'}")
     dataset = Path(dataset).resolve()
-    stamp = now().replace(":", "").replace("+0000", "Z")
+    base = stamp = now().replace(":", "").replace("+0000", "Z")
+    for i in range(2, 100):  # two evals started in the same second get their own folders (mkdir is atomic)
+        try:
+            (Path(root) / "runs" / f"{name}-{stamp}").mkdir(parents=True)
+            break
+        except FileExistsError:
+            stamp = f"{base}-{i}"
     work = new_run(Path(root) / "runs" / f"{name}-{stamp}", budget=budget)
     metrics, prompts = ev.run(work, dataset)
     result = {

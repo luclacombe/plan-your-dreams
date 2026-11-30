@@ -92,6 +92,20 @@ def check(rd: dict, ppm: float) -> list[Finding]:
     doors = [o for o in rd.get("doors") or [] if o.get("at") is not None]
     m = lambda x: x * ppm
 
+    # walls: a thin line with the same room on both sides is a line drawn inside the room (a shower screen, a floor
+    # change, an opening edge), not a wall. Thickness alone does not tell: some drawings draw real walls 4-7 cm wide.
+    for w in walls:
+        t = float(w.get("thickness_px") or 0) / ppm
+        if not 0 < t < 0.06:
+            continue
+        s1, s2 = _side_rooms(indoor, w["a"], w["b"], t * ppm / 2 + m(0.1))
+        if s1 == s2 and s1 != "outside":
+            w["held"] = True
+            mid = ((w["a"][0] + w["b"][0]) / 2, (w["a"][1] + w["b"][1]) / 2)
+            f.append(Finding("thin_wall", f"a {100 * t:.0f} cm line inside {s1} is read as a wall", "held", mid,
+                             "Is this line a wall, or only a line on the floor (an opening, a change of floor)?", 0.8,
+                             ["wall"], options=["a wall", "no wall here"]))  # fmt: skip
+
     # doors: width, joins two spaces, exactly one front door
     for o in doors:
         kind = vocab.door_kind(o.get("kind", ""))
@@ -295,7 +309,7 @@ def _bx(b: Any) -> tuple[float, float, float, float]:
 def apply(rd: dict) -> dict:
     """the reading without held entries (what gets built and scored), rooms held as thin dropped."""
     out = {**rd}
-    for k in ("doors", "windows", "fixtures", "light_points"):
+    for k in ("walls", "doors", "windows", "fixtures", "light_points"):
         out[k] = [x for x in rd.get(k) or [] if not x.get("held")]
     out["rooms"] = [r for r in rd.get("rooms") or [] if not r.get("held")]
     return out

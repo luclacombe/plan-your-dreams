@@ -283,7 +283,7 @@ def snap_walls(rd: dict, ink: np.ndarray, ppm: float, notes: Notes | None = None
             # offsets at the quarter points -> offsets at the ends
             o1, o2 = halves[0][0], halves[1][0]
             oa, ob = o1 - (o2 - o1) / 2, o2 + (o2 - o1) / 2
-            if abs(oa - ob) > 0.04 * L:  # more slope than a drawing has: trust the whole-wall fit
+            if abs(oa - ob) > 0.015 * L:  # more slope than a drawing has: trust the whole-wall fit
                 oa = ob = whole[0]
         else:
             oa = ob = whole[0]
@@ -312,12 +312,19 @@ def square(rd: dict, tol_deg: float = 3.0) -> dict:
         lens.append(float(np.linalg.norm(d)))
     if not ws:
         return out
-    # length-weighted circular mean of the angles mod 90
+
+    # the peak of the length-weighted angles mod 90 (a mean would lean towards an angled facade), refined by the
+    # circular mean of the walls within 2 degrees of it
+    def gap(x: float, y: float) -> float:
+        return abs((x - y + 45) % 90 - 45)
+
+    peak = max(np.arange(0, 90, 0.25), key=lambda c: sum(L for a, L in zip(angs, lens, strict=True) if gap(a, c) <= 1))
     z = sum(
         L * complex(math.cos(math.radians(4 * a)), math.sin(math.radians(4 * a)))
         for a, L in zip(angs, lens, strict=True)
+        if gap(a, peak) <= 2
     )
-    main = (math.degrees(math.atan2(z.imag, z.real)) / 4) % 90
+    main = (math.degrees(math.atan2(z.imag, z.real)) / 4) % 90 if z else float(peak)
     for w in ws:
         a, b = _xy(w["a"]), _xy(w["b"])
         d = b - a
@@ -545,10 +552,18 @@ def rebuild_rooms(rd: dict, size: tuple[int, int], ppm: float, notes: Notes | No
         poly = None
         if m.any():
             cs, _ = cv2.findContours(m, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
-            c = max(cs, key=cv2.contourArea)
-            c = cv2.approxPolyDP(c, 1.2, True)
-            if len(c) >= 3:
-                poly = Polygon((c[:, 0, :].astype(float) + 0.5) / f).buffer(0)
+            parts = []
+            for c in cs:
+                c = cv2.approxPolyDP(c, 1.2, True)
+                if len(c) >= 3 and cv2.contourArea(c) >= (0.2 * ppm * f) ** 2:
+                    parts.append(Polygon((c[:, 0, :].astype(float) + 0.5) / f).buffer(0))
+            if parts:
+                # one room split by a wall drawn inside it (a shower screen, a partition): the parts are joined
+                # across that wall, so the room keeps its whole floor
+                poly = unary_union(parts)
+                if poly.geom_type == "MultiPolygon":
+                    d = 0.15 * ppm
+                    poly = poly.buffer(d, join_style="mitre").buffer(-d, join_style="mitre").intersection(old.buffer(d))
         if poly is not None and not poly.is_empty and old.area > 0 and 0.5 <= poly.area / old.area <= 1.8:
             r["polygon_read"] = r["polygon"]
             rebuilt += 1
@@ -585,7 +600,7 @@ def dims_from_text(items: list[dict]) -> list[dict]:
     return out
 
 
-def _spans(rd: dict, at: Pt, horizontal: bool) -> list[float]:
+def _spans(rd: dict, at: Pt, horizontal: bool, kinds: tuple[int, ...] = (0, 1, 2)) -> list[float]:
     """candidate lengths a dimension printed at `at` may measure: face-to-face, centre-to-centre and outer spans
     between two walls across that direction, centred on the text (a dimension's number sits mid-span)."""
     lines = []
@@ -607,7 +622,8 @@ def _spans(rd: dict, at: Pt, horizontal: bool) -> list[float]:
             (lo, tl), (hi, th) = sorted([(c1, t1), (c2, t2)])
             if hi - lo < 5 or abs((lo + hi) / 2 - x) > 0.2 * (hi - lo):
                 continue
-            out += [hi - lo, (hi - th) - (lo + tl), (hi + th) - (lo - tl)]
+            cand = [hi - lo, (hi - th) - (lo + tl), (hi + th) - (lo - tl)]  # centres, inner faces, outer faces
+            out += [cand[k] for k in kinds]
     return out
 
 
@@ -617,22 +633,33 @@ def measure_scale(
     """px per metre from printed dimensions matched to wall spans; then printed areas; then the model's guess."""
     info: dict[str, Any] = {"method": None, "prior": prior}
     if prior and dims:
-        votes = []
+        votes, by_kind = [], []  # per dimension: all candidate scales, and those of each convention
         for d in dims:
-            vs = []
-            for horizontal in (True, False):
-                for span in _spans(rd, d["at"], horizontal):
-                    k = span / d["value_m"]
-                    if abs(k / prior - 1) <= 0.12:
-                        vs.append(k)
-            if vs:
-                votes.append(vs)
+            ks = []
+            for kind in (0, 1, 2):
+                spans = [s for horizontal in (True, False) for s in _spans(rd, d["at"], horizontal, (kind,))]
+                ks.append([s / d["value_m"] for s in spans if abs(s / d["value_m"] / prior - 1) <= 0.12])
+            if any(ks):
+                votes.append([v for k in ks for v in k])
+                by_kind.append(ks)
         if len(votes) >= 2:
             allv = np.array([v for vs in votes for v in vs])
-            # the value most dimensions agree with (each counts once, its candidate nearest the mode)
+            # the value most dimensions agree with (each counts once, its candidate nearest the mode). With three
+            # candidate spans per wall pair (centres, inner faces, outer faces) chance agreements are common, so
+            # values within one vote of the best (when five or more agree) are near-ties: the one a single
+            # convention explains best wins (a sheet dimensions mostly one way), then the one nearest the model's
+            # own reading of the numbers.
             grid = np.linspace(prior * 0.88, prior * 1.12, 481)
-            support = [sum(any(abs(v / g - 1) <= 0.008 for v in vs) for vs in votes) for g in grid]
-            g = grid[int(np.argmax(support))]
+
+            def near(vs: list[float], g: float) -> bool:
+                return any(abs(v / g - 1) <= 0.008 for v in vs)
+
+            support = np.array([sum(near(vs, g) for vs in votes) for g in grid])
+            slack = 1 if support.max() >= 5 else 0  # with few dimensions one vote is the whole difference
+            ties = [i for i in range(len(grid)) if support[i] >= support.max() - slack]
+            one_way = {i: max(sum(near(ks[k], grid[i]) for ks in by_kind) for k in range(3)) for i in ties}
+            best = max(one_way.values())
+            g = min((grid[i] for i in ties if one_way[i] >= best - 1), key=lambda g: abs(g / prior - 1))
             agree = [min(vs, key=lambda v: abs(v - g)) for vs in votes if any(abs(v / g - 1) <= 0.008 for v in vs)]
             if len(agree) >= max(2, round(0.4 * len(votes))):
                 k = float(np.median(agree))
@@ -747,6 +774,8 @@ def merge_collinear(rd: dict, ppm: float) -> dict:
                 if L2 < 1e-6 or abs(float(np.dot(u, (b2 - a2) / L2))) < 0.999:
                     continue
                 t1, t2 = float(w.get("thickness_px") or 6), float(v.get("thickness_px") or 6)
+                if max(t1, t2) > 2 * min(t1, t2):  # a wall and a thin line in line with it are not one wall
+                    continue
                 n = np.array([-u[1], u[0]])
                 if max(abs(float(np.dot(a2 - a1, n))), abs(float(np.dot(b2 - a1, n)))) > max(t1, t2) / 2 + 2:
                     continue

@@ -170,7 +170,8 @@ def _from_metres(plan: dict, to_px: Any, px_per_m: float, size: Any) -> dict[str
         )
         if r.get("ceiling_height") and r["ceiling_height"] < storey - 0.05:
             out["lowered"].append(r["id"])
-    for f in plan.get("fixtures", []):
+    # x_structure: columns, beams and shafts reader v2 found outside any room (in a wall, outdoors); still read
+    for f in [*plan.get("fixtures", []), *plan.get("x_structure", [])]:
         cs = [to_px(c) for c in geom.box_corners(f["box"])]
         b = [min(c[0] for c in cs), min(c[1] for c in cs), max(c[0] for c in cs), max(c[1] for c in cs)]
         if f["kind"] in vocab.STRUCTURE:

@@ -15,6 +15,8 @@ import statistics
 from dataclasses import dataclass, field
 from typing import Any
 
+import numpy as np
+
 from plan_your_dreams.plan.vision import Seg
 
 TOL = 0.02  # ratios within 2% agree
@@ -67,12 +69,21 @@ def from_dimensions(lines: list[Seg], dims: list[dict]) -> Scale:
     if not cands:
         return Scale(None, "none", used=len(usable))
     best: tuple[int, float, float] | None = None
+    # per dimension, its candidate ratios as one array: the same search as comparing every pair of candidates,
+    # without the quadratic Python loop (a sheet with a few hundred wall lines has thousands of candidates)
+    per_dim: dict[int, list[float]] = {}
+    for i, r2 in cands:
+        per_dim.setdefault(i, []).append(r2)
+    arrays = [np.array(v) for v in per_dim.values()]
     for _, r in cands:
-        agree = {i for i, r2 in cands if abs(r2 / r - 1) <= TOL}
-        spread = statistics.median(min(abs(r2 / r - 1) for j, r2 in cands if j == i) for i in agree)
-        key = (len(agree), -spread)
+        mins = np.array([float(np.abs(a / r - 1).min()) for a in arrays])
+        near = mins[mins <= TOL]
+        if not len(near):
+            continue
+        spread = float(np.median(near))
+        key = (len(near), -spread)
         if best is None or key > (best[0], -best[2]):
-            best = (len(agree), r, spread)
+            best = (len(near), r, spread)
     assert best is not None
     _, r0, _ = best
     closest: dict[int, float] = {}
