@@ -208,23 +208,24 @@ def to_plan(
         return out
 
     def clear(w: dict, s: float, width: float, min_width: float) -> tuple[float, float]:
-        """the opening's centre and width moved (up to 0.3 m) or narrowed so it crosses no junction and stays on
-        its wall; a model or the snap puts a door's edge on the wall that meets it."""
+        """the opening's centre and width fitted into the free stretch of its wall nearest it (between the walls
+        that meet it and the wall's ends): a model or the snap often puts a door's edge on the wall it meets."""
         L = math.dist(w["a"], w["b"])
-        for _ in range(4):
-            t0, t1 = s - width / 2, s + width / 2
-            hit = [(b0, b1) for b0, b1 in [*blocked(w), (-9.0, 0.0), (L, L + 9.0)] if b0 < t1 and b1 > t0]
-            if not hit:
-                return s, width
-            b0, b1 = hit[0]
-            push = b1 - t0 if (b0 + b1) / 2 < s else -(t1 - b0)
-            if abs(push) <= 0.3:
-                s += push
-            else:
-                lo, hi = (b1, t1) if (b0 + b1) / 2 < s else (t0, b0)
-                if hi - lo < min_width:
-                    return s, width
-                s, width = (lo + hi) / 2, hi - lo
+        free, x = [], 0.0
+        for b0, b1 in sorted(blocked(w)):
+            if b0 > x:
+                free.append((x, min(b0, L)))
+            x = max(x, b1)
+        if x < L:
+            free.append((x, L))
+        free = [(a, b) for a, b in free if b - a >= min_width]
+        if not free:
+            return s, width
+        a, b = min(free, key=lambda f: 0.0 if f[0] <= s <= f[1] else min(abs(s - f[0]), abs(s - f[1])))
+        if abs(s - min(max(s, a), b)) > 0.5:  # the nearest free stretch is too far: not this door's place
+            return s, width
+        width = min(width, b - a)
+        s = min(max(s, a + width / 2), b - width / 2)
         return s, width
 
     n = 0

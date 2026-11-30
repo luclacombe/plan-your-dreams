@@ -54,23 +54,15 @@ def measure(
     rd = G.merge_collinear(rd, ppm0)
     rd = G.extend_to_doors(rd, ppm0)
     rd = G.junctions(rd, ppm0)
+    rd = G.walls_for_doors(rd, ppm0, notes)
     steps["walls"] = rd
     rd = G.snap_doors(rd, ink, ppm0, notes)
     rd = G.place_windows(rd, ppm0)
     steps["openings"] = rd
     rd = G.rebuild_rooms(rd, (w, h), ppm0, notes)
+    # printed dimensions from the PDF text layer only. The model's own list of dimensions (positions it estimated)
+    # made the held-out scale worse on 5 of 7 sheets (median 1.1% -> 4.4%): its scale already reflects them.
     dims = G.dims_from_text(text_items or [])
-    # the model's own list of dimensions only without a text layer: the same printed number counted twice (once
-    # at its exact text position, once where the model put it) would outvote the others
-    dims = dims or [
-        {"value_m": float(d["value_mm"]) / 1000, "at": tuple((np.array(d["a"], float) + np.array(d["b"], float)) / 2)}
-        for d in rd.get("dimensions") or []
-        if isinstance(d, dict)
-        and isinstance(d.get("value_mm"), int | float)
-        and d.get("a")
-        and d.get("b")
-        and d["value_mm"] > 300
-    ]
     ppm, scale = G.measure_scale(rd, dims, prior, notes)
     rd = copy.deepcopy(rd)
     rd["scale"] = {**(rd.get("scale") or {}), "px_per_m": ppm, "method": scale.get("method")}

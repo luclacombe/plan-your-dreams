@@ -745,6 +745,52 @@ def extend_to_doors(rd: dict, ppm: float) -> dict:
     return out
 
 
+def walls_for_doors(rd: dict, ppm: float, notes: Notes | None = None) -> dict:
+    """a door read where no wall was read gets the wall it sits in: along the axis on which walls stand close on
+    both sides of it, from one to the other (models sometimes report the door of a short wall and not the wall)."""
+    out = copy.deepcopy(rd)
+    ws = _walls(out)
+    added = 0
+    ts = sorted(float(w.get("thickness_px") or 0) for w in ws if w.get("thickness_px"))
+    t_in = ts[len(ts) // 4] if ts else 0.1 * ppm  # a thin wall of this drawing
+    for o in out.get("doors") or []:
+        if o.get("at") is None:
+            continue
+        p = _xy(o["at"])
+        if _nearest_wall(ws, p, 0.15 * ppm) is not None:
+            continue
+        half = float(o.get("width_px") or 0.85 * ppm) / 2
+        best = None
+        for u in (np.array([1.0, 0.0]), np.array([0.0, 1.0])):
+            ends = []
+            for sgn in (1, -1):
+                hit = None
+                for w in ws:
+                    a, b = _xy(w["a"]), _xy(w["b"])
+                    x = _line_x(p, u * sgn, a, b - a)
+                    if x is None:
+                        continue
+                    t = float(np.dot(x - p, u * sgn))
+                    L = float(np.linalg.norm(b - a))
+                    on = float(np.dot(x - a, (b - a) / max(L, 1e-9)))
+                    ok = half * 0.8 <= t <= half + 1.2 * ppm and -0.05 * ppm <= on <= L + 0.05 * ppm
+                    if ok and (hit is None or t < hit[0]):
+                        hit = (t, x)
+                ends.append(hit)
+            if all(ends):
+                span = ends[0][0] + ends[1][0]
+                if best is None or span < best[0]:
+                    best = (span, ends[0][1], ends[1][1])
+        if best:
+            ws.append({"a": list(best[2]), "b": list(best[1]), "thickness_px": t_in, "type": "interior",
+                       "sure": False, "added_for_door": True})  # fmt: skip
+            added += 1
+    out["walls"] = ws
+    if notes and added:
+        notes.add("walls", f"{added} walls added where a door was read without its wall")
+    return out
+
+
 def _holds(w: dict, p: np.ndarray, reach: float) -> bool:
     a, b = _xy(w["a"]), _xy(w["b"])
     L = float(np.linalg.norm(b - a))
